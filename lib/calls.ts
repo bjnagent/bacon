@@ -193,7 +193,7 @@ const GRADE_AFTER_DAYS = 30;
 const SETTLE_GRACE_DAYS = 10;
 /** A listing with no price this long after the end date never will have one. */
 const GIVE_UP_DAYS = 60;
-const OPEN_BATCH = 300, HEAL_BATCH = 150, POOL = 6;
+const OPEN_BATCH = 500, HEAL_BATCH = 150, POOL = 6;
 /** Stop starting new symbols after this. The rest are picked up tomorrow. */
 const BUDGET_MS = 100_000;
 
@@ -297,14 +297,24 @@ export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()):
   const COLUMNS = "id,user_id,source,instrument,action,target_base,target_kind,horizon_date,created_at";
   type Rows = PromiseLike<{ data: CallRow[] | null; error: { code?: string; message?: string } | null }>;
 
-  // Closest to its end date first, so a bounded batch can't starve a call of its final grade.
-  const open = await withGradedSymbol<CallRow[]>((col) => {
+  // Three queues, each with its own room. They used to share one, nearest end
+  // date first, and once enough calls were waiting the six-month ones got no
+  // price at all until they were nearly over.
+  const openCalls = (col: boolean) => {
     const q = admin.from("calls").select(col ? `${COLUMNS},graded_symbol` : COLUMNS).is("graded_at", null).lte("created_at", cutoff);
-    return (col ? q.or(`graded_symbol.is.null,graded_symbol.neq.${VOID}`) : q)
-      .order("horizon_date", { ascending: true }).order("created_at", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows;
-  });
-  if (open.error) swallowed("grading: open calls", open.error);
-  const hasColumn = open.hasColumn;
+    return col ? q.or(`graded_symbol.is.null,graded_symbol.neq.${VOID}`) : q;
+  };
+  // 1. Past the end date: these get their final result.
+  const due = await withGradedSymbol<CallRow[]>((col) =>
+    openCalls(col).lte("horizon_date", today).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows);
+  const hasColumn = due.hasColumn;
+  const [first, running] = await Promise.all([
+    // 2. Never priced. Newest first, so names no provider knows can't sit at the front forever.
+    openCalls(hasColumn).gt("horizon_date", today).is("actual_pct", null).order("created_at", { ascending: false }).limit(OPEN_BATCH) as unknown as Rows,
+    // 3. A running result to bring up to date.
+    openCalls(hasColumn).gt("horizon_date", today).not("actual_pct", "is", null).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows,
+  ]);
+  for (const q of [due, first, running]) if (q.error) swallowed("grading: open calls", q.error);
   let old: CallRow[] = [];
   // Without the column a repaired row can't be marked as repaired, so it would be redone every night.
   if (hasColumn) {
@@ -315,7 +325,8 @@ export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()):
     old = data ?? [];
   }
   const settledBefore = new Set(old.map((r) => r.id));
-  const rows = [...(open.data ?? []), ...old];
+  // In order of what matters most if the time runs out: a stale running result can wait a night.
+  const rows = [...(due.data ?? []), ...(first.data ?? []), ...old, ...(running.data ?? [])];
   if (!rows.length) return counts;
 
   const save = async (row: CallRow, patch: Record<string, unknown>): Promise<boolean> => {

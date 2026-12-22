@@ -20,6 +20,7 @@ class Table implements PromiseLike<{ data: unknown; error: unknown }> {
   private put: Row[] | null = null;
   private cols = "";
   private max = Infinity;
+  private sort?: (a: Row, b: Row) => number;
   constructor(private db: Db, private name: string) {}
   private get rows() { return (this.db.tables[this.name] ??= []); }
   select(c = "") { this.cols = c; return this; }
@@ -31,9 +32,10 @@ class Table implements PromiseLike<{ data: unknown; error: unknown }> {
   not(c: string) { this.tests.push((r) => r[c] != null); return this; }
   in(c: string, vs: unknown[]) { this.tests.push((r) => vs.includes(r[c])); return this; }
   lte(c: string, v: string) { this.tests.push((r) => String(r[c]) <= v); return this; }
+  gt(c: string, v: string) { this.tests.push((r) => String(r[c]) > v); return this; }
   gte(c: string, v: string) { this.tests.push((r) => String(r[c]) >= v); return this; }
   or(f: string) { this.cols += f; if (f.startsWith("graded_symbol.is.null")) this.tests.push((r) => r.graded_symbol !== "void"); return this; }
-  order() { return this; }
+  order(c: string, o: { ascending: boolean }) { this.sort ??= (a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (o.ascending ? 1 : -1); return this; }
   limit(n: number) { this.max = n; return this; }
   then<A, B>(ok?: ((v: { data: unknown; error: unknown }) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) { return Promise.resolve(this.run()).then(ok, bad); }
   private run() {
@@ -48,7 +50,7 @@ class Table implements PromiseLike<{ data: unknown; error: unknown }> {
     }
     const hit = this.rows.filter((r) => this.tests.every((t) => t(r)));
     if (this.patch) { for (const r of hit) Object.assign(r, this.patch); return { data: null, error: null }; }
-    return { data: hit.slice(0, this.max).map((r) => ({ ...r })), error: null };
+    return { data: (this.sort ? [...hit].sort(this.sort) : hit).slice(0, this.max).map((r) => ({ ...r })), error: null };
   }
 }
 class Db {
@@ -224,6 +226,16 @@ describe("gradeCalls", () => {
     await gradeCalls(db.client, NOW);
     expect(r.graded_symbol).toBe("void");
     expect(yen.graded_symbol).toBeNull();
+  });
+
+  it("prices a long call at 30 days however many shorter ones are waiting", async () => {
+    h.series.FRO = line("FRO", 20, 30);
+    for (let i = 0; i < 700; i++) add({ horizon_date: "2027-01-20", created_at: "2026-10-22T13:00:00Z", actual_pct: 1 });
+    const long = add({ horizon_date: "2027-05-20", created_at: "2026-11-21T13:00:00Z" }), over = add({ horizon_date: "2026-12-20", created_at: "2026-09-21T13:00:00Z" });
+    await gradeCalls(db.client, NOW);
+    expect(long.actual_pct).toBeGreaterThan(0);
+    expect(long.graded_at).toBeNull();
+    expect(over.graded_at).not.toBeNull();
   });
 
   it("doesn't score a target quoted in another unit", async () => {
