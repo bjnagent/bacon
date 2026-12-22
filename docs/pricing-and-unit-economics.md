@@ -45,7 +45,7 @@ model does.
 | Action | Measured | Sample | Planning cost (`UNIT_COST_USD`) |
 |---|---|---|---|
 | Nightly personal sweep (Haiku 5.5 brief + Gemini scouts/news/watch) | $0.021/account-day, p90 $0.035 | 66 account-days | $0.03/day (`NIGHTLY_SWEEP_USD`) |
-| Deep dive (Sonnet 5.5 + ≤6 searches) | $0.085* | 2 | $0.12 |
+| Deep dive (Sonnet 5.6 + ≤6 searches) | $0.085* | 2 | $0.12 |
 | Pressure test | $0.096* | 2 | $0.11 |
 | Chat message | $0.046* | 1 | $0.05 |
 | On-demand brief (Haiku 5.5, ≤6 searches) | nightly brief call $0.012, p90 $0.025 | 66 | $0.04 |
@@ -56,10 +56,11 @@ below): these are the logged Sonnet 4.6 calls' tokens and searches repriced at
 Sonnet 5.5 rates. The planning costs keep ~40% headroom over them until real
 samples exist.
 
-**Check `BACON_MODEL`.** The one analysis run after the switch was served by
-`claude-sonnet-4-6`, so `BACON_MODEL` is set in production and overrides the
-Sonnet 5.5 default. Remove it (or set it to `claude-sonnet-5-5`); until then
-user-initiated calls cost ~25% more than the planning costs above assume.
+**On Sonnet 5.6 since 22 Dec 2026.** `BACON_MODEL` was pinned to Sonnet 4.6 in
+production and has been removed, so user-initiated calls now follow the code
+default. Sonnet 5.6 costs the same per token as 5.5, but its thinking can't be
+turned off and is billed as output: at the lowest effort expect a little more
+output per call than the figures above. Re-measure once real samples exist.
 
 Re-run monthly:
 

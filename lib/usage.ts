@@ -39,13 +39,16 @@ interface Rate { in: number; out: number; search: number }
 // Web search is $10 / 1,000 requests across models.
 const A = (i: number, o: number): Rate => ({ in: i, out: o, search: 0.01 });
 const ANTHROPIC_RATES: Record<string, Rate> = {
+  "claude-fable-5-2": A(8, 40),
   "claude-fable-5": A(10, 50),          // also matches claude-fable-5-1
+  "claude-opus-5-6": A(4, 20),
   "claude-opus-5-5": A(4, 20),
   "claude-mythos-5": A(10, 50),
   "claude-opus-5": A(5, 25),
   "claude-opus-4-8": A(5, 25),
   "claude-opus-4-7": A(5, 25),
   "claude-opus-4-6": A(5, 25),
+  "claude-sonnet-5-6": A(2, 10),
   "claude-sonnet-5-5": A(2, 10),
   "claude-sonnet-5": A(2, 10),
   "claude-sonnet-4-6": A(3, 15),

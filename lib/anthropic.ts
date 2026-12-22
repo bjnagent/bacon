@@ -3,10 +3,9 @@ import { meter, type AiMeta } from "./usage";
 import { todayLine } from "./prompts";
 
 // User-facing work: analyze, chat, debate, personas. BACON_MODEL overrides it,
-// which is worth knowing before trusting this line — the ledger showed every
-// call still metering as claude-sonnet-4-6 long after the default here changed,
-// because the env var was set and silently won.
-export const MODEL = process.env.BACON_MODEL ?? "claude-sonnet-5-5";
+// which is worth knowing before trusting this line: a stale value in production
+// once silently won over every change made here. It is unset now; keep it so.
+export const MODEL = process.env.BACON_MODEL ?? "claude-sonnet-5-6";
 
 /**
  * Bulk background work: the nightly brief and the kill-condition watch. Nobody
@@ -31,18 +30,21 @@ const dynamicSearch = (model: string) => /(sonnet-(4-6|5)|opus-)/.test(model);
 
 type Effort = "low" | "medium" | "high";
 
+/** Models whose thinking is always on: the field is left out, effort is the only dial. */
+const alwaysThinks = (model: string) => /(sonnet-5-6|opus-5-[56]|fable-|mythos-)/.test(model);
+
 /**
  * How little thinking each model can be asked for. Every call here wants a
  * fast, formatted answer, not deliberation, so the aim everywhere is "thinking
  * off" — but each generation spells that differently, and the wrong spelling
  * is rejected:
  *
+ *  - Sonnet 5.6, Opus 5.5 / 5.6, Fable, Mythos: thinking can't be turned off at
+ *    all, and saying so is a 400; the lowest effort is the closest equivalent.
  *  - Sonnet 5.5: `disabled` is a 400; `between_tools` is its thinking-off
  *    setting, valid only at effort `high` or below and with no other field.
  *  - Haiku 5.5: thinking is ON by default (effort default `medium`); `disabled`
  *    is accepted at `high` or below.
- *  - Opus 5.5 / Fable / Mythos: thinking can't be turned off at all; the lowest
- *    effort is the closest equivalent.
  *  - Sonnet 4.6 / 5, Opus 4.6–5: `disabled`.
  *  - Haiku 4.5 and older: no thinking unless asked, so the field is omitted.
  *
@@ -50,22 +52,30 @@ type Effort = "low" | "medium" | "high";
  */
 export function thinkingFor(model: string): { thinking?: { type: string }; output_config?: { effort: Effort } } {
   const effort = (e: Effort) => ({ output_config: { effort: e } });
+  if (alwaysThinks(model)) return effort("low");
   if (/sonnet-5-5/.test(model)) return { thinking: { type: "between_tools" }, ...effort("high") };
   if (/haiku-5-5/.test(model)) return { thinking: { type: "disabled" }, ...effort("medium") };
-  if (/(opus-5-5|fable-|mythos-)/.test(model)) return effort("low");
   if (/(sonnet-(4-6|5)|opus-)/.test(model)) return { thinking: { type: "disabled" } };
   return {};
 }
 
-/**
- * Haiku 5.5's tokenizer counts the same text as ~30% more tokens than Haiku
- * 4.5's. The output caps in the routes were tuned on the old count; scaling
- * them keeps the delimited brief from being cut off mid-item.
- */
-export const outputCap = (model: string, n: number) => (/haiku-5-5/.test(model) ? Math.ceil(n * 1.3) : n);
+/** Room for the thinking a model does before it writes; it counts against `max_tokens`. */
+const THINKING_ROOM = 2048;
 
 /**
- * The 5.5 models run safety classifiers that can decline a request: HTTP 200,
+ * The routes cap the ANSWER; this turns that into what the model must be given
+ * so the answer isn't cut off mid-item.
+ *
+ *  - Haiku 5.5 counts the same text as ~30% more tokens than the model the caps
+ *    were tuned on.
+ *  - Models that always think spend some of the cap before the first word. It is
+ *    a ceiling, not a target: unused room costs nothing.
+ */
+export const outputCap = (model: string, n: number) =>
+  alwaysThinks(model) ? n + THINKING_ROOM : /haiku-5-5/.test(model) ? Math.ceil(n * 1.3) : n;
+
+/**
+ * The 5.5 and later models run safety classifiers that can decline a request: HTTP 200,
  * `stop_reason: "refusal"`, and little or no text. Treated as a failure so the
  * route refunds the allowance and shows an error, instead of saving an empty
  * analysis as if it had succeeded.
