@@ -4,7 +4,7 @@ import m from "@/components/marketing/Marketing.module.css";
 import { loadHouseRecord } from "@/lib/houseRecordServer";
 import { HouseRecordBody } from "@/components/record/HouseRecordBody";
 import { answerTitle } from "@/components/record/RecordAnswer";
-import { recordView } from "@/components/record/recordModel";
+import { recordView, TOO_FEW } from "@/components/record/recordModel";
 
 // The public record. No login, because proof behind a login isn't proof.
 //
@@ -33,7 +33,7 @@ export async function generateMetadata(): Promise<Metadata> {
   // loader as the page, so this costs nothing extra.
   const record = await loadHouseRecord().catch(() => null);
   const view = record?.calls.length ? recordView(record.calls) : null;
-  const description = view && view.right + view.wrong > 0 ? `${answerTitle(view)} ${DESCRIPTION}` : DESCRIPTION;
+  const description = view && view.right + view.wrong >= TOO_FEW ? `${answerTitle(view)} ${DESCRIPTION}` : DESCRIPTION;
   return {
     title: { absolute: TITLE },
     description,

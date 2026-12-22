@@ -197,6 +197,18 @@ describe("resolveInstrument — listed names", () => {
     ]);
     expect(resolveInstrument("7203.T")?.unit).toBe("");
   });
+
+  it("reads the exchange from the note, so a foreign ticker isn't priced as a US namesake", () => {
+    run([
+      ["ESI (TSX) — verify listing", null, "Equity", "ESI.TO"], ["ACA (Paris) — verify", null, "Equity", "ACA.PA"], ["SIE (Xetra)", null, "Equity", "SIE.DE"],
+      ["CBK (Commerzbank, Xetra)", null, "Equity", "CBK.DE"], ["ABBN (SIX)", null, "Equity", "ABBN.SW"], ["BESI (Euronext Amsterdam)", null, "Equity", "BESI.AS"],
+      ["4185 (Tokyo) — verify", null, "Equity", "4185.T"], ["700 (HKEX)", null, "Equity", "0700.HK"], ["BA.L (LSE)", null, "Equity", "BA.L"], ["MRP.JO", null, null, "MRP.JO"],
+      // Foreign, but not which exchange; or two of them.
+      ["FRVIA (Euronext)", null, "Equity", null], ["SOI (Paris, London)", null, "Equity", null],
+      // A New York listing of a foreign company, and a US fund, stay where they are.
+      ["TSM (NYSE; also Taipei)", null, "Equity", "TSM"], ["TSM (Taiwan)", null, "Equity", "TSM"], ["EWJ (Tokyo-heavy ETF)", null, "ETF", "EWJ"], ["MRSNF (or MRSN on Euronext)", null, "Equity", "MRSNF"],
+    ]);
+  });
 });
 
 describe("resolveInstrument — text that is not one instrument", () => {

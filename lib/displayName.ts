@@ -4,14 +4,14 @@
 // it; "HG=F", "^GSPC" and "BTC-USD" are not, so those are shown by name. The
 // symbol stays the key everywhere else (links, tracking, pricing).
 
-import { resolveInstrument } from "./instruments";
+import { resolveInstrument, withoutRemarks } from "./instruments";
 
-/** "NVDA" stays NVDA; "HG=F" is Copper, "BTC-USD" is Bitcoin. For sentences and buttons. */
+/** "NVDA" stays NVDA; "HG=F" is Copper, "BTC-USD" is Bitcoin; "BA.L (LSE)" is BA.L. For sentences and buttons. */
 export function shortName(symbol: string | null | undefined, cls?: string | null): string {
   const s = (symbol ?? "").trim();
   if (!s) return "";
   const r = resolveInstrument(s, null, cls);
-  return r && r.kind !== "equity" && r.kind !== "etf" ? r.label : s;
+  return !r ? s : r.kind !== "equity" && r.kind !== "etf" ? r.label : withoutRemarks(s);
 }
 
 /**

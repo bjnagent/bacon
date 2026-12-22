@@ -38,7 +38,7 @@ export interface ResolvedInstrument {
 export const NON_US_SUFFIX = new Set([
   "L", "T", "HK", "SS", "SZ", "TO", "V", "AX", "NS", "BO", "SI", "TW", "TWO", "KS", "KQ",
   "DE", "F", "PA", "MI", "SW", "AS", "BR", "LS", "MC", "VI", "ST", "OL", "CO",
-  "HE", "IR", "NZ", "JK", "KL", "BK", "TA", "SA", "MX", "BA", "SN", "IS", "AT", "WA",
+  "HE", "IR", "NZ", "JK", "KL", "BK", "TA", "SA", "MX", "BA", "SN", "IS", "AT", "WA", "JO",
 ]);
 
 /** "TSE: 7203" → 7203.T. US venues carry no suffix. */
@@ -47,6 +47,28 @@ const VENUE_SUFFIX: Record<string, string> = {
   TSE: ".T", TYO: ".T", HKEX: ".HK", HKG: ".HK", SEHK: ".HK", LSE: ".L", LON: ".L", ASX: ".AX", TSX: ".TO", TSXV: ".V",
   KRX: ".KS", SGX: ".SI", TWSE: ".TW", NSE: ".NS", BSE: ".BO", XETRA: ".DE", ETR: ".DE", EPA: ".PA", AMS: ".AS", SSE: ".SS", SZSE: ".SZ",
 };
+
+/**
+ * The same, said in a note: "ESI (TSX)" is a Canadian driller, and ESI in New
+ * York is a chemicals company. Exchanges and their cities only, never countries:
+ * "TSM (Taiwan)" is the New York listing of a Taiwanese company.
+ */
+const NOTED_VENUE: [RegExp, string][] = [
+  [/\b(XETRA|FRANKFURT|ETR)\b/, "DE"], [/\b(LSE|LONDON)\b/, "L"], [/\b(TSX|TORONTO)\b/, "TO"], [/\bTSXV\b/, "V"], [/\bASX\b/, "AX"],
+  [/\b(SIX|ZURICH)\b/, "SW"], [/\b(TSE|TYO|TOKYO)\b/, "T"], [/\b(HKEX|SEHK|HONG KONG)\b/, "HK"], [/\bPARIS\b/, "PA"], [/\bAMSTERDAM\b/, "AS"],
+  [/\bBRUSSELS\b/, "BR"], [/\bLISBON\b/, "LS"], [/\b(MILAN|BORSA ITALIANA)\b/, "MI"], [/\bMADRID\b/, "MC"], [/\bOSLO\b/, "OL"], [/\bSTOCKHOLM\b/, "ST"],
+  [/\bCOPENHAGEN\b/, "CO"], [/\bHELSINKI\b/, "HE"], [/\bVIENNA\b/, "VI"], [/\bNSE\b/, "NS"], [/\bBSE\b/, "BO"], [/\bSGX\b/, "SI"], [/\bKRX\b/, "KS"],
+  [/\bTWSE\b/, "TW"], [/\b(JSE|JOHANNESBURG)\b/, "JO"],
+];
+const US_VENUE = /\b(ADRS?|ADS|OTC\w*|NYSE\w*|NASDAQ|AMEX|U\.?S\.?)\b/;
+
+/** The one foreign exchange a note names: its suffix, "" for none, null when it says foreign but not where. */
+function notedVenue(notes: string[]): string | null {
+  const said = notes.join(" ").toUpperCase();
+  if (US_VENUE.test(said)) return "";
+  const at = [...new Set(NOTED_VENUE.filter(([re]) => re.test(said)).map(([, suffix]) => suffix))];
+  return at.length === 1 ? at[0] : at.length > 1 || /\bEURONEXT\b/.test(said) ? null : "";
+}
 
 // ---------------------------------------------------------------- the tables
 
@@ -362,6 +384,9 @@ function single(tok: string, strict: boolean, notes: string[], nameText: string 
 /** Drop the commentary: everything after a spaced dash ("GLD — desk's gold theme"). */
 const beforeDash = (s: string) => s.split(/\s+[-–—]+\s+|\s*[—–]\s*/)[0];
 
+/** What was named, without the remarks: "XLE (sector ETF proxy; names to be screened)" → "XLE". */
+export const withoutRemarks = (s: string): string => beforeDash(s).replace(/\s*\([^)]*\)?/g, " ").replace(/\s+/g, " ").trim() || s.trim();
+
 function readTicker(raw: string, nameText: string | null | undefined, hint: Hint): ResolvedInstrument | null {
   // The whole field first, so pairs ("USD/JPY") aren't mistaken for baskets.
   const direct = structured(raw);
@@ -388,6 +413,13 @@ function readTicker(raw: string, nameText: string | null | undefined, hint: Hint
       const listings = [...new Set(notes.join(" ").toUpperCase().match(/\b[A-Z0-9]{1,10}\.[A-Z]{1,3}\b/g) ?? [])]
         .filter((t) => NON_US_SUFFIX.has(t.slice(t.lastIndexOf(".") + 1)));
       if (listings.length === 1) return listed(listings[0], false);
+    }
+    const code = parts[0].toUpperCase();
+    const plain = one ? (one.kind === "equity" || one.kind === "etf") && one.priced === code && !code.includes(".") && !ETFS.has(code) && !/^[A-Z]{4}[YF]$/.test(code) : /^\d{3,6}$/.test(code);
+    if (plain) {
+      const at = notedVenue(notes);
+      if (at === null) return null;
+      if (at) return listed(`${code}.${at}`, hint.fund);
     }
     return one;
   }

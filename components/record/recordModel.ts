@@ -17,7 +17,7 @@
 import { actionHead, expectedDirection } from "@/lib/callDirection";
 import type { PublicCall } from "@/lib/houseRecord";
 import { shortName, tickerTag } from "@/lib/displayName";
-import { resolveInstrument, type ResolvedInstrument } from "@/lib/instruments";
+import { resolveInstrument, withoutRemarks, type ResolvedInstrument } from "@/lib/instruments";
 import { callKey, countedCalls, isVoidCall } from "@/lib/recordStats";
 
 /** One of the signed-in account's calls, as GET /api/calibration returns it. */
@@ -90,9 +90,10 @@ export function nameOf(c: GradableCall): { name: string; ticker: string | null; 
   const ins = resolveInstrument(symbol);
   const cls = ins ? KIND_CLASS[ins.kind] : undefined;
   // Filed by name, graded by ticker: keep the name people read.
-  const filedByName = /[a-z]/.test(raw) && raw !== symbol;
-  const name = filedByName ? raw : shortName(symbol);
-  return { name, ticker: tickerTag(filedByName ? symbol : raw, name) || null, cls };
+  const said = ins ? withoutRemarks(raw) : raw;
+  const filedByName = /[a-z]/.test(said) && said !== symbol;
+  const name = filedByName ? said : shortName(symbol);
+  return { name, ticker: tickerTag(filedByName ? symbol : said, name) || null, cls };
 }
 
 /** For each repeat, the day its call was first made. */
@@ -158,6 +159,9 @@ export function recordView<T extends GradableCall>(calls: T[]): RecordView<T> {
     average: benched.length ? { calls: own, market, gap: own - market } : null,
   };
 }
+
+/** Under this many settled calls the score says little either way, so say so, and don't advertise it. */
+export const TOO_FEW = 20;
 
 /** Percentage points ahead of (+) or behind (−) the S&P 500 over the call's own days. */
 export const gapOf = (c: Pick<PublicCall, "actualPct" | "benchPct">): number | null =>

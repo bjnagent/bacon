@@ -9,6 +9,11 @@ describe("shortName", () => {
     expect(shortName("BTC-USD")).toBe("Bitcoin");
     for (const s of ["HG=F", "^GSPC", "JPY=X", "BTC-USD", "CL=F"]) expect(shortName(s)).not.toMatch(/[=^]|-USD/);
   });
+  it("leaves out the remarks the writer put beside a ticker", () => {
+    expect(shortName("XLE (sector ETF proxy; single names to be screened)")).toBe("XLE");
+    expect(shortName("SOXL (3x semis ETF) — trade the signal, not the leverage")).toBe("SOXL");
+    expect(shortName("BA.L (LSE)")).toBe("BA.L");
+  });
   it("falls back to what was written when it isn't one instrument", () => {
     expect(shortName("A grid-equipment maker")).toBe("A grid-equipment maker");
     expect(shortName(null)).toBe("");

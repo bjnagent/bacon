@@ -9,7 +9,7 @@ import { ProductPreview } from "@/components/marketing/ProductPreview";
 import { APP_STORE_URL, SIGN_UP } from "@/components/marketing/site";
 import InstallGuide from "@/components/InstallGuide";
 import { getAgedBrief } from "@/lib/agedBrief";
-import { recordView } from "@/components/record/recordModel";
+import { recordView, TOO_FEW } from "@/components/record/recordModel";
 import { loadHouseRecord } from "@/lib/houseRecordServer";
 import { formatMove } from "@/lib/marketTypes";
 import { METER_LABEL, PLANS, TRIAL_DAYS } from "@/lib/plans";
@@ -219,12 +219,13 @@ async function Aged() {
 
 /**
  * The house record so far, through the same adapter /record reads, so the two
- * pages can't disagree. Settled calls only; nothing until there are some.
+ * pages can't disagree. Settled calls only, and nothing until there are enough
+ * to mean something, whichever way they went.
  */
 async function Score() {
   const { calls } = await loadHouseRecord().catch(() => ({ calls: [] }));
   const { settled, right, open, average } = recordView(calls);
-  if (!settled.length) return null;
+  if (settled.length < TOO_FEW) return null;
   return (
     <dl className={s.score}>
       <div><dt>Went the way it said</dt><dd>{right} of {settled.length}</dd></div>

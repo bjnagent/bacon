@@ -1,5 +1,5 @@
 import { Move } from "@/components/ui/Price";
-import { count, fmtDay, listOf, nextSettleDate, type GradableCall, type RecordView } from "./recordModel";
+import { count, fmtDay, listOf, nextSettleDate, TOO_FEW, type GradableCall, type RecordView } from "./recordModel";
 import s from "./Record.module.css";
 
 // The answer, first, as a sentence. The same words whether the number is good
@@ -7,12 +7,10 @@ import s from "./Record.module.css";
 // market, and what isn't counted. Server-safe, so the public page renders it
 // without shipping any script.
 
-/** Under this many settled calls the score says little either way, so say so. */
-const TOO_FEW = 20;
-
 export function answerTitle(v: Pick<RecordView, "right" | "wrong" | "open" | "all">): string {
   const n = v.right + v.wrong;
-  if (n === 1) return `The first call to settle went the ${v.right ? "right" : "wrong"} way.`;
+  // One result is not a record, so the headline doesn't lead with how it went.
+  if (n === 1) return v.open ? `1 call settled, ${v.open} still open.` : "1 call settled so far.";
   if (n > 1) return `${v.right} of ${n} calls went the right way.`;
   return v.open ? `${count(v.open, "call")} open, none settled yet.` : "No calls to score yet.";
 }
@@ -36,8 +34,12 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
   const left = leftOutText(view.leftOut);
   const next = nextSettleDate(view.all, today);
   const avg = view.average;
+  // While few have settled, how the open ones are doing says more than the score,
+  // and it is said as plainly: one early win must not hide seven losses in progress.
+  const { priced, right: ahead } = view.soFar;
+  const running = n > 0 && n < TOO_FEW && priced > 0;
   const uncounted = [
-    n > 0 && view.open > 0 ? `${count(view.open, "call is", "calls are")} still open.` : "",
+    n > 1 && view.open > 0 ? `${count(view.open, "call is", "calls are")} still open.` : "",
     left ? `Not counted: ${left}.` : "",
   ].filter(Boolean).join(" ");
 
@@ -50,9 +52,11 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
           <p className={s.lede}>
             {n > 1 && <>That&apos;s {Math.round((view.right / n) * 100)}%, and a coin flip gets about half. </>}
             {n > 1 && n < TOO_FEW && <>It&apos;s also too few calls to judge by. </>}
+            {n === 1 && <>It went the {view.right ? "right" : "wrong"} way. </>}
             {avg && (view.benched.length === 1
               ? <>The price moved <Move value={avg.calls} />; the S&amp;P&nbsp;500 moved <Move value={avg.market} /> over the same days.</>
               : <>The names it called moved <Move value={avg.calls} /> on average; the S&amp;P&nbsp;500 moved <Move value={avg.market} /> over the same days.</>)}
+            {running && <> Of the {count(priced, "open call", "open calls")}{priced < view.open ? " old enough to price" : ""}, {ahead || "none"} {ahead > 1 ? "are" : "is"} going the right way so far.</>}
           </p>
         ) : (
           <p className={s.lede}>

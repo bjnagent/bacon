@@ -117,7 +117,9 @@ describe("the answer", () => {
   });
 
   it("handles the first few days of a record", () => {
-    expect(score(0, 1)).toBe("The first call to settle went the wrong way.");
+    expect(score(1, 0, 8)).toBe("1 call settled, 8 still open.");
+    expect(score(0, 1, 8)).toBe("1 call settled, 8 still open.");
+    expect(score(0, 1)).toBe("1 call settled so far.");
     expect(score(0, 0, 12)).toBe("12 calls open, none settled yet.");
     expect(score(0, 0, 1)).toBe("1 call open, none settled yet.");
     expect(score(0, 0)).toBe("No calls to score yet.");
@@ -170,6 +172,9 @@ describe("reading the list", () => {
     // The letters alone could be copper or a company: shown as filed.
     expect(n("HG")).toEqual(["HG", null]);
     expect(nameOf(call({ instrument: "HG", gradedSymbol: "HG=F" })).cls).toBe("Commodity");
+    expect(n("XLE (sector ETF proxy; single names to be screened)")).toEqual(["XLE", null]);
+    expect(n("XLE (sector ETF proxy; single names to be screened)", "XLE")).toEqual(["XLE", null]);
+    expect(n("CL (Dec contract)", "CL=F")).toEqual(["WTI crude", "CL"]);
     expect(nameOf(call({ instrument: "SG HDB", source: "property" }))).toMatchObject({ name: "SG HDB", ticker: null });
   });
 

@@ -44,6 +44,14 @@ describe("HouseRecordBody", () => {
     expect(screen.getByText(/1 call is still open/)).toBeTruthy();
   });
 
+  it("doesn't let one early win hide the open calls that are losing", () => {
+    const open = (instrument: string, actualPct: number) => call({ instrument, calledAt: "2026-08-20", horizonDate: "2027-01-09", actualPct, benchPct: -6, hit: actualPct > 0 });
+    const early = [call({ instrument: "CL=F", actualPct: 7.4, benchPct: -2, hit: true, settled: true }), open("T", 6.3), open("TSM", -21), open("FLEX", -25.4), open("ASML", -15)];
+    show(early, early);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 call settled, 4 still open.");
+    expect(screen.getByText(/It went the right way/).textContent).toMatch(/Of the 4 open calls, 1 is going the right way so far\.$/);
+  });
+
   it("labels an unsettled call as open", () => {
     show(priced);
     expect(within(table()).getAllByText("Open until Jan 9")).toHaveLength(1);
