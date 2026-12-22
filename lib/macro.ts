@@ -18,6 +18,11 @@ export interface MacroIndicator {
   change: number | null; // change vs prior observation (level series only)
 }
 
+/** Published once a month, dated the 1st of the month they describe. The rest are daily. */
+const MONTHLY = new Set(["fedfunds", "cpi", "unrate"]);
+/** By key, not a stored field, so a bundle cached before this existed is read correctly too. */
+export const macroIsMonthly = (key: string): boolean => MONTHLY.has(key);
+
 interface SeriesCfg {
   key: string;
   id: string;       // FRED series id

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import { Button, Chip, IconButton } from "@/components/ui";
+import { shortName } from "@/lib/displayName";
 import { track } from "@/lib/track";
 import { SUGGESTED_THEMES } from "@/lib/lenses";
 import { cachedJson, invalidate } from "@/lib/clientCache";
@@ -97,26 +98,26 @@ export default function ActivationCard({
       key: "swept",
       done: state.swept,
       label: "See today's brief",
-      hint: "Bacon reads the movers, the filings and the macro backdrop, then writes up where they agree.",
-      cta: state.swept ? null : { text: "Build brief", run: () => { track("action", "checklist-sweep"); onSweep(); } },
+      hint: "Bacon reads the movers, the filings and the economy, then writes up where they agree.",
+      cta: state.swept ? null : { text: "Write my brief", run: () => { track("action", "checklist-sweep"); onSweep(); } },
     },
     {
       key: "tracked",
       done: state.tracked,
       label: "Track a name",
-      hint: "Tracked names are re-checked each sweep, and their calls are graded against SPY on your record.",
+      hint: "Bacon follows its news and brings it into your brief when something changes.",
       cta: state.tracked || !firstIdea ? null : {
-        text: `Track ${firstIdea.sym}`,
+        text: `Track ${shortName(firstIdea.sym, firstIdea.cls)}`,
         run: () => { track("action", "checklist-track", firstIdea.sym); onTrack(firstIdea.sym, firstIdea.cls); },
       },
     },
     {
       key: "analyzed",
       done: state.analyzed,
-      label: "Run the lenses on one",
-      hint: "Eight independent reads on a single name — fundamental, valuation, technical, risk and the rest.",
+      label: "Get the full analysis on one",
+      hint: "Eight separate reads of the same name, from the business to what could go wrong, then a verdict.",
       cta: state.analyzed || !firstIdea ? null : {
-        text: `Analyze ${firstIdea.sym}`,
+        text: `Analyze ${shortName(firstIdea.sym, firstIdea.cls)}`,
         run: () => { track("action", "checklist-analyze", firstIdea.sym); onAnalyze({ asset: firstIdea.sym, cls: firstIdea.cls }); },
       },
     },
@@ -127,16 +128,13 @@ export default function ActivationCard({
   const nextKey = steps.find((x) => !x.done)?.key;
 
   return (
-    <section className={`ui-card ${s.card}`} aria-label="Getting started">
+    <section className={s.card} aria-label="Getting started">
       <div className={s.head}>
         <div className={s.headText}>
-          <span className={s.title}>Getting started</span>
+          <h2 className={s.title}>Getting started</h2>
           <span className={s.count}>{doneCount} of {steps.length}</span>
         </div>
         <IconButton label="Dismiss getting started" onClick={dismiss}><X /></IconButton>
-      </div>
-      <div className={s.progress} aria-hidden="true">
-        {steps.map((x) => <span key={x.key} className={x.done ? s.segDone : s.seg} />)}
       </div>
       <ol className={s.steps}>
         {steps.map((x, i) => (
@@ -164,7 +162,7 @@ export default function ActivationCard({
       {themeCount === 0 && (
         <div className={s.themes}>
           <p className={s.hint}>
-            Tomorrow&apos;s brief gets sharper if Bacon knows what you care about. Pick a theme or two:
+            Tomorrow’s brief gets sharper if Bacon knows what you care about. Pick a theme or two.
           </p>
           <div className={`hscroll ${s.chips}`}>
             {SUGGESTED_THEMES.slice(0, 6).map((t) => (

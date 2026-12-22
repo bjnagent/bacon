@@ -30,7 +30,7 @@ const FIGURE_RE = /\$\s?\d[\d,]*(?:\.\d+)?\s?(?:trillion|billion|million|bn|tn|[
 // publication, a filing, a disclosure verb, or a real data provider bacon uses.
 // Deliberately excludes metric words like "earnings"/"margin": naming what a
 // number measures is not the same as sourcing it.
-const CITE_RE = /\b(via|per|according to|reported|reports|reporting|sources?|cited?|Reuters|Bloomberg|CNBC|WSJ|FT|SEC|EDGAR|FRED|Form ?4|10-?[KQ]|8-?K|filing|filings|consensus|analysts?|Street|press release|disclosed|disclosure|prospectus|as reported|as of)\b/i;
+const CITE_RE = /\b(via|per|according to|reported|reports|reporting|sources?|cited?|Reuters|Bloomberg|CNBC|WSJ|FT|SEC|EDGAR|FRED|EIA|BLS|BEA|CFTC|USDA|IEA|LME|ECB|Form ?[34]|10-?[KQ]|8-?K|6-?K|20-?F|40-?F|13-?[FDG]|filing|filings|annual report|quarterly report|earnings (?:release|call)|consensus|analysts?|Street|press release|disclosed|disclosure|prospectus|as reported|as of)\b/i;
 
 // Bacon now makes forward calls: a figure whose sentence DECLARES itself an
 // estimate / scenario / target is an opinion, not a fact needing a source —

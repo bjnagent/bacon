@@ -85,7 +85,7 @@ export function activeEntitlements(info: RcCustomerInfo | null | undefined): str
 // { message, code, data: { readableErrorCode, userCancelled?, ... } }.
 const CANCELLED = "1";
 const MESSAGES: Record<string, string> = {
-  "2": "The App Store couldn't complete the purchase. You haven't been charged — please try again.",
+  "2": "The App Store couldn't complete the purchase. You haven't been charged. Try again.",
   "3": "Purchases are turned off on this device (Settings → Screen Time → Content & Privacy).",
   "5": "That plan isn't available in your App Store region yet.",
   "6": "This Apple ID already has a Bacon subscription. Tap Restore purchases to bring it to this account.",
@@ -108,7 +108,7 @@ export function purchaseErrorMessage(err: unknown): string {
   const code = String(e.code ?? e.data?.code ?? "");
   if (MESSAGES[code]) return MESSAGES[code];
   const msg = typeof e.message === "string" ? e.message.trim() : "";
-  return msg && msg.length < 200 ? msg : "The purchase didn't go through. You haven't been charged — please try again.";
+  return msg && msg.length < 200 ? msg : "The purchase didn't go through. You haven't been charged. Try again.";
 }
 
 // ---------------------------------------------------------------------------

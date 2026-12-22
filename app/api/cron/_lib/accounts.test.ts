@@ -249,6 +249,11 @@ describe("push copy", () => {
     expect(briefPushBody({ items: [] })).toBe("Today's brief is ready.");
   });
 
+  it("never puts a provider code on a phone: copper is Copper, not HG=F", () => {
+    expect(briefPushBody({ items: [item("Copper", "HG=F")] })).toBe("Copper — today's one idea.");
+    expect(killPushMessage([{ ticker: "HG=F", name: "Copper" }]).body).toBe("Copper — re-check the thesis before relying on it.");
+  });
+
   it("doesn't repeat a ticker that is the name", () => {
     expect(briefPushBody({ items: [item("TLT", "TLT")] })).toBe("TLT — today's one idea.");
   });

@@ -1,21 +1,24 @@
 import type { ReactNode } from "react";
-import { Hourglass, CircleAlert, ClipboardList } from "lucide-react";
 import type { HouseSummary, PublicCall } from "@/lib/houseRecord";
-import { StatGrid, type Stat } from "./StatGrid";
-import { ValueChart } from "./ValueChart";
-import { CallHeader, CallLine, callList } from "./CallLine";
-import { buildValueSeries, fmtDate, pct } from "./recordModel";
-import p from "./PublicRecord.module.css";
+import { isVoidCall } from "@/lib/recordStats";
+import { CallTable } from "./CallTable";
+import { GradingMethod } from "./GradingMethod";
+import { RecordAnswer } from "./RecordAnswer";
+import { RecordPicture } from "./RecordPicture";
+import { count, fmtDate, pricedFrom, recordView } from "./recordModel";
+import s from "./Record.module.css";
 
-// The house record itself, as the public /record page shows it: stats, the
-// $10K chart and every graded call. Split from the page (which only loads the
-// data) so it renders in tests with fixtures — the guarantees below are tested
-// in HouseRecordBody.test.tsx rather than taken on trust.
+// The house record itself, as the public /record page shows it: the same
+// answer, pictures and table a member sees on their own record. Split from the
+// page (which only loads the data) so it renders in tests with fixtures; the
+// guarantees below are tested in HouseRecordBody.test.tsx, not taken on trust.
 //
-//   - Every priced call is listed; nothing is dropped for its outcome.
-//   - Open (unsettled) calls are labelled open.
-//   - Live (unpriced) calls never render, even if a caller passes them: they'd
-//     let the public page front-run members. They are counted instead.
+//   - Every priced call is listed; nothing is dropped for its outcome, and
+//     there is no control to sort or filter by it.
+//   - Open (unsettled) calls say they're open.
+//   - Live (unpriced) calls never render, even if a caller passes them: that
+//     would let the public page front-run members. They are counted instead.
+//   - Targets never render. What a member paid for stays with members.
 
 export interface HouseRecordBodyProps {
   configured: boolean;
@@ -26,119 +29,94 @@ export interface HouseRecordBodyProps {
   today: string;
 }
 
+const EYEBROW = "Bacon's own track record";
+const keyOf = (c: PublicCall, i: number) => `${c.instrument}-${c.calledAt}-${i}`;
+
 export function HouseRecordBody({ configured, summary, calls, truncated, today }: HouseRecordBodyProps) {
   if (!configured) {
     return (
-      <StateCard icon={<Hourglass />} title="The house record isn't live yet">
-        It appears here once the house account has filed calls and the first of them have been graded — thirty days
-        after its first brief. When it starts, it starts from day one: nothing back-filled, nothing removed.
-      </StateCard>
+      <State title="The house record isn't live yet">
+        It starts with the first brief Bacon files on its own account, and the first results land 30 days later. Nothing
+        will be back-filled and nothing removed.
+      </State>
     );
   }
   if (!summary) {
     return (
-      <StateCard icon={<CircleAlert />} title="The record couldn't be loaded just now">
-        This is on our side, not a gap in the record. Please try again in a few minutes.
-      </StateCard>
+      <State title="The record couldn't be loaded just now">
+        That&apos;s a problem on our side, not a gap in the record. Try again in a few minutes.
+      </State>
     );
   }
-  if (summary.priced === 0) {
+  // Belt and braces: the loader already withholds live calls. One that names
+  // nothing to price never gets a price, so it shows once it is as old as the rest.
+  const shown = calls.filter((c) => c.actualPct != null || (isVoidCall(c) && pricedFrom(c) <= today));
+  if (summary.priced === 0 || !shown.length) {
     return (
-      <StateCard icon={<ClipboardList />} title="Nothing graded yet">
+      <State title="Nothing graded yet">
         {summary.filed > 0
-          ? `${summary.filed} call${summary.filed === 1 ? "" : "s"} filed and waiting. A call is priced thirty days after it's made, so the first results land a month after the first brief.`
-          : "No calls filed yet. The record starts with the house account's first daily brief."}
-      </StateCard>
+          ? `${count(summary.filed, "call")} filed and waiting. A call is first priced 30 days after it's made, so the first results land a month after the first brief.`
+          : "No calls filed yet. The record starts with Bacon's first brief on its own account."}
+      </State>
     );
   }
 
-  const shown = calls.filter((c) => c.actualPct != null);
-  const series = buildValueSeries(shown);
+  const view = recordView(shown);
   const waiting = summary.filed - summary.priced;
 
   return (
-    <div className={p.stack}>
-      <StatGrid label="The house record at a glance" stats={houseStats(summary)} />
+    <div className={s.public}>
+      <div className={s.publicHead}>
+        <RecordAnswer view={view} today={today} eyebrow={EYEBROW} id="record-title" />
+        <div className={s.about}>
+          <p>Bacon files these calls on its own account, in the same morning brief members get. Each one is priced against real closes, and the result is published here whether it&apos;s good or bad.</p>
+          <p><a href="#method" className="section-action">How grading works</a></p>
+        </div>
+      </div>
 
-      {series.length >= 2 && (
-        <div className={p.card}>
-          <h2 className={p.cardTitle}>$10K in every call vs SPY</h2>
-          <ValueChart points={series} subject="Bacon's calls" />
-          <p className={p.note}>
-            Gain or loss by filing date. Each graded call with a benchmark adds a hypothetical $10,000 on its filing
-            day, valued at its latest grade; the dashed line puts the same money in SPY over the same windows. Price
-            moves only — no fees or dividends.
+      <RecordPicture calls={view.benched.map((call, i) => ({ key: keyOf(call, i), call }))} undrawn={view.settled.length - view.benched.length} />
+
+      <section className="section" aria-labelledby="calls-title">
+        <div>
+          <h2 id="calls-title" className="section-title">Every call old enough to price</h2>
+          <p className="section-sub">
+            Newest first, with no way to sort or filter by result.{summary.firstCallAt ? ` The record starts ${fmtDate(summary.firstCallAt)}.` : ""}
           </p>
         </div>
-      )}
+        <CallTable rows={view.all} keyOf={keyOf} today={today} label="Every call old enough to price, newest first" />
+        {(truncated || waiting > 0) && (
+          <p className={s.fine}>
+            {truncated ? "These are the most recent 500 calls. " : ""}
+            {waiting > 0 ? `${count(waiting, "newer call is", "newer calls are")} filed but not graded yet. ${waiting === 1 ? "It appears" : "They appear"} here once priced at 30 days.` : ""}
+          </p>
+        )}
+      </section>
 
-      <div className={p.callsHead}>
-        <h2 className={p.sectionTitle}>Every graded call</h2>
-        <p className={p.sectionSub}>
-          Newest first. No filter, no sorting by outcome.
-          {summary.firstCallAt ? ` The record runs from ${fmtDate(summary.firstCallAt)}.` : ""}
-        </p>
-      </div>
-      <div className={callList.list}>
-        <div className={callList.headRow}><CallHeader /></div>
-        <ul aria-label="Every graded call, newest first">
-          {shown.map((c, i) => (
-            <li key={`${c.instrument}-${c.calledAt}-${i}`} className={callList.item}>
-              <div className={callList.rowStatic}><CallLine c={c} today={today} /></div>
-            </li>
-          ))}
-        </ul>
-      </div>
-      {(truncated || waiting > 0) && (
-        <p className={p.note}>
-          {truncated ? "Showing the most recent 500 calls. " : ""}
-          {waiting > 0
-            ? `${waiting} newer call${waiting === 1 ? " is" : "s are"} filed but not graded yet; ${waiting === 1 ? "it appears" : "they appear"} here once priced at 30 days.`
-            : ""}
-        </p>
-      )}
+      <Method />
     </div>
   );
 }
 
-export function houseStats(s: HouseSummary): Stat[] {
-  const runningOpen = s.priced - s.settled;
-  const waiting = s.filed - s.priced;
-  return [
-    {
-      label: "Hit rate",
-      value: s.hitRatePct != null ? `${Math.round(s.hitRatePct)}%` : "—",
-      sub: s.directional ? `${s.hits} of ${s.directional} directional calls moved the way they said` : "No directional call graded yet",
-    },
-    {
-      label: "Average vs S&P 500",
-      value: pct(s.alphaPct),
-      tone: s.alphaPct == null ? undefined : s.alphaPct >= 0 ? "pos" : "neg",
-      sub: s.benchmarked && s.alphaPct != null && s.meanBenchPct != null
-        ? `Calls ${pct(s.alphaPct + s.meanBenchPct)} vs SPY ${pct(s.meanBenchPct)} on average, same windows, ${s.benchmarked} call${s.benchmarked === 1 ? "" : "s"}`
-        : "No benchmarked call graded yet",
-    },
-    {
-      label: "Graded calls",
-      value: String(s.priced),
-      sub: `Priced on real closes · ${s.settled} final${runningOpen ? `, ${runningOpen} still open` : ""}`,
-    },
-    {
-      label: "Open calls",
-      value: String(runningOpen + waiting),
-      sub: waiting
-        ? `${runningOpen} graded and running · ${waiting} too new to show`
-        : runningOpen ? "Graded nightly until each horizon" : "Every call on record has settled",
-    },
-  ];
+function Method() {
+  return (
+    <section className="section" id="method" aria-labelledby="method-title" style={{ scrollMarginTop: 80 }}>
+      <h2 id="method-title" className="section-title">How grading works</h2>
+      <GradingMethod audience="public" />
+    </section>
+  );
 }
 
-function StateCard({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+function State({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className={p.state}>
-      <span className={p.stateIcon} aria-hidden="true">{icon}</span>
-      <h2 className={p.stateTitle}>{title}</h2>
-      <p className={p.stateBody}>{children}</p>
+    <div className={s.public}>
+      <div className={s.state}>
+        <header>
+          <p className={s.eyebrow}>{EYEBROW}</p>
+          <h1 id="record-title" className={s.headline}>{title}</h1>
+        </header>
+        <p>{children}</p>
+      </div>
+      <Method />
     </div>
   );
 }

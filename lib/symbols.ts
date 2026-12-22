@@ -19,6 +19,7 @@
 // returns today — flagged unverified, so the caller can say so rather than let
 // the model quietly invent the missing numbers.
 
+import { resolveInstrument } from "./instruments";
 import { cleanTicker } from "./market";
 import { isKnownTicker, tickerForName } from "./fundamentals";
 
@@ -35,7 +36,7 @@ export interface Resolution {
 }
 
 // A bare symbol, whole-string. Same suffix vocabulary as cleanTicker.
-const BARE = /^[A-Z0-9]{1,10}(\.[A-Z]{1,3}|-[A-Z]{2,5}|=X)?$/;
+const BARE = /^(\^[A-Z0-9]{1,10}|[A-Z0-9]{1,10}(\.[A-Z]{1,3}|-[A-Z]{1,5}|=[XF])?)$/;
 
 // Ticker-SHAPED words that sit next to real tickers and are not tickers. This
 // is why the parenthesis rule cannot be folded into cleanTicker: bacon already
@@ -61,7 +62,10 @@ export function candidates(raw: string): string[] {
 
 /** What resolution degrades to: the old behaviour, honestly labelled. */
 export function unverified(raw: string): Resolution {
-  const guess = cleanTicker(raw);
+  // A pair, a future or a coin is known from lib/instruments: extraction alone
+  // reads "USD/JPY" as USD, a leveraged chip fund.
+  const ins = resolveInstrument(raw);
+  const guess = ins && ins.kind !== "equity" && ins.kind !== "etf" ? ins.priced : cleanTicker(raw);
   return guess ? { symbol: guess, how: "guess", verified: false } : { symbol: null, how: "unresolved", verified: false };
 }
 

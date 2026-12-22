@@ -12,6 +12,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "./supabase/admin";
+import { companyName, type Company } from "./companies";
 
 export const FUNDAMENTALS_SOURCE = "SEC EDGAR (XBRL company facts)";
 
@@ -255,7 +256,7 @@ async function secJson<T>(url: string, signal?: AbortSignal): Promise<T | null> 
 // from memory with year-old figures. A guess that resolves to nothing is the
 // same class of bug as one that resolves to the wrong company; the fix for both
 // is to check candidates against the real universe of listed symbols.
-interface SecIndex { at: number; cik: Map<string, string>; byName: Map<string, string> }
+interface SecIndex { at: number; cik: Map<string, string>; byName: Map<string, string>; list: Company[] }
 let secIndex: SecIndex | null = null;
 const MAP_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -282,10 +283,12 @@ async function loadSecIndex(signal?: AbortSignal): Promise<SecIndex | null> {
   const cik = new Map<string, string>();
   const byName = new Map<string, string>();
   const ambiguous = new Set<string>();
+  const list: Company[] = [];
   for (const row of Object.values(data)) {
     if (!row?.ticker || row.cik_str == null) continue;
     const t = String(row.ticker).toUpperCase();
     cik.set(t, String(row.cik_str).padStart(10, "0"));
+    if (row.title) list.push({ symbol: t, name: companyName(String(row.title), t) });
     const k = row.title ? nameKey(String(row.title)) : "";
     if (!k) continue;
     const prior = byName.get(k);
@@ -296,7 +299,7 @@ async function loadSecIndex(signal?: AbortSignal): Promise<SecIndex | null> {
     byName.set(k, t);
   }
   for (const k of ambiguous) byName.delete(k);
-  secIndex = { at: Date.now(), cik, byName };
+  secIndex = { at: Date.now(), cik, byName, list };
   return secIndex;
 }
 
@@ -306,6 +309,11 @@ export async function cikForTicker(rawTicker: string, signal?: AbortSignal): Pro
   const idx = await loadSecIndex(signal);
   if (!idx) return null;
   return idx.cik.get(t) ?? idx.cik.get(t.replace(/\./g, "-")) ?? null;
+}
+
+/** Every listed company, largest first as the SEC orders them. Empty when the register can't be reached. */
+export async function companyList(signal?: AbortSignal): Promise<Company[]> {
+  return (await loadSecIndex(signal))?.list ?? [];
 }
 
 /** Does the SEC actually list this symbol? Rejects name-shaped guesses like "NIKE". */

@@ -8,6 +8,7 @@ import {
   type AnalysisMeta, type ExtraKey, type StoredAnalysis, type ToolExtras,
 } from "@/lib/analysisStore";
 import type { AnalyzeRequest } from "@/components/app/AppContext";
+import { trimPartial } from "./model";
 
 // One symbol's analysis: find what's stored, or stream a fresh run — never
 // both, and never a paid run the member didn't ask for.
@@ -50,7 +51,7 @@ const blank = (epoch: number, phase: Phase): AnalysisState => ({
 });
 
 const asApiError = (err: unknown) =>
-  err instanceof ApiError ? err : new ApiError(0, { error: "Something went wrong — please try again." });
+  err instanceof ApiError ? err : new ApiError(0, { error: "Something went wrong. Please try again." });
 
 const isAbort = (err: unknown, signal: AbortSignal) => signal.aborted || (err as Error)?.name === "AbortError";
 
@@ -63,6 +64,12 @@ let lastRunNonce = 0;
 export function useAnalysis(symbol: string, opts: {
   request: AnalyzeRequest | null;
   open: OpenRequest | null;
+  /** What runs of this name are filed under, when that isn't the symbol in the URL ("JPY=X" files as USD/JPY). */
+  asset?: string;
+  /** Asset class for the lookup when the page knows better than the request; null matches any. */
+  cls?: string | null;
+  /** False while the page is still working out which instrument the letters mean. */
+  ready?: boolean;
   /** After a run or load settles with content (refresh allowance + history). */
   onSettled?: (meta: AnalysisMeta | null, how: "run" | "load") => void;
 }) {
@@ -76,6 +83,7 @@ export function useAnalysis(symbol: string, opts: {
   // the load/run it belongs to is still the current one.
   const epochRef = useRef(0);
   const handledOpen = useRef(0);
+  const asset = opts.asset ?? symbol;
   const onSettled = useRef(opts.onSettled);
   useEffect(() => { onSettled.current = opts.onSettled; }, [opts.onSettled]);
 
@@ -106,7 +114,7 @@ export function useAnalysis(symbol: string, opts: {
         // the only parse of the stream — and the last call carries the full text.
         const split = splitStream(acc);
         meta = split.meta ?? meta;
-        const b = parseBriefing(split.body);
+        const b = parseBriefing(trimPartial(split.body));
         setState((s) => (s.epoch !== epoch ? s : { ...s, meta: meta ?? s.meta, body: split.body, briefing: hasContent(b) ? b : s.briefing }));
       }, c.signal);
       if (c.signal.aborted) return;
@@ -136,7 +144,7 @@ export function useAnalysis(symbol: string, opts: {
     const epoch = ++epochRef.current;
     setState(blank(epoch, "checking"));
     try {
-      const q = new URLSearchParams({ symbol });
+      const q = new URLSearchParams({ symbol: asset });
       if (cls) q.set("cls", cls);
       const d = await apiFetch<{ analysis: StoredAnalysis | null }>(`/api/analyses?${q}`, { signal: c.signal });
       settleStored(c, epoch, d.analysis ?? null);
@@ -144,7 +152,7 @@ export function useAnalysis(symbol: string, opts: {
       if (isAbort(err, c.signal)) return;
       setState((s) => (s.epoch !== epoch ? s : { ...s, phase: "error", failed: "load", error: asApiError(err) }));
     }
-  }, [begin, settleStored, symbol]);
+  }, [begin, settleStored, asset]);
 
   /** One specific analysis from history (the Recent list). */
   const loadById = useCallback(async (id: string) => {
@@ -164,7 +172,7 @@ export function useAnalysis(symbol: string, opts: {
   // Decide what this symbol needs. Deferred a tick: openAnalyze() updates the
   // request and the URL separately, and whichever lands second must win — a
   // run supersedes (aborts) a lookup that started a moment earlier.
-  const { request, open } = opts;
+  const { request, open, cls, ready = true } = opts;
   useEffect(() => {
     const t = setTimeout(() => {
       const req = request && symbolKey(request.asset) === symbolKey(symbol) ? request : null;
@@ -180,12 +188,12 @@ export function useAnalysis(symbol: string, opts: {
         void loadById(open.id);
         return;
       }
-      if (started.current) return;
+      if (started.current || !ready) return;
       started.current = true;
-      void load(req?.cls ?? null);
+      void load(cls !== undefined ? cls : req?.cls ?? null);
     }, 0);
     return () => clearTimeout(t);
-  }, [symbol, request, open, run, load, loadById]);
+  }, [symbol, request, open, cls, ready, run, load, loadById]);
 
   const retry = useCallback(() => {
     if (state.failed === "run" && lastRun.current) void run(lastRun.current);
@@ -211,7 +219,7 @@ export function useAnalysis(symbol: string, opts: {
       if (c.signal.aborted) return;
       const result = cleanToolResult(d[key]);
       if (!result) {
-        settle({ status: { loading: false, error: new ApiError(502, { error: "That came back empty — please try again." }) } });
+        settle({ status: { loading: false, error: new ApiError(502, { error: "That came back empty. Please try again." }) } });
         return;
       }
       setState((s) => (s.epoch !== epoch ? s : { ...s, extras: { ...s.extras, [key]: result }, tools: { ...s.tools, [key]: { loading: false, error: null } } }));
@@ -223,5 +231,5 @@ export function useAnalysis(symbol: string, opts: {
     }
   }, []);
 
-  return { state, run, retry, runTool };
+  return { state, run, retry, runTool, openRun: loadById };
 }

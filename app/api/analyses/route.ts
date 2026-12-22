@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await sb.from("analyses")
       .select("id,symbol,query,asset_class,created_at,shared_from,content")
       .eq("user_id", user.id).order("created_at", { ascending: false }).limit(30);
-    if (error) return fail(500, "Couldn't load your analyses — try again.", { code: "db_error" });
+    if (error) return fail(500, "Couldn't load your analyses. Try again.", { code: "db_error" });
     return NextResponse.json({ items: (data ?? []).map((r) => listItem(r as AnalysisRow)) }, { headers: NO_STORE });
   }
 

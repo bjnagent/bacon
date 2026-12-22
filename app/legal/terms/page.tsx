@@ -216,8 +216,7 @@ const SECTIONS: LegalSection[] = [
           you may use what Bacon produces for you for your own personal research.
         </p>
         <p>
-          Market data, charts (including embedded TradingView charts) and other third-party content remain the property of
-          their providers and are subject to their terms.
+          Market data and other third-party content remain the property of their providers and are subject to their terms.
         </p>
       </>
     ),

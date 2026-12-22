@@ -6,10 +6,16 @@ import { ask, BULK_MODEL } from "./anthropic";
 import type { AiMeta } from "./usage";
 import { opportunityBriefPrompt } from "./prompts";
 import { parseOpportunities, type OpportunityBrief } from "./parsers";
-import type { Mover } from "./market";
-import type { MacroIndicator } from "./macro";
+import type { Mover } from "./movers";
+import { macroIsMonthly, type MacroIndicator } from "./macro";
 import type { InsiderCluster } from "./insider";
-import type { InstrumentQuote } from "./commodities";
+import { isMonthlyLevel, type InstrumentQuote } from "./commodities";
+import { resolveInstrument } from "./instruments";
+import type { Level, LevelGroup } from "./levels";
+import { swallowed } from "./log";
+import { isTradingDay, marketClock } from "./marketClock";
+import { formatPrice } from "./marketTypes";
+import type { StandingIdea } from "./standing";
 import type { MarketOdds } from "./polymarket";
 import type { Forecast } from "./forecast";
 
@@ -18,14 +24,19 @@ export interface SignalBundle {
   losers?: Mover[];
   mostActive?: Mover[];
   sectors?: { sector: string; changePct: string }[];
-  headlines: { head: string; source: string; why: string }[];
+  /** `date` is the day we collected it, YYYY-MM-DD. */
+  headlines: { head: string; source: string; why: string; date?: string | null }[];
   macro: MacroIndicator[];
   themes: string[];
   tracked: string[];
+  /** When this is being written. Decides what "today" and "the last session" are. */
+  now?: Date;
+  levels?: Level[];                 // daily closes for indices, commodities, FX, coins (lib/levels)
+  standing?: StandingIdea[];        // ideas still in front of the reader (lib/standing)
   insiders?: InsiderCluster[];      // real Form 4 clusters via SEC EDGAR
   voices?: string[];                // public commentators the investor follows
-  commodities?: InstrumentQuote[];  // real commodity levels via FRED
-  fx?: InstrumentQuote[];           // real FX rates via FRED
+  commodities?: InstrumentQuote[];  // FRED commodity levels: used only when `levels` has none
+  fx?: InstrumentQuote[];           // FRED FX rates: likewise
   odds?: MarketOdds[];              // prediction-market probabilities (Polymarket)
   forecasts?: Forecast[];           // mechanical price bands (lib/forecast.ts)
   forecastRecord?: string;          // how those bands have actually scored
@@ -51,16 +62,83 @@ export function splitVoices(raw: unknown): string[] {
   return raw.split(",").map((v) => v.trim()).filter(Boolean).slice(0, 8);
 }
 
+// ---------- dates ----------
+//
+// Every figure below carries the date it is from. The model repeated what it
+// was given: handed a monthly average with "vs prior" beside it and no date, it
+// told readers copper had fallen 9.65% "today" for three days running.
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const shortDate = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)} ${Number(d.slice(8, 10))}`;
+const longDate = (d: string) => `${WEEKDAYS[new Date(`${d}T00:00:00Z`).getUTCDay()]}, ${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;
+const monthOf = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+
+function calendarBlock(now: Date): string {
+  const c = marketClock(now);
+  const weekend = [0, 6].includes(new Date(`${c.today}T00:00:00Z`).getUTCDay());
+  const state = c.isOpen
+    ? `US markets are OPEN right now. A figure dated ${shortDate(c.today)} is part-way through the session, not a close.`
+    : c.lastSession === c.today
+      ? "US markets have closed for the day."
+      : isTradingDay(c.today)
+        ? "US markets have not opened yet today, so nothing has moved \"today\"."
+        : `US markets are CLOSED today (${weekend ? "weekend" : "exchange holiday"}), so nothing has moved "today".`;
+  return `CALENDAR\n- Today: ${longDate(c.today)} (New York)\n- ${state}\n- Last completed session: ${longDate(c.lastSession)}`;
+}
+
+const GROUPS: [LevelGroup, string][] = [["market", "US MARKET"], ["commodity", "COMMODITIES"], ["fx", "CURRENCIES"], ["crypto", "CRYPTO"]];
+
+function levelBlocks(levels: Level[]): string[] {
+  return GROUPS.flatMap(([group, title]) => {
+    const rows = levels.filter((l) => l.group === group);
+    if (!rows.length) return [];
+    return [`${title} (daily closes; symbol to use in brackets):\n` + rows.map((l) =>
+      `- ${l.label} (${l.symbol}): ${l.value} at the ${shortDate(l.asOf)} close${l.session ? `, ${l.session} on that session` : ""}${l.month ? `, ${l.month} over the past month` : ""}`).join("\n")];
+  });
+}
+
+/** FRED's readings, for when the daily tape is unavailable. Late, so the date leads; monthly, so it says so. */
+function fredBlock(title: string, rows: InstrumentQuote[]): string {
+  return `${title} (via FRED; published late, so these are NOT today's levels):\n` + rows.map((q) => isMonthlyLevel(q.key)
+    ? `- ${q.label}: ${q.value}${q.unit}, MONTHLY AVERAGE for ${monthOf(q.asOf)}${q.changePct ? ` (${q.changePct} from the month before; this is not a one-day move)` : ""}`
+    : `- ${q.label}: ${q.value}${q.unit} on ${shortDate(q.asOf)}${q.changePct ? ` (${q.changePct} from the reading before it)` : ""}`).join("\n");
+}
+
+function macroLine(m: MacroIndicator): string {
+  const change = m.change == null ? "" : `${m.change >= 0 ? "+" : ""}${m.change.toFixed(2)}`;
+  return macroIsMonthly(m.key)
+    ? `- ${m.label}: ${m.value}${m.unit} for ${monthOf(m.asOf)} (monthly figure${change ? `; ${change} from the month before` : ""})`
+    : `- ${m.label}: ${m.value}${m.unit} on ${shortDate(m.asOf)}${change ? ` (${change} from the reading before it)` : ""}`;
+}
+
+/** A list of movers under one heading. The session is stated once when they all share it. */
+function moversBlock(title: string, rows: Mover[]): string {
+  const days = [...new Set(rows.map((m) => m.asOf ?? ""))];
+  const when = days.length === 1 && days[0] ? `session of ${shortDate(days[0])}` : "latest session; the provider gave no date";
+  return `${title} (${when}; ordinary US shares over $5 with real volume):\n` + rows.map((m) =>
+    `- ${m.ticker}${m.name ? ` (${m.name})` : ""}: ${m.changePct}${m.price ? ` to $${m.price}` : ""}${days.length > 1 && m.asOf ? ` on ${shortDate(m.asOf)}` : ""}`).join("\n");
+}
+
+function standingBlock(ideas: StandingIdea[]): string {
+  return "STANDING IDEAS (from your last brief; the reader already has these. For each, keep it only if something changed and say what, change the call and say why, or leave it out):\n"
+    + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, first flagged ${shortDate(o.firstFlagged)}, carried by ${o.run} brief${o.run === 1 ? "" : "s"} in a row${o.since != null && o.asOf ? `; price ${signedPct(o.since)} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}`).join("\n");
+}
+
 export function buildSignalBundle(b: SignalBundle): string {
-  const parts: string[] = [];
-  if (b.movers.length) parts.push("REAL GAINERS TODAY (via market-data provider):\n" + b.movers.map((m) => `- ${m.ticker}: ${m.changePct}`).join("\n"));
-  if (b.losers?.length) parts.push("REAL DECLINERS TODAY (contrarian / second-order clues):\n" + b.losers.map((m) => `- ${m.ticker}: ${m.changePct}`).join("\n"));
-  if (b.mostActive?.length) parts.push("MOST ACTIVELY TRADED (attention flow):\n" + b.mostActive.map((m) => `- ${m.ticker}: ${m.changePct}`).join("\n"));
-  if (b.sectors?.length) parts.push("SECTOR ROTATION (real-time performance):\n" + b.sectors.map((x) => `- ${x.sector}: ${x.changePct}`).join("\n"));
-  if (b.commodities?.length) parts.push("REAL COMMODITY LEVELS (via FRED — spot/reference prices):\n" + b.commodities.map((q) => `- ${q.label}: ${q.value}${q.unit}${q.changePct ? ` (${q.changePct} vs prior)` : ""}`).join("\n"));
-  if (b.fx?.length) parts.push("REAL FX RATES (via FRED):\n" + b.fx.map((q) => `- ${q.label}: ${q.value}${q.changePct ? ` (${q.changePct} vs prior)` : ""}`).join("\n"));
-  if (b.headlines.length) parts.push("CURRENT HEADLINES (paraphrased, attributed):\n" + b.headlines.slice(0, 10).map((n) => `- ${n.head} (${n.source})${n.why ? " — " + n.why : ""}`).join("\n"));
-  if (b.macro.length) parts.push("MACRO BACKDROP (real data via FRED):\n" + b.macro.map((m) => `- ${m.label}: ${m.value}${m.unit}${m.change != null ? ` (${m.change >= 0 ? "+" : ""}${m.change.toFixed(2)} vs prior)` : ""}`).join("\n"));
+  const parts: string[] = [calendarBlock(b.now ?? new Date())];
+  if (b.standing?.length) parts.push(standingBlock(b.standing));
+  if (b.movers.length) parts.push(moversBlock("GAINERS", b.movers));
+  if (b.losers?.length) parts.push(moversBlock("DECLINERS", b.losers));
+  if (b.mostActive?.length) parts.push(moversBlock("MOST TRADED", b.mostActive));
+  if (b.sectors?.length) parts.push("SECTORS (latest session; the provider gave no date):\n" + b.sectors.map((x) => `- ${x.sector}: ${x.changePct}`).join("\n"));
+  const levels = b.levels ?? [];
+  parts.push(...levelBlocks(levels));
+  // One source per group: two copper prices in different units, a month apart, is how the mistake started.
+  if (b.commodities?.length && !levels.some((l) => l.group === "commodity")) parts.push(fredBlock("COMMODITIES", b.commodities));
+  if (b.fx?.length && !levels.some((l) => l.group === "fx")) parts.push(fredBlock("CURRENCIES", b.fx));
+  if (b.headlines.length) parts.push("CURRENT HEADLINES (paraphrased, attributed):\n" + b.headlines.slice(0, 10).map((n) => `- ${n.head} (${n.source}${n.date ? `, seen ${shortDate(n.date.slice(0, 10))}` : ""})${n.why ? " — " + n.why : ""}`).join("\n"));
+  if (b.macro.length) parts.push("MACRO DATA (via FRED):\n" + b.macro.map(macroLine).join("\n"));
   if (b.odds?.length) parts.push("PREDICTION MARKET ODDS (real money staked on Polymarket — a market-implied probability, INDEPENDENT of price and news; treat a crowded consensus as already priced):\n" + b.odds.map((o) => `- ${o.topic}: ${o.probability}% — "${o.question}"${o.endsAt ? ` (resolves ${o.endsAt})` : ""}, $${Math.round(o.volume).toLocaleString()} staked`).join("\n"));
   // The null hypothesis, stated out loud.
   //
@@ -70,16 +148,20 @@ export function buildSignalBundle(b: SignalBundle): string {
   // the extra work. Without this, "+40% in three weeks" and "+3% in three
   // weeks" read identically in a brief, though one is a routine move and the
   // other is four standard deviations.
-  if (b.forecasts?.length) parts.push("MECHANICAL PRICE BANDS (computed from realised daily returns — a random-walk-with-drift baseline, NOT a view and NOT a recommendation. This is the range the name covers on its own volatility if no catalyst lands. Use it as a yardstick: if your target sits INSIDE the band you are forecasting nothing, and if it sits outside, say explicitly what does the extra work):\n" + b.forecasts.map((f) => `- ${f.symbol}: $${px(f.base)} on ${f.baseDate} → ${f.horizonDays}-session central $${px(f.expected)} (${signedPct((f.expected / f.base - 1) * 100)}), 80% band $${px(f.lo)}–$${px(f.hi)} [drift ${signedPct(f.driftAnnualPct)}/yr, vol ${f.volAnnualPct.toFixed(0)}%/yr]`).join("\n"));
+  if (b.forecasts?.length) parts.push("MECHANICAL PRICE BANDS (computed from realised daily returns — a random-walk-with-drift baseline, NOT a view and NOT a recommendation. This is the range the name covers on its own volatility if no catalyst lands. Use it as a yardstick: if your target sits INSIDE the band you are forecasting nothing, and if it sits outside, say explicitly what does the extra work):\n" + b.forecasts.map((f) => {
+    // The yen and an index are not dollar prices, and "HG=F" is copper.
+    const ins = resolveInstrument(f.symbol), $ = (n: number) => (ins?.unit === "" ? formatPrice(n, "", ins.decimals) : `$${px(n)}`);
+    return `- ${ins?.label ?? f.symbol}: ${$(f.base)} on ${f.baseDate} → ${f.horizonDays}-session central ${$(f.expected)} (${signedPct((f.expected / f.base - 1) * 100)}), 80% band ${$(f.lo)}–${$(f.hi)} [drift ${signedPct(f.driftAnnualPct)}/yr, vol ${f.volAnnualPct.toFixed(0)}%/yr]`;
+  }).join("\n"));
   if (b.forecastRecord) parts.push(b.forecastRecord);
   if (b.insiders?.length) parts.push("INSIDER FILING CLUSTERS (real, from SEC EDGAR Form 4 filings over the last few trading days — clustered open-market BUYING is the notable signal; sampled counts, not totals):\n" + b.insiders.map((i) => `- ${i.company} (${i.ticker}): ${i.filings} filings; sampled filings show ${i.buys} open-market buy${i.buys === 1 ? "" : "s"}, ${i.sells} sale${i.sells === 1 ? "" : "s"}`).join("\n"));
   if (b.voices?.length) parts.push("TRACKED VOICES (public commentators the investor follows): " + b.voices.join(", "));
   if (b.pulse) parts.push("COMMUNITY PULSE (live X via Grok — noisy, contrarian at extremes; a HOT name is already crowded):\n" + b.pulse);
   if (b.calibration) parts.push("YOUR CALIBRATION (measured from your own graded past calls — correct for these biases):\n" + b.calibration);
   if (b.themes.length) parts.push("INVESTOR THEMES: " + b.themes.join("; "));
-  if (b.tracked.length) parts.push("ALREADY TRACKED (prefer NEW names over these): " + b.tracked.join(", "));
+  if (b.tracked.length) parts.push("ALREADY TRACKED (prefer other names): " + b.tracked.join(", "));
   if (b.audience === "house") parts.push("AUDIENCE: this brief is published to EVERY free member of Bacon. They did not choose the themes or names above — those are the desk's own. Write for a general reader: never say \"your watchlist\", \"your themes\", \"names you track\" or similar; if they matter, call them \"the desk's themes\" or \"names on the desk's radar\".");
-  parts.push("Piece these signals together into today's opportunity brief.");
+  parts.push("Write today's brief from these signals.");
   return parts.join("\n\n");
 }
 
@@ -98,8 +180,22 @@ export async function generateBrief(bundle: SignalBundle, meta?: AiMeta, advice 
   // The model is BULK_MODEL for the same reason: nobody waits on the nightly
   // brief, and its output is a delimited format the parser consumes, not prose a
   // person reads — so the frontier model buys little here and costs 3x.
-  const text = await ask(opportunityBriefPrompt(advice), [{ role: "user", content: buildSignalBundle(bundle) }], true, 1800, 2, meta, BULK_MODEL);
-  return parseOpportunities(text);
+  const text = await ask(opportunityBriefPrompt(advice), [{ role: "user", content: buildSignalBundle(bundle) }], true, BRIEF_MAX_TOKENS, 2, meta, BULK_MODEL);
+  return readBriefOutput(text);
+}
+
+/**
+ * Room for five full ideas and the searches before them. At 1,800 tokens 40% of
+ * briefs were cut off inside their last idea. The bulk model's output costs
+ * $0.50 per million tokens, so the headroom is a fraction of a cent.
+ */
+export const BRIEF_MAX_TOKENS = 4000;
+
+/** Parse, and leave a trace when the output still ran out of room: that is the cap being wrong, not the day being quiet. */
+export function readBriefOutput(text: string): OpportunityBrief {
+  const brief = parseOpportunities(text);
+  if (brief.truncated) swallowed("brief: output ended inside its last idea, which was dropped", `${brief.items.length} kept, ${text.length} characters`);
+  return brief;
 }
 
 // Track-record storage: one daily_briefs row per user per day. Items are the
@@ -107,7 +203,7 @@ export async function generateBrief(bundle: SignalBundle, meta?: AiMeta, advice 
 export interface StoredBriefItem {
   name: string; ticker: string; cls: string; horizon: string;
   thesis: string; signals: string; checks: string;
-  action?: string; target?: string;   // the call + 12-mo est.
+  action?: string; target?: string;   // the call + est. over the same horizon
   entry?: string; stop?: string; size?: string;  // advice mode only
   outcome?: string; verdict?: string; // played-out | developing | faded | invalidated
 }
@@ -119,7 +215,9 @@ export function briefToDailyRow(userId: string, brief: OpportunityBrief) {
     entry: o.entry || undefined, stop: o.stop || undefined, size: o.size || undefined,
     checks: [o.confirm && `Confirm: ${o.confirm}`, o.kill && `Kill: ${o.kill}`].filter(Boolean).join(" · "),
   }));
-  return { user_id: userId, intro: brief.intro ?? "", caveat: brief.caveat ?? "", items };
+  // created_at is sent because this row is upserted: without it, a brief written
+  // again in the afternoon would keep saying it was written this morning.
+  return { user_id: userId, intro: brief.intro ?? "", caveat: brief.caveat ?? "", items, created_at: new Date().toISOString() };
 }
 
 // Storage mapping (zero-migration: rides the existing scout_picks table).

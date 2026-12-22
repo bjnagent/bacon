@@ -28,6 +28,11 @@ describe("auditFigures", () => {
     expect(a.flagged).toHaveLength(0);
   });
 
+  it("knows foreign filings and official agencies as sources", () => {
+    for (const t of ["Net income was $1.12 a share (company 6-K, Nov 27).", "Stocks fell 3.4% (EIA, week to Dec 12).", "Debt fell 12% in the 20-F."])
+      expect(auditFigures(t).flagged).toHaveLength(0);
+  });
+
   it("flags an unattributed valuation multiple", () => {
     const a = auditFigures("It trades at 30x forward earnings, rich versus peers.");
     // "earnings" is descriptive, not a source — the 30x multiple is unattributed.

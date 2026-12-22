@@ -6,8 +6,19 @@ import { AppCtx, type AppApi, type WatchItem } from "@/components/app/AppContext
 import { track } from "@/lib/track";
 
 vi.mock("@/lib/track", () => ({ track: vi.fn() }));
+// Prices come from the shared store; NVDA has one here.
+const asked = vi.fn();
+vi.mock("@/lib/client/market", () => ({
+  useSeries: (symbols: (string | null)[]) => {
+    asked(symbols);
+    return { loading: false, get: (s: string) => (s === "NVDA" ? { points: [], kind: "equity", label: "NVDA", unit: "$", decimals: 2, last: 183.7, change: 3.1, changePct: 1.7 } : null) };
+  },
+}));
 
-afterEach(() => { cleanup(); vi.mocked(track).mockClear(); window.localStorage.clear(); });
+const companies = vi.hoisted(() => ({ list: [] as { symbol: string; name: string }[] }));
+vi.mock("@/lib/client/companies", () => ({ useCompanies: () => companies.list }));
+
+afterEach(() => { companies.list = []; cleanup(); vi.mocked(track).mockClear(); asked.mockClear(); window.localStorage.clear(); });
 
 const WATCH: WatchItem[] = [
   { id: "1", symbol: "NVDA", asset_class: "Equity / Stock" },
@@ -15,16 +26,16 @@ const WATCH: WatchItem[] = [
   { id: "3", symbol: "NVO", asset_class: "Equity / Stock" },
 ];
 
-function mount(props: Partial<{ open: boolean; actions: PaletteAction[]; onAnalyze: (q: string) => void; onClose: () => void; watchlist: WatchItem[] }> = {}) {
-  const onAnalyze = props.onAnalyze ?? vi.fn();
+function mount(props: Partial<{ open: boolean; actions: PaletteAction[]; onOpenName: (q: string) => void; onClose: () => void; watchlist: WatchItem[] }> = {}) {
+  const onOpenName = props.onOpenName ?? vi.fn();
   const onClose = props.onClose ?? vi.fn();
   const el = (open: boolean) => (
     <AppCtx.Provider value={{ watchlist: props.watchlist ?? [] } as unknown as AppApi}>
-      <CommandPalette open={open} onClose={onClose} actions={props.actions ?? []} onAnalyze={onAnalyze} />
+      <CommandPalette open={open} onClose={onClose} actions={props.actions ?? []} onOpenName={onOpenName} />
     </AppCtx.Provider>
   );
   const view = render(el(props.open ?? true));
-  return { ...view, onAnalyze, onClose, reopen: () => { view.rerender(el(false)); view.rerender(el(true)); } };
+  return { ...view, onOpenName, onClose, reopen: () => { view.rerender(el(false)); view.rerender(el(true)); } };
 }
 
 const input = () => screen.getByRole("combobox");
@@ -46,14 +57,24 @@ describe("CommandPalette", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("offers an Analyze action for a typed ticker", () => {
-    const { onAnalyze } = mount();
+  it("opens a typed ticker, without implying it costs anything", () => {
+    const { onOpenName } = mount();
     type("nvda");
     const first = screen.getAllByRole("option")[0];
-    expect(first.textContent).toContain("Analyze");
     expect(first.textContent).toContain("NVDA");
+    expect(screen.getByText("Open")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Analy[sz]e|deep dive/i);
     fireEvent.click(first);
-    expect(onAnalyze).toHaveBeenCalledWith("nvda");
+    expect(onOpenName).toHaveBeenCalledWith("nvda");
+  });
+
+  it("finds a company by name, and Enter opens it by its ticker", () => {
+    companies.list = [{ symbol: "NKE", name: "Nike" }];
+    const { onOpenName } = mount();
+    type("nike");
+    expect(screen.getAllByRole("option")[0].textContent).toBe("NikeNKE");
+    key("Enter");
+    expect(onOpenName).toHaveBeenCalledWith("NKE");
   });
 
   it("renders nothing when closed", () => {
@@ -76,20 +97,47 @@ describe("CommandPalette", () => {
 
   it("puts destinations first when the query reads as one, so Enter goes there", () => {
     const run = vi.fn();
-    const { onAnalyze } = mount({ actions: [{ id: "watchlist", label: "Watchlist", run }] });
+    const { onOpenName } = mount({ actions: [{ id: "watchlist", label: "Watchlist", run }] });
     type("watch");
     expect(screen.getAllByRole("option")[0].textContent).toContain("Watchlist");
     key("Enter");
     expect(run).toHaveBeenCalled();
-    expect(onAnalyze).not.toHaveBeenCalled();
+    expect(onOpenName).not.toHaveBeenCalled();
   });
 
   it("matches the watchlist and passes the asset class along", () => {
-    const { onAnalyze } = mount({ watchlist: WATCH });
+    const { onOpenName } = mount({ watchlist: WATCH });
     type("bt");
     fireEvent.click(screen.getByRole("option", { name: /BTC/ }));
-    expect(onAnalyze).toHaveBeenCalledWith("BTC crypto");
+    expect(onOpenName).toHaveBeenCalledWith("BTC crypto");
     expect(track).toHaveBeenCalledWith("action", "search-run", "bt");
+  });
+
+  it("shows the price and last move of names you track, and looks nothing up while you type", () => {
+    mount({ watchlist: WATCH });
+    const nvda = screen.getByRole("option", { name: /NVDA/ });
+    expect(nvda.textContent).toContain("$183.70");
+    expect(nvda.textContent).toContain("+1.7%");
+    type("tsla");
+    expect(asked.mock.calls.flat(2)).not.toContain("TSLA");
+  });
+
+  it("finds a provider code by the name people use for it", () => {
+    const { onOpenName } = mount({ watchlist: [{ id: "9", symbol: "HG=F", asset_class: "Commodity" }] });
+    expect(document.body.textContent).not.toContain("HG=F");
+    type("copp");
+    expect(screen.getByRole("option", { name: /^Copper/ })).toBeTruthy();
+    type("copper");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByRole("option").textContent).toContain("On your watchlist");
+    key("Enter");
+    expect(onOpenName).toHaveBeenCalledWith("HG=F commodity");
+  });
+
+  it("doesn't repeat a recent name under your watchlist", () => {
+    window.localStorage.setItem("bacon.search.recent", JSON.stringify(["NVDA"]));
+    mount({ watchlist: WATCH });
+    expect(screen.getAllByRole("option", { name: /NVDA/ })).toHaveLength(1);
   });
 
   it("doesn't list an exact watchlist match twice", () => {
@@ -140,17 +188,17 @@ describe("CommandPalette", () => {
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
     try {
-      const { onAnalyze } = mount();
+      const { onOpenName } = mount();
       type("nvda");
       key("Enter");
-      expect(onAnalyze).toHaveBeenCalledWith("nvda");
+      expect(onOpenName).toHaveBeenCalledWith("nvda");
     } finally {
       get.mockRestore();
       set.mockRestore();
     }
   });
 
-  it("recognises tickers, pairs and short names — not sentences or symbols", () => {
+  it("recognises tickers, pairs and short names, not sentences or symbols", () => {
     for (const q of ["NVDA", "brk.b", "EUR/USD", "BTC-USD", "^GSPC", "Taiwan Semiconductor"]) expect(looksLikeName(q)).toBe(true);
     for (const q of ["", "???", "what is the best stock to buy right now", "x".repeat(41)]) expect(looksLikeName(q)).toBe(false);
   });

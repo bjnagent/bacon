@@ -1,151 +1,62 @@
-/* Landing page. Shared section type lives in components/marketing/Marketing.module.css. */
+/* Landing page. Shared section type is in components/marketing/Marketing.module.css,
+   the example brief in ProductPreview.module.css. */
 
 .deleted {
-  max-width: 1120px; margin: var(--s-4) auto 0; width: calc(100% - 2 * var(--s-4));
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
-  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); border-radius: var(--r-md);
-  background: var(--surface-2); color: var(--text-2); font-size: var(--fs-sm);
+  max-width: calc(var(--content-max) + 2 * var(--gutter)); margin: 0 auto; padding: 8px var(--gutter);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 56px;
+  color: var(--text-2); font-size: var(--fs-md);
 }
-.deleted strong { color: var(--text); font-weight: 600; }
+.deleted strong { color: var(--text); font-weight: 680; }
 
-/* ---------- Hero ---------- */
-.hero { padding: var(--s-10) 0 var(--s-8); }
-@media (min-width: 1000px) { .hero { padding: 88px 0 var(--s-12); } }
-.heroGrid { display: grid; gap: var(--s-10); align-items: center; }
-@media (min-width: 1000px) { .heroGrid { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; } }
-.heroCopy { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-5); }
-
-.pill {
-  display: inline-flex; align-items: center; min-height: 30px; padding: 4px 12px; border-radius: var(--r-pill);
-  background: var(--surface); border: 1px solid var(--border-strong); color: var(--text-2);
-  font-size: var(--fs-sm); font-weight: 500; line-height: 1.3;
-}
-
+/* ---------- Hero: yolk edge to edge, the product rising out of it ---------- */
+.hero { --lap: 118px; padding: 26px 0 calc(var(--lap) + 28px); }
+/* Sized to its own line: three short lines on a phone, and from 760px two, the
+   first exactly as wide as the page. */
 .h1 {
-  font-family: var(--font-display); font-weight: 700;
-  font-size: clamp(42px, 8.4vw, 72px); line-height: 1.0; letter-spacing: -0.04em;
-  text-wrap: balance;
+  font-weight: 810; font-stretch: 116%; letter-spacing: -0.035em; line-height: 0.96;
+  font-size: clamp(38px, 11.7vw, 68px); text-wrap: balance;
 }
-.heroLede { color: var(--text-2); font-size: var(--fs-lg); line-height: 1.55; max-width: 34em; text-wrap: pretty; }
-@media (min-width: 1000px) { .heroLede { font-size: 19px; } }
+.h1 span { white-space: nowrap; }
+.pitch { margin-top: 18px; display: grid; gap: 20px; }
+.sentence { font-size: 18px; line-height: 1.42; font-weight: 500; max-width: 34em; text-wrap: pretty; }
+.act { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 22px; }
+.act :global(.ui-btn) { min-width: 148px; }
+.recordLink { display: inline-flex; align-items: center; min-height: 44px; }
+.terms { flex-basis: 100%; font-size: 14px; font-weight: 560; }
 
-.ctas { display: flex; flex-wrap: wrap; gap: var(--s-3); }
-.ctas :global(.ui-btn) svg { width: 18px; height: 18px; }
-@media (max-width: 479px) { .ctas { width: 100%; } .ctas > * { flex: 1 1 100%; } }
+.product { margin-top: -118px; position: relative; }
 
-.proof { display: flex; flex-wrap: wrap; gap: 6px var(--s-5); color: var(--text-2); font-size: var(--fs-sm); }
-.proof li { display: inline-flex; align-items: center; gap: 6px; }
-.proof svg { width: 16px; height: 16px; color: var(--pos); }
-
-.heroArt { min-width: 0; }
-
-/* ---------- How it works ---------- */
-.steps { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 900px) { .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); } }
-.step {
-  display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-6);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
-}
-@media (max-width: 599px) { .step { padding: var(--s-5); } }
-.step h3 { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.015em; line-height: 1.2; }
-.step p { color: var(--text-2); line-height: 1.6; }
-.stepIcon {
-  width: 44px; height: 44px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center;
-  background: var(--surface-2); color: var(--text);
-}
-.stepIcon svg { width: 22px; height: 22px; }
-.stepNum { font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); margin-bottom: -6px; }
-.stepLink { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 600; min-height: 44px; margin-top: auto; }
-.stepLink svg { width: 16px; height: 16px; transition: transform var(--dur-1); }
-.stepLink:hover svg { transform: translateX(2px); }
-
-.lenses { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: var(--s-1); }
-.lenses li {
-  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
-  border-radius: var(--r-pill); background: var(--surface-2); font-size: 12px; font-weight: 500; color: var(--text-2);
-}
-.lensDot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-
-/* ---------- Pillars ---------- */
-.band { background: var(--surface-2); }
-.pillars { display: grid; gap: var(--s-8); grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 900px) { .pillars { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-10); } }
-.pillar { display: flex; flex-direction: column; gap: var(--s-3); }
-.pillar h3 { font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
-.pillar p { color: var(--text-2); line-height: 1.6; }
-.pillarIcon {
-  width: 44px; height: 44px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center;
-  background: var(--surface); color: var(--text); box-shadow: var(--shadow-1);
-}
-.pillarIcon svg { width: 22px; height: 22px; }
-
-/* ---------- The receipt (inverted card: ink becomes the surface) ---------- */
-.receipt {
-  display: flex; flex-direction: column; gap: var(--s-6); align-items: flex-start;
-  padding: var(--s-8) var(--s-6); border-radius: var(--r-xl);
-  background: var(--text); color: var(--bg);
+@media (min-width: 760px) {
+  .h1 { font-size: calc((min(100vw, var(--content-max) + 2 * var(--gutter)) - 2 * var(--gutter)) / 12.7); }
+  .h1 span { display: block; }
 }
 @media (min-width: 900px) {
-  .receipt { flex-direction: row; align-items: flex-end; justify-content: space-between; padding: 56px; gap: var(--s-10); }
+  .hero { --lap: 210px; padding-top: 56px; padding-bottom: calc(var(--lap) + 52px); }
+  .pitch { margin-top: 34px; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; align-items: start; }
+  .sentence { font-size: 23px; line-height: 1.36; }
+  .act { justify-content: flex-start; padding-top: 3px; }
+  .product { margin-top: -210px; }
 }
-/* In dark mode an inverted (cream) slab glares on a dark page — keep it a
-   raised dark surface there, with the button carrying the contrast instead. */
-@media (prefers-color-scheme: dark) {
-  :global(:root:not([data-theme="light"])) .receipt { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-  :global(:root:not([data-theme="light"])) .receipt .receiptBtn { --btn-bg: var(--text); --btn-fg: var(--bg); }
+
+/* ---------- How it works: three statements, ruled ---------- */
+.how { margin-top: 24px; border-top: 2px solid var(--rule); }
+.how > div { display: grid; gap: 8px; padding: 22px 0 24px; border-bottom: 1px solid var(--border); }
+.how h3 { font-size: 23px; font-weight: 740; font-stretch: 106%; letter-spacing: -0.016em; line-height: 1.18; text-wrap: balance; }
+.how p { color: var(--text-2); font-size: 16.5px; line-height: 1.5; max-width: 60ch; }
+.how a { color: var(--text); }
+@media (min-width: 900px) {
+  .how { margin-top: 34px; }
+  .how > div { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: 56px; padding: 34px 0 38px; }
+  .how h3 { font-size: 34px; letter-spacing: -0.02em; line-height: 1.1; max-width: 15em; }
 }
-:global(:root[data-theme="dark"]) .receipt { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-:global(:root[data-theme="dark"]) .receipt .receiptBtn { --btn-bg: var(--text); --btn-fg: var(--bg); }
-.receiptCopy { display: flex; flex-direction: column; gap: var(--s-3); max-width: 640px; }
-.receiptCopy p:last-child { opacity: 0.78; font-size: var(--fs-lg); line-height: 1.55; }
-.receiptEyebrow { font-size: var(--fs-sm); font-weight: 600; opacity: 0.7; }
-/* Two classes so this beats .ui-btn's own variable defaults regardless of
-   stylesheet order. */
-.receipt .receiptBtn { --btn-bg: var(--bg); --btn-fg: var(--text); --btn-bd: transparent; flex-shrink: 0; }
-.receipt .receiptBtn:hover { border-color: transparent; opacity: 0.92; }
-.receiptBtn svg { width: 18px; height: 18px; }
 
-/* ---------- Pricing teaser ---------- */
-.plans { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); max-width: 1040px; margin: 0 auto; }
-@media (min-width: 900px) { .plans { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); } }
-.plan {
-  display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-6);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
-}
-.planFeatured { border: 2px solid var(--accent); padding: calc(var(--s-6) - 1px); }
-.planHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
-.planHead h3 { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; }
-.planTag { color: var(--text-2); font-size: var(--fs-sm); }
-.planPrice { display: flex; align-items: baseline; gap: 4px; margin-top: var(--s-2); }
-.planPrice span { font-family: var(--font-display); font-size: 36px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.planPrice small { color: var(--text-3); font-size: var(--fs-sm); }
-.planNote { color: var(--text-3); font-size: var(--fs-xs); margin-top: -4px; }
-.planList { display: flex; flex-direction: column; gap: 8px; margin-top: var(--s-3); font-size: var(--fs-sm); color: var(--text-2); }
-.planList li { display: flex; gap: 8px; align-items: flex-start; }
-.planList svg { width: 16px; height: 16px; color: var(--pos); flex-shrink: 0; margin-top: 2px; }
-.plansMore { display: flex; justify-content: center; margin-top: var(--s-5); }
+.score { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin-top: 22px; }
+.score div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.score dt { font-size: 14px; color: var(--text-2); }
+.score dd { font-size: 27px; font-weight: 730; font-stretch: 94%; letter-spacing: -0.02em; line-height: 1.25; font-variant-numeric: tabular-nums lining-nums; }
 
-/* ---------- Phone ---------- */
-.phone { display: grid; gap: var(--s-6); align-items: start; }
-@media (min-width: 900px) { .phone { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: var(--s-10); } }
-.phoneCopy { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-4); }
-.phoneCopy :global(.ui-btn) svg { width: 18px; height: 18px; }
-.h3 { font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; }
-
-.install { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); }
-.install > summary {
-  list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
-  min-height: 60px; padding: var(--s-4) var(--s-5); font-weight: 600;
-}
-.install > summary::-webkit-details-marker { display: none; }
-.install > summary svg { width: 18px; height: 18px; color: var(--text-3); transition: transform var(--dur-2) var(--ease); flex-shrink: 0; }
-.install[open] > summary svg { transform: rotate(90deg); }
-.installBody { padding: 0 var(--s-5) var(--s-5); }
-
-/* ---------- FAQ extras ---------- */
-.faqList { display: flex; flex-direction: column; gap: 4px; padding-left: 1.1em; list-style: disc; }
-
-/* ---------- Final CTA ---------- */
-.final { padding-bottom: var(--s-4); }
-.finalInner { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s-4); }
-.finalInner .ctas { justify-content: center; }
+/* ---------- Plans ---------- */
+.plansHead { display: grid; gap: 10px 56px; margin-bottom: 24px; }
+.plansHead p { color: var(--text-2); font-size: 16.5px; line-height: 1.5; max-width: 60ch; }
+.plansHead a { color: var(--text); }
+@media (min-width: 900px) { .plansHead { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); align-items: end; margin-bottom: 34px; } }

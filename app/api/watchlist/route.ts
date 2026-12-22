@@ -10,7 +10,7 @@ export async function GET() {
   if (isResponse(auth)) return auth;
 
   const { data, error } = await auth.sb.from("watchlist").select(WATCH_COLUMNS).order("created_at", { ascending: true }).limit(500);
-  if (error) return fail(500, "Couldn't load your watchlist — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't load your watchlist. Try again.", { code: "db_error" });
   return NextResponse.json({ items: data });
 }
 
@@ -43,6 +43,6 @@ export async function POST(req: Request) {
     .select(WATCH_COLUMNS)
     .single();
   if (isDuplicate(error)) return fail(409, "Already tracked", { code: "duplicate", duplicate: true });
-  if (error) return fail(500, "Couldn't add that — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't add that. Try again.", { code: "db_error" });
   return NextResponse.json({ item: data });
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check } from "lucide-react";
 import s from "./marketing/Install.module.css";
 
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
@@ -9,7 +8,7 @@ type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Pro
 // Progressive layer over the static install steps: Chrome and Edge fire
 // beforeinstallprompt, which lets us offer a one-tap install button. A page
 // already running as the installed app gets a confirmation instead. iOS Safari
-// never fires the event — the written steps cover that path.
+// never fires the event; the written steps cover that path.
 export default function InstallPwa() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
@@ -36,7 +35,7 @@ export default function InstallPwa() {
   }, []);
 
   if (installed) {
-    return <p className={`${s.actions} ${s.installed}`}><Check aria-hidden="true" /> Installed — you&apos;re using the app.</p>;
+    return <p className={`${s.actions} ${s.installed}`}>Bacon is installed on this device.</p>;
   }
   if (!installPrompt) return null;
   return (

@@ -63,6 +63,6 @@ export async function POST(req: Request) {
     await g.refund();
     // Keep the previous update visible; only flag that this attempt failed.
     await sb.from("watchlist").update({ status: "error" }).eq("id", id);
-    return fail(502, "Couldn't refresh that update — try again in a minute.", { code: "upstream" });
+    return fail(502, "Couldn't refresh that update. Try again in a minute.", { code: "upstream" });
   }
 }

@@ -1,25 +1,32 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { MarketingShell } from "@/components/marketing/SiteChrome";
-import { ExampleBrief } from "@/components/marketing/ExampleBrief";
+import { ClosingLine, MarketingShell } from "@/components/marketing/SiteChrome";
+import { AgedBrief } from "@/components/marketing/AgedBrief";
 import { Faq, type FaqEntry } from "@/components/marketing/Faq";
-import { IconArrowRight, IconCheck, IconLayers, IconPhone, IconScale, IconSearch, IconShield, IconMoon, IconTarget } from "@/components/marketing/icons";
-import { APP_STORE_URL } from "@/components/marketing/site";
+import { PlanTable } from "@/components/marketing/PlanTable";
+import { ProductPreview } from "@/components/marketing/ProductPreview";
+import { APP_STORE_URL, SIGN_UP } from "@/components/marketing/site";
 import InstallGuide from "@/components/InstallGuide";
-import { LENSES } from "@/lib/lenses";
-import { PLANS, PLAN_ORDER, TRIAL_DAYS, annualMonthly, formatPrice } from "@/lib/plans";
+import { getAgedBrief } from "@/lib/agedBrief";
+import { recordView, TOO_FEW } from "@/components/record/recordModel";
+import { loadHouseRecord } from "@/lib/houseRecordServer";
+import { formatMove } from "@/lib/marketTypes";
+import { METER_LABEL, PLANS, TRIAL_DAYS } from "@/lib/plans";
 import m from "@/components/marketing/Marketing.module.css";
 import s from "./welcome.module.css";
 import DeletedNotice from "./DeletedNotice";
 
-// The public landing page. Fully static: nothing here depends on who is
-// looking, so it is prerendered once and served from the edge. The only
-// per-visit bit (the "account deleted" notice) is a client island.
+// The public landing page. The same for every visitor, but rendered on request
+// rather than at build time: two sections read the house account, and a build
+// has no service key, so a prerendered page would ship without them. Both
+// loaders are cached at the data layer (as on /record), and both stream in
+// below the fold, so neither can hold up the hero.
+export const dynamic = "force-dynamic";
 
-const TITLE = "Bacon — your overnight research desk";
+const TITLE = "Bacon: wake up to the market, already read";
 const DESCRIPTION =
-  "Wake up to a short, ranked brief of the ideas where independent signals agree — with the reasoning, the condition that would kill each one, and a public record of how past calls aged.";
+  "Every morning, one short page: what mattered overnight and three to five ideas, each with what would prove it wrong. Bacon keeps score in public.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -30,8 +37,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 
-// The eight lenses, each in its channel colour (tokens: --lens-<key>).
-const lensVar = (key: string) => `var(--lens-${key.toLowerCase()})`;
+const FREE = PLANS.free;
 
 const FAQ: FaqEntry[] = [
   {
@@ -39,9 +45,9 @@ const FAQ: FaqEntry[] = [
     a: (
       <>
         <p>
-          No. Bacon is a research tool. It shows you where independent signals agree, what would confirm an idea and what
-          would kill it — and leaves the decision with you. It doesn&apos;t know your finances, goals or appetite for risk,
-          it isn&apos;t a broker or a licensed adviser, and like any analysis its output can be wrong.
+          No. Bacon shows you where separate signals agree, what would confirm an idea and what would kill it. The decision
+          is yours. It doesn&apos;t know your finances, your goals or how much risk suits you, it isn&apos;t a broker or a
+          licensed adviser, and like any analysis it can be wrong.
         </p>
         <p><Link href="/legal/disclaimer">Read the full disclaimer</Link></p>
       </>
@@ -52,14 +58,11 @@ const FAQ: FaqEntry[] = [
     a: (
       <>
         <p>
-          From data providers, never from the model&apos;s memory. Prices and the day&apos;s movers come from market-data
-          providers; rates and inflation from the Federal Reserve&apos;s FRED database; company financials and insider
-          buying from SEC filings. Charts are live from TradingView.
+          From data providers, never from the AI&apos;s memory. Prices and the day&apos;s movers come from market-data
+          providers, rates and inflation from the Federal Reserve&apos;s FRED database, and company financials and insider
+          buying from SEC filings.
         </p>
-        <p>
-          Figures are shown with their source. If the AI states a number it can&apos;t source, a data check flags it so
-          you know to verify it before relying on it.
-        </p>
+        <p>Figures are shown with their source. If the AI states a number it can&apos;t source, a data check flags it so you know to verify it.</p>
       </>
     ),
   },
@@ -67,22 +70,23 @@ const FAQ: FaqEntry[] = [
     q: "How does it grade itself?",
     a: (
       <p>
-        Every call the desk makes is dated and filed. Thirty days later it&apos;s priced against the same money in SPY.
-        The house account&apos;s record is public — misses included, in the order the calls were made, with no way to
-        reorder by outcome. <Link href="/record">See the track record</Link>.
+        Every call is dated and filed. Thirty days later it&apos;s priced against the same money in the S&amp;P 500, using
+        the fund SPY, and the result is final when the idea&apos;s own time frame is up. The house account&apos;s record is
+        public, misses included. <Link href="/record">See the record</Link>
       </p>
     ),
   },
   {
-    q: "What's in the free plan?",
+    q: "What’s in the free plan?",
     a: (
       <>
-        <ul className={s.faqList}>
-          {PLANS.free.highlights.map((h) => <li key={h}>{h}</li>)}
-        </ul>
         <p>
-          Every new account also starts with {TRIAL_DAYS} days of Pro, no card needed. When the trial ends you simply move
-          to Free unless you choose a plan. <Link href="/pricing">Compare plans</Link>.
+          The shared morning brief, {FREE.limits.analysis} {METER_LABEL.analysis.many} and {FREE.limits.chat}{" "}
+          {METER_LABEL.chat.many} a month, up to {FREE.watchlistMax} names to follow, and the public record.
+        </p>
+        <p>
+          Every new account also starts with {TRIAL_DAYS} days of Pro, no card needed. When they end you move to Free unless
+          you choose a plan. <Link href="/pricing">Compare plans</Link>
         </p>
       </>
     ),
@@ -91,9 +95,9 @@ const FAQ: FaqEntry[] = [
     q: "Can I cancel any time?",
     a: (
       <p>
-        Yes. Paid plans renew monthly or yearly until you cancel. On the web, cancel from Account → Plan; if you
-        subscribed in the iPhone app, cancel in your Apple ID&apos;s subscription settings. You keep your plan until the end
-        of the period you&apos;ve paid for.
+        Yes. Paid plans renew monthly or yearly until you cancel. On the web, open Account, then Plan. If you subscribed in
+        the iPhone app, cancel in your Apple ID&apos;s subscription settings. You keep your plan until the end of the period
+        you&apos;ve paid for.
       </p>
     ),
   },
@@ -101,10 +105,20 @@ const FAQ: FaqEntry[] = [
     q: "What happens to my data?",
     a: (
       <p>
-        Your watchlist, themes, settings and chats belong to your account and stay private to it. We don&apos;t sell
-        personal data. You can delete your account and its data from inside the app, under Account → Delete account.{" "}
-        <Link href="/legal/privacy">Privacy policy</Link>.
+        The names you follow, your themes, settings and chats belong to your account and stay private to it. We don&apos;t
+        sell personal data. You can delete your account and everything in it from inside the app, under Account.{" "}
+        <Link href="/legal/privacy">Read the privacy policy</Link>
       </p>
+    ),
+  },
+  {
+    q: "Can I use it on my phone?",
+    a: (
+      <>
+        <p>Yes. It&apos;s the same account on every device, and you can add Bacon to your home screen like an app.</p>
+        {APP_STORE_URL && <p><a href={APP_STORE_URL} className="ui-btn ui-btn--primary" rel="noopener">Get the iPhone app</a></p>}
+        <InstallGuide />
+      </>
     ),
   },
 ];
@@ -116,222 +130,112 @@ export default function WelcomePage() {
         <DeletedNotice />
       </Suspense>
 
-      {/* ---------- Hero ---------- */}
-      <section className={s.hero} aria-labelledby="hero-title">
-        <div className={`${m.container} ${s.heroGrid}`}>
-          <div className={s.heroCopy}>
-            <p className={s.pill}>{TRIAL_DAYS} days of Pro on every new account · no card</p>
-            <h1 id="hero-title" className={s.h1}>Your overnight research desk.</h1>
-            <p className={s.heroLede}>
-              Wake up to a short, ranked brief of the ideas where independent signals agree — with the reasoning, the
-              condition that would kill each one, and none of the hype.
+      <section className={`${m.yolk} ${s.hero}`} aria-labelledby="hero-title">
+        <div className={m.container}>
+          <h1 id="hero-title" className={s.h1}>Wake up to the market, <span>already read.</span></h1>
+          <div className={s.pitch}>
+            <p className={s.sentence}>
+              Every morning, one short page: what mattered overnight, and three to five ideas, each with what would prove it
+              wrong.
             </p>
-            <div className={s.ctas}>
-              <Link href="/login?mode=signup" className="ui-btn ui-btn--primary ui-btn--lg">
-                Start free <IconArrowRight />
-              </Link>
-              <Link href="/record" className="ui-btn ui-btn--lg">See the track record</Link>
+            <div className={s.act}>
+              <Link href={SIGN_UP} className="ui-btn ui-btn--primary ui-btn--lg">Start free</Link>
+              <Link href="/record" className={`${m.link} ${s.recordLink}`}>See how past ideas did</Link>
+              <p className={s.terms}>{TRIAL_DAYS} days of Pro. No card.</p>
             </div>
-            <ul className={s.proof}>
-              <li><IconCheck /> Never invents a number</li>
-              <li><IconCheck /> Sources cited, gaps flagged</li>
-              <li><IconCheck /> Grades its own calls in public</li>
-            </ul>
-          </div>
-          <div className={s.heroArt}>
-            <ExampleBrief id="example" />
           </div>
         </div>
       </section>
 
-      {/* ---------- How it works ---------- */}
-      <section className={m.section} id="how" aria-labelledby="how-title">
+      <div className={`${m.container} ${s.product}`}>
+        <ProductPreview />
+      </div>
+
+      <Suspense fallback={null}>
+        <Aged />
+      </Suspense>
+
+      <section className={m.section} aria-labelledby="how-title">
         <div className={m.container}>
-          <div className={m.sectionHead}>
-            <p className={m.eyebrow}>How it works</p>
-            <h2 id="how-title" className={m.h2}>It does the reading while you sleep.</h2>
-            <p className={m.lede}>No blank search box and no screener to configure. You open Bacon to see what it found.</p>
+          <h2 id="how-title" className={m.h2}>How it works</h2>
+          <div className={s.how}>
+            <div>
+              <h3>It reads overnight</h3>
+              <p>
+                The day&apos;s biggest movers, company filings, insider buying, interest rates, commodities and the
+                headlines, plus the names and themes you follow.
+              </p>
+            </div>
+            <div>
+              <h3>It writes only where separate signals agree</h3>
+              <p>
+                One signal on its own doesn&apos;t make the page. Every idea that does says what would confirm it and what
+                would kill it, so you know when to let it go.
+              </p>
+            </div>
+            <div>
+              <h3>It grades itself against the S&amp;P 500</h3>
+              <div>
+                <p>
+                  Thirty days after each call, Bacon prices it against the same money in the index and publishes the result.
+                  The misses stay up. <Link href="/record" className={m.link}>Open the record</Link>
+                </p>
+                <Suspense fallback={null}>
+                  <Score />
+                </Suspense>
+              </div>
+            </div>
           </div>
-          <ol className={s.steps}>
-            <li className={s.step}>
-              <span className={s.stepIcon}><IconMoon /></span>
-              <span className={s.stepNum}>Step 1</span>
-              <h3>It sweeps overnight</h3>
-              <p>
-                Bacon reads the day&apos;s movers, sector rotation, the macro backdrop, insider filings and the headlines —
-                plus the themes and names you follow — then ranks the few ideas where several signals point the same way.
-              </p>
-            </li>
-            <li className={s.step}>
-              <span className={s.stepIcon}><IconLayers /></span>
-              <span className={s.stepNum}>Step 2</span>
-              <h3>It shows its work across eight lenses</h3>
-              <p>
-                Open any idea, or any ticker, and see it through eight independent lenses. Conviction comes from agreement
-                between them, never from a single indicator.
-              </p>
-              <ul className={s.lenses} aria-label="The eight lenses">
-                {LENSES.map((l) => (
-                  <li key={l.key}><span className={s.lensDot} style={{ background: lensVar(l.key) }} aria-hidden="true" />{l.name}</li>
-                ))}
-              </ul>
-            </li>
-            <li className={s.step}>
-              <span className={s.stepIcon}><IconScale /></span>
-              <span className={s.stepNum}>Step 3</span>
-              <h3>It grades itself in public</h3>
-              <p>
-                Every call is dated, then priced against SPY thirty days later. The house record is public, misses
-                included — and what it gets wrong feeds back into how it reasons next time.
-              </p>
-              <Link href="/record" className={s.stepLink}>See the track record <IconArrowRight /></Link>
-            </li>
-          </ol>
         </div>
       </section>
 
-      {/* ---------- Pillars ---------- */}
-      <section className={`${m.section} ${s.band}`} aria-labelledby="why-title">
+      <section className={m.section} aria-labelledby="plans-title">
         <div className={m.container}>
-          <div className={m.sectionHead}>
-            <p className={m.eyebrow}>Why Bacon</p>
-            <h2 id="why-title" className={m.h2}>Built to be checked, not just believed.</h2>
-          </div>
-          <div className={s.pillars}>
-            <div className={s.pillar}>
-              <span className={s.pillarIcon}><IconSearch /></span>
-              <h3>It finds, you don&apos;t search.</h3>
-              <p>
-                Wake up to a ranked brief instead of a query box — including the second-order names the market hasn&apos;t
-                repriced yet, not just the megacaps everyone already owns.
-              </p>
-            </div>
-            <div className={s.pillar}>
-              <span className={s.pillarIcon}><IconTarget /></span>
-              <h3>Convergence, not a hot take.</h3>
-              <p>
-                An idea makes the brief only when independent signals agree. Each one ships with what would confirm it and
-                the condition that would kill it, spelled out.
-              </p>
-            </div>
-            <div className={s.pillar}>
-              <span className={s.pillarIcon}><IconShield /></span>
-              <h3>Honest by design.</h3>
-              <p>
-                Real data only, with sources. Any figure it can&apos;t source is flagged for you to check. It never invents a
-                price — and it publishes how its calls aged.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ---------- The receipt ---------- */}
-      <section className={m.section} aria-labelledby="receipt-title">
-        <div className={m.container}>
-          <div className={s.receipt}>
-            <div className={s.receiptCopy}>
-              <p className={s.receiptEyebrow}>The track record</p>
-              <h2 id="receipt-title" className={m.h2}>An opinion, with the receipt.</h2>
-              <p>
-                Newsletters market their winners. Bacon&apos;s house account files its calls every morning, grades each one
-                against SPY thirty days later, and publishes the lot — in the order they were made.
-              </p>
-            </div>
-            <Link href="/record" className={`ui-btn ui-btn--lg ${s.receiptBtn}`}>
-              See every call <IconArrowRight />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* ---------- Pricing teaser ---------- */}
-      <section className={m.section} aria-labelledby="pricing-title">
-        <div className={m.container}>
-          <div className={`${m.sectionHead} ${m.center}`}>
-            <p className={m.eyebrow}>Pricing</p>
-            <h2 id="pricing-title" className={m.h2}>Start free. Upgrade when it earns it.</h2>
-            <p className={m.lede}>Every new account gets {TRIAL_DAYS} days of Pro — no card, nothing to cancel.</p>
-          </div>
-          <div className={s.plans}>
-            {PLAN_ORDER.map((id) => {
-              const p = PLANS[id];
-              return (
-                <div key={id} className={`${s.plan} ${id === "pro" ? s.planFeatured : ""}`}>
-                  <div className={s.planHead}>
-                    <h3>{p.name}</h3>
-                    {id === "pro" && <span className="ui-badge ui-badge--accent">Recommended</span>}
-                  </div>
-                  <p className={s.planTag}>{p.tagline}</p>
-                  <p className={s.planPrice}>
-                    <span>{formatPrice(p.price.monthly)}</span>
-                    {p.price.monthly > 0 && <small>/ month</small>}
-                  </p>
-                  <p className={s.planNote}>
-                    {p.price.monthly > 0 ? `or ${formatPrice(annualMonthly(id))}/month billed yearly` : "Free for as long as you like"}
-                  </p>
-                  <ul className={s.planList}>
-                    {p.highlights.slice(0, 3).map((h) => <li key={h}><IconCheck />{h}</li>)}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-          <p className={s.plansMore}>
-            <Link href="/pricing" className={s.stepLink}>Compare every plan <IconArrowRight /></Link>
-          </p>
-        </div>
-      </section>
-
-      {/* ---------- On your phone ---------- */}
-      <section className={m.section} aria-labelledby="phone-title">
-        <div className={`${m.container} ${s.phone}`}>
-          <div className={s.phoneCopy}>
-            <span className={s.stepIcon}><IconPhone /></span>
-            <h2 id="phone-title" className={s.h3}>Use it on your phone</h2>
-            <p className={m.lede}>
-              The brief is built for the first five minutes of your morning. Same account on every device.
+          <div className={s.plansHead}>
+            <h2 id="plans-title" className={m.h2}>What it costs</h2>
+            <p>
+              Every account starts with {TRIAL_DAYS} days of Pro, then moves to Free unless you choose a plan.{" "}
+              <Link href="/pricing" className={m.link}>Compare everything</Link>
             </p>
-            {APP_STORE_URL && (
-              <a href={APP_STORE_URL} className="ui-btn ui-btn--primary ui-btn--lg" rel="noopener">
-                <IconPhone /> Get the iPhone app
-              </a>
-            )}
           </div>
-          <details className={s.install}>
-            <summary>
-              <span>{APP_STORE_URL ? "Or add the web app to your home screen" : "Add Bacon to your home screen"}</span>
-              <IconArrowRight />
-            </summary>
-            <div className={s.installBody}>
-              <InstallGuide />
-            </div>
-          </details>
+          <PlanTable />
         </div>
       </section>
 
-      {/* ---------- FAQ ---------- */}
-      <section className={m.section} aria-labelledby="faq-title">
-        <div className={m.container}>
-          <div className={m.sectionHead}>
-            <p className={m.eyebrow}>Questions</p>
-            <h2 id="faq-title" className={m.h2}>Fair questions.</h2>
-          </div>
-          <Faq items={FAQ} />
-        </div>
-      </section>
+      <Faq title="Questions" items={FAQ} />
 
-      {/* ---------- Final CTA ---------- */}
-      <section className={`${m.section} ${s.final}`} aria-labelledby="final-title">
-        <div className={`${m.container} ${s.finalInner}`}>
-          <h2 id="final-title" className={m.h2}>See what it finds tonight.</h2>
-          <p className={m.lede}>Create a free account. Your first {TRIAL_DAYS} days come with Pro&apos;s features, no card needed.</p>
-          <div className={s.ctas}>
-            <Link href="/login?mode=signup" className="ui-btn ui-btn--primary ui-btn--lg">Start free <IconArrowRight /></Link>
-            <Link href="/pricing" className="ui-btn ui-btn--lg">See pricing</Link>
-          </div>
-        </div>
-      </section>
+      <ClosingLine title="Have tomorrow’s brief waiting for you">
+        Free to start, with {TRIAL_DAYS} days of Pro and no card.
+      </ClosingLine>
     </MarketingShell>
+  );
+}
+
+/** Rendered only when there is a real brief of the right age to show. */
+async function Aged() {
+  const brief = await getAgedBrief();
+  return brief && <AgedBrief brief={brief} />;
+}
+
+/**
+ * The house record so far, through the same adapter /record reads, so the two
+ * pages can't disagree. Settled calls only, and nothing until there are enough
+ * to mean something, whichever way they went.
+ */
+async function Score() {
+  const { calls } = await loadHouseRecord().catch(() => ({ calls: [] }));
+  const { settled, right, open, average } = recordView(calls);
+  if (settled.length < TOO_FEW) return null;
+  return (
+    <dl className={s.score}>
+      <div><dt>Went the way it said</dt><dd>{right} of {settled.length}</dd></div>
+      <div><dt>Still open</dt><dd>{open}</dd></div>
+      {average && (
+        <>
+          <div><dt>Average move since the call</dt><dd>{formatMove(average.calls)}</dd></div>
+          <div><dt>S&amp;P 500, same days</dt><dd>{formatMove(average.market)}</dd></div>
+        </>
+      )}
+    </dl>
   );
 }

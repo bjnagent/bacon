@@ -1,12 +1,13 @@
 // Market-wide signal snapshot cache. The daily brief's slow part is the fan-out
-// of external fetches (Alpha Vantage movers/sectors, FRED macro/commodity/FX,
-// SEC EDGAR insiders) — all MARKET-WIDE, identical for every user. This caches
+// of external fetches (Yahoo or Alpha Vantage movers, sectors, FRED macro and
+// commodity/FX, SEC EDGAR insiders) — all MARKET-WIDE, identical for every user. This caches
 // them in one row per day so Sweep-now and the nightly cron reuse them instead
 // of refetching on every cold serverless instance. The user-specific parts of a
 // brief (themes, watchlist, news, voices) stay live — they're cheap DB reads.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getMarketSignals, getSectorPerformance, type MarketSignals, type Mover } from "./market";
+import { getMarketSignals, getSectorPerformance } from "./market";
+import { pickMovers, type MarketSignals, type Mover } from "./movers";
 import { getMacroSnapshot, type MacroIndicator } from "./macro";
 import { getCommodityFxSignals, type InstrumentQuote } from "./commodities";
 import { getMarketOdds, type MarketOdds } from "./polymarket";
@@ -36,7 +37,12 @@ export async function readMarketWide(read: SupabaseClient): Promise<MarketWide |
     // Require real content: an ALL-empty bundle (providers were down / rate-limited
     // when it was written) must be treated as absent, or it poisons every reader's
     // brief for the rest of the UTC day even after providers recover.
-    if (b && Array.isArray(b.movers) && Array.isArray(b.macro) && (b.movers.length > 0 || b.macro.length > 0)) return b;
+    if (b && Array.isArray(b.movers) && Array.isArray(b.macro) && (b.movers.length > 0 || b.macro.length > 0)) {
+      // Filtered again on the way out: a bundle written earlier today by the
+      // previous release still holds the raw list, warrants and all.
+      const m = pickMovers({ gainers: b.movers, losers: b.losers ?? [], mostActive: b.mostActive ?? [] }, 8);
+      return { ...b, movers: m.gainers, losers: m.losers, mostActive: m.mostActive };
+    }
   } catch { /* table missing or unreadable → treat as cold */ }
   return null;
 }

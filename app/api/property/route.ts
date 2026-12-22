@@ -63,6 +63,6 @@ export async function POST(req: Request) {
   const { data, error } = await sb.from("properties")
     .insert({ user_id: user.id, label, market_key, purchase_price: price, purchase_date: date, notes: str(body.notes, 500) })
     .select("id").single();
-  if (error) return fail(500, "Couldn't save that property — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't save that property. Try again.", { code: "db_error" });
   return NextResponse.json({ ok: true, id: data.id });
 }

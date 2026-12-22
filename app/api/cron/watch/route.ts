@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { askCheap } from "@/lib/ai";
+import { shortName } from "@/lib/displayName";
+import { dayLabel } from "@/lib/marketClock";
 import { swallowed } from "@/lib/log";
 import { killWatchPrompt } from "@/lib/prompts";
 import { parseKillWatch } from "@/lib/parsers";
@@ -41,7 +43,7 @@ export async function GET(req: Request) {
 
   // Calibration grading rides the daily watch cron: deterministic math against
   // real prices + SPY — no model grades its own homework.
-  const grading = await gradeCalls(admin).catch((e) => { swallowed("watch: grade calls", e); return { graded: 0, finalized: 0 }; });
+  const grading = await gradeCalls(admin).catch((e) => { swallowed("watch: grade calls", e); return { graded: 0, finalized: 0, healed: 0, voided: 0 }; });
   // Same discipline, applied to the mechanical price bands: every forecast whose
   // horizon has lapsed is scored against the realised close and against the
   // "no change" benchmark it has to beat. Reported so the run says how much of
@@ -122,7 +124,7 @@ export async function GET(req: Request) {
           const at = a.ticker.toUpperCase();
           return key.includes(at) || at.includes(key);
         });
-        return { ticker: a.ticker, name: m?.name || a.ticker, why: a.why };
+        return { ticker: a.ticker, name: m?.name || shortName(a.ticker), why: a.why };
       });
 
       // Write (or clear) the alert so stale triggers don't linger.
@@ -137,7 +139,7 @@ export async function GET(req: Request) {
       if (enriched.length && u.brief_email_enabled && hasFeature(acct.plan, "email_brief") && emailEnabled()) {
         try {
           const to = await emailFor(admin, acct);
-          if (to) await sendKillAlertEmail(to, enriched, new Date().toUTCString().slice(0, 16));
+          if (to) await sendKillAlertEmail(to, enriched, dayLabel(new Date().toISOString().slice(0, 10)));
         } catch (e) { swallowed(`watch: kill email ${u.user_id}`, e); }
       }
 

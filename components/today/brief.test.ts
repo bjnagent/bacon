@@ -1,107 +1,90 @@
 import { describe, it, expect } from "vitest";
 import {
-  ago, callTone, hasTicker, ideaChatContext, itemSymbol, quoteLabel, quoteSymbols, splitCall, splitChecks,
-  splitSignals, streamToBrief, triggerView, type BriefItem,
+  actOn, ago, biggestSinceFlag, briefSymbols, countsLine, hasTicker, ideaChatContext, sinceFlag, sinceLabel, standing, triggerView,
 } from "./brief";
+import type { Idea, PriceSeries } from "@/lib/marketTypes";
 
-const item = (over: Partial<BriefItem> = {}): BriefItem => ({
-  id: "1", name: "Taiwan Semiconductor", ticker: "TSM", cls: "Equity / Stock", horizon: "3–6 months",
-  thesis: "t", signals: "s", checks: "Confirm: c · Kill: k", ...over,
+const idea = (over: Partial<Idea> = {}): Idea => ({
+  id: "1", name: "Cameco", symbol: "CCJ", ticker: "CCJ", cls: "Equity / Stock", horizon: "12 months", verb: "Accumulate", hook: "utilities are signing again",
+  thesis: "T.", signals: ["a", "b"], target: "", confirm: "c", kill: "k", status: "standing", firstFlagged: "2026-12-17", run: 4, ...over,
+});
+const series = (closes: [string, number][], over: Partial<PriceSeries> = {}): PriceSeries => ({
+  symbol: "CCJ", priced: "CCJ", label: "Cameco", kind: "equity", unit: "$", decimals: 2, points: closes.map(([d, c]) => ({ d, c })),
+  last: closes[closes.length - 1][1], change: null, changePct: null, asOf: closes[closes.length - 1][0], live: false, source: "t", usual: null, ...over,
 });
 
-describe("splitCall", () => {
-  it("separates the verb from its reason at the first spaced or em dash", () => {
-    expect(splitCall("Accumulate — capacity sold out into 2027")).toEqual({ verb: "Accumulate", reason: "capacity sold out into 2027" });
-    expect(splitCall("Buy - contract cycle turning")).toEqual({ verb: "Buy", reason: "contract cycle turning" });
-    expect(splitCall("Watch—duration bid")).toEqual({ verb: "Watch", reason: "duration bid" });
+describe("sinceFlag", () => {
+  const s = series([["2026-12-16", 95], ["2026-12-17", 100], ["2026-12-18", 104], ["2026-12-21", 110]]);
+
+  it("measures from the close on the day it was flagged", () => {
+    expect(sinceFlag(idea(), s)).toMatchObject({ from: 100, date: "2026-12-17" });
+    expect(sinceFlag(idea(), s)!.pct).toBeCloseTo(10);
   });
 
-  it("keeps hyphenated words whole and sentence-cases advice-mode capitals", () => {
-    expect(splitCall("BUY — re-rate under way")).toEqual({ verb: "Buy", reason: "re-rate under way" });
-    expect(splitCall("SELL")).toEqual({ verb: "Sell", reason: "" });
-    expect(splitCall("")).toEqual({ verb: "", reason: "" });
-  });
-});
-
-describe("callTone", () => {
-  it("colours by verb", () => {
-    expect(callTone("Buy — x")).toBe("pos");
-    expect(callTone("Accumulate — x")).toBe("pos");
-    expect(callTone("Sell — x")).toBe("neg");
-    expect(callTone("Avoid — crowded")).toBe("neg");
-    expect(callTone("TRIM — take some off")).toBe("warn");
-    expect(callTone("HOLD")).toBe("warn");
-    expect(callTone("Watch — if CPI cools")).toBe("warn");
+  it("uses the last close before a weekend flag", () => {
+    expect(sinceFlag(idea({ firstFlagged: "2026-12-20" }), s)).toMatchObject({ from: 104, date: "2026-12-18" });
   });
 
-  it("never guesses a colour for a verb it doesn't know", () => {
-    expect(callTone("Consider — maybe")).toBe("neutral");
-    expect(callTone(undefined)).toBe("neutral");
-  });
-});
-
-describe("splitChecks", () => {
-  it("pulls the confirm and kill lines apart", () => {
-    expect(splitChecks("Confirm: next print holds >30% YoY · Kill: a guide-down on utilisation")).toEqual({
-      confirm: "next print holds >30% YoY", kill: "a guide-down on utilisation", other: "",
-    });
+  it("says nothing when no session has closed since: 0.0% would read as 'it went nowhere'", () => {
+    expect(sinceFlag(idea({ firstFlagged: "2026-12-21" }), s)).toBeNull();
+    expect(sinceFlag(idea({ firstFlagged: "2026-12-22" }), s)).toBeNull();
   });
 
-  it("handles one side only, and either order", () => {
-    expect(splitChecks("Kill: the spread closes")).toEqual({ confirm: "", kill: "the spread closes", other: "" });
-    expect(splitChecks("Kill: a · Confirm: b")).toEqual({ confirm: "b", kill: "a", other: "" });
+  it("does measure a live price against the same day's close", () => {
+    expect(sinceFlag(idea({ firstFlagged: "2026-12-21" }), { ...s, last: 121, live: true })!.pct).toBeCloseTo(10);
   });
 
-  it("keeps free text that doesn't follow the shape instead of dropping it", () => {
-    expect(splitChecks("Watch the next CPI print")).toEqual({ confirm: "", kill: "", other: "Watch the next CPI print" });
-    expect(splitChecks("")).toEqual({ confirm: "", kill: "", other: "" });
+  it("returns null when history starts after the flag, or there is no price", () => {
+    expect(sinceFlag(idea({ firstFlagged: "2026-01-02" }), s)).toBeNull();
+    expect(sinceFlag(idea(), null)).toBeNull();
   });
 });
 
-describe("splitSignals", () => {
-  it("splits on middle dots and semicolons", () => {
-    expect(splitSignals("a · b · c")).toEqual(["a", "b", "c"]);
-    expect(splitSignals("one; two; three.")).toEqual(["one", "two", "three"]);
+describe("standing", () => {
+  it("says new, how long, or what it was", () => {
+    expect(standing(idea({ status: "new", run: 1 }))).toBe("New");
+    expect(standing(idea({ run: 4 }))).toBe("Day 4");
+    expect(standing(idea({ status: "changed", prevVerb: "Watch" }))).toBe("Was Watch");
+    expect(standing(idea({ status: "changed", prevVerb: undefined, run: 1 }))).toBe("Day 2");
   });
-  it("leaves a single clause as one item (and doesn't split hyphens)", () => {
-    expect(splitSignals("peer moved +12% today — supply-chain read")).toEqual(["peer moved +12% today — supply-chain read"]);
-    expect(splitSignals("")).toEqual([]);
+});
+
+describe("what changed", () => {
+  it("counts only what is there", () => {
+    expect(countsLine({ newCount: 1, standingCount: 0 })).toBe("1 new idea");
+    expect(countsLine({ newCount: 2, standingCount: 3 }, 1)).toBe("2 new ideas, 1 changed, 3 still standing");
+    expect(countsLine({ newCount: 0, standingCount: 0 })).toBe("");
+  });
+
+  it("names the brief it compares with by how a reader would say it", () => {
+    const now = new Date("2026-12-22T09:00:00").getTime();
+    expect(sinceLabel("2026-12-22", now)).toBe("this morning’s brief");
+    expect(sinceLabel("2026-12-21", now)).toBe("yesterday’s brief");
+    expect(sinceLabel("2026-12-18", now)).toBe("Friday’s brief");
+    expect(sinceLabel("2026-12-11", now)).toBe("the Dec 11 brief");
+    expect(sinceLabel("nonsense", now)).toBe("the last brief");
+  });
+
+  it("finds the standing idea that moved most, in either direction, ignoring new ones", () => {
+    const up = idea({ id: "u", symbol: "U" }), down = idea({ id: "d", symbol: "D" }), fresh = idea({ id: "n", symbol: "N", status: "new" });
+    const at = (end: number) => series([["2026-12-17", 100], ["2026-12-21", end]]);
+    const get = (x: string | null) => (x === "U" ? at(105) : x === "D" ? at(88) : x === "N" ? at(300) : null);
+    expect(biggestSinceFlag([up, down, fresh], get)!.idea.id).toBe("d");
+    expect(biggestSinceFlag([fresh], get)).toBeNull();
   });
 });
 
 describe("tickers", () => {
-  it("treats the model's dash as no ticker", () => {
+  it("treats a dash as no ticker, and falls back to the name", () => {
     expect(hasTicker({ ticker: "—" })).toBe(false);
     expect(hasTicker({ ticker: " " })).toBe(false);
-    expect(itemSymbol({ ticker: "—", name: "A grid-equipment maker" })).toBe("A grid-equipment maker");
-    expect(itemSymbol({ ticker: "TSM", name: "Taiwan Semi" })).toBe("TSM");
+    expect(actOn(idea({ ticker: "", symbol: null, name: "A grid-equipment maker" }))).toBe("A grid-equipment maker");
+    expect(actOn(idea())).toBe("CCJ");
   });
 
-  it("dedupes quote symbols and skips ideas without one", () => {
-    expect(quoteSymbols([item({ ticker: "tsm" }), item({ ticker: "TSM" }), item({ ticker: "—" }), item({ ticker: "CCJ" })])).toEqual(["TSM", "CCJ"]);
-  });
-});
-
-describe("streamToBrief", () => {
-  it("returns null until there's an intro or an idea", () => {
-    expect(streamToBrief("")).toBeNull();
-    expect(streamToBrief("===INTRO===")).toBeNull();
-  });
-
-  it("maps streamed ideas, keeping advice-mode levels and the confirm/kill lines", () => {
-    const text = [
-      "===INTRO===", "Rates eased.",
-      "@@OPP@@", "name: Cameco", "ticker: CCJ", "class: Equity / Stock", "horizon: 6–12 months",
-      "thesis: Contract cycle.", "signals: a; b", "action: BUY — turning", "entry: 48–50", "target: est. 62", "stop: 44",
-      "size: 3% of the sleeve", "confirm: term price rises", "kill: restart pulled forward",
-    ].join("\n");
-    const b = streamToBrief(text)!;
-    expect(b.intro).toBe("Rates eased.");
-    expect(b.items).toHaveLength(1);
-    expect(b.items[0]).toMatchObject({
-      name: "Cameco", ticker: "CCJ", entry: "48–50", stop: "44", size: "3% of the sleeve",
-      checks: "Confirm: term price rises · Kill: restart pulled forward",
-    });
+  it("asks for each symbol once and skips ideas without one", () => {
+    expect(briefSymbols({ items: [idea(), idea(), idea({ symbol: null }), idea({ symbol: "FRO" })] } as never)).toEqual(["CCJ", "FRO"]);
+    expect(briefSymbols(null)).toEqual([]);
   });
 });
 
@@ -129,29 +112,11 @@ describe("ago", () => {
   });
 });
 
-describe("quoteLabel", () => {
-  const now = 1_000_000_000;
-  it("labels a delayed close as a close, with its source", () => {
-    const l = quoteLabel({ price: 10, changePct: 1, live: false, source: "Stooq" }, now, now);
-    expect(l.text).toBe("close");
-    expect(l.live).toBe(false);
-    expect(l.title).toMatch(/Delayed close via Stooq/);
-  });
-
-  it("only calls a real-time price live while it is fresh", () => {
-    const q = { price: 60000, changePct: -2, live: true, source: "Coinbase" };
-    expect(quoteLabel(q, now - 30_000, now)).toMatchObject({ text: "live", live: true });
-    const stale = quoteLabel(q, now - 10 * 60_000, now);
-    expect(stale.live).toBe(false);
-    expect(stale.text).not.toBe("live");
-  });
-});
-
 describe("ideaChatContext", () => {
-  it("grounds the chat in what the card says", () => {
-    const c = ideaChatContext(item({ thesis: "T", signals: "S", checks: "Confirm: c · Kill: k" }));
-    expect(c).toMatchObject({ kind: "asset", asset: "TSM", cls: "Equity / Stock", title: "TSM", sub: "today's brief" });
-    expect(c.notes).toContain("Thesis: T");
+  it("grounds the chat in what the page says", () => {
+    const c = ideaChatContext(idea());
+    expect(c).toMatchObject({ kind: "asset", asset: "CCJ", cls: "Equity / Stock", title: "CCJ", sub: "today's brief" });
+    expect(c.notes).toContain("Thesis: T.");
     expect(c.notes).toContain("Kill: k");
   });
 });

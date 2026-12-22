@@ -142,8 +142,8 @@ const SECTIONS: LegalSection[] = [
           ))}
         </dl>
         <p>
-          Market-data providers receive the symbols we look up, never who asked. Charts are embedded from TradingView: when
-          you view one, TradingView loads in your browser under its own privacy policy and may set its own cookies.
+          Market-data providers receive the symbols we look up, never who asked. Some pages link to a chart on TradingView.
+          Nothing is sent to TradingView unless you open that link, and its own privacy policy applies once you do.
         </p>
         <p>We may also share data where the law requires it, or with a successor if Bacon is sold or merged — in which case this policy keeps applying to your data.</p>
       </>
@@ -166,7 +166,6 @@ const SECTIONS: LegalSection[] = [
       <p>
         We use essential cookies to keep you signed in, and your browser&apos;s local storage for preferences such as light
         or dark mode and to cache data so the app opens quickly. We don&apos;t use advertising or cross-site tracking cookies.
-        Embedded TradingView charts may set their own cookies.
       </p>
     ),
   },

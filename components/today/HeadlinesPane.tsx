@@ -1,17 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkCheck, BookmarkPlus, ChevronRight, CircleAlert, MessageCircle, Newspaper, RefreshCw, SlidersHorizontal, WifiOff } from "lucide-react";
-import { Badge, Button, Callout, Chip, EmptyState, IconButton, Section, Sheet, SkeletonCard, Ticker, toast } from "@/components/ui";
-import TVLink from "@/components/TVLink";
+import { BookmarkCheck, BookmarkPlus, CircleAlert, MessageCircle, RefreshCw, SlidersHorizontal, WifiOff } from "lucide-react";
+import { Button, Callout, Chip, EmptyState, IconButton, Move, Sheet, toast } from "@/components/ui";
+import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
+import OutOfRefreshes from "@/components/watchlist/OutOfRefreshes";
+import { lastMove, nameOf, oneRefreshHint, priceKey } from "@/components/watchlist/logic";
 import { apiFetch, ApiError, useApi } from "@/lib/client/api";
+import { refreshSeries, useSeries } from "@/lib/client/market";
 import { paths } from "@/lib/client/routes";
 import { invalidate } from "@/lib/clientCache";
 import { mapClass } from "@/lib/lenses";
-import { hasTicker, type Tone } from "./brief";
+import type { PriceSeries } from "@/lib/marketTypes";
+import { hasTicker } from "./brief";
 import {
-  fromParsed, fromRow, matchesFilter, toneOf, newsFilters, recencyLabel, tagLabel,
+  fromParsed, fromRow, matchesFilter, newsFilters, recencyLabel,
   type Headline, type NewsFilter, type NewsParsed, type NewsRow,
 } from "./news";
 import { useNow } from "./useNow";
@@ -20,17 +24,61 @@ import s from "./Headlines.module.css";
 const SOURCES = ["All", "Reuters", "Bloomberg", "CNBC", "WSJ", "FT", "Yahoo Finance", "MarketWatch"];
 const STALE_MS = 10 * 60_000;
 
-interface Fresh { items: Headline[]; intro: string | null; note: string | null; at: number }
+interface Fresh { items: Headline[]; intro: string | null; note: string | null }
 
-function badgeTone(t: Tone): "pos" | "neg" | "neutral" {
-  return t === "pos" ? "pos" : t === "neg" ? "neg" : "neutral";
+const tickerOf = (n: Headline) => (hasTicker(n) ? n.ticker.trim().toUpperCase() : null);
+
+/** One headline: what happened, why it matters, who reported it, and how the name it is about last moved. */
+function HeadlineRow({ n, series, loading, now }: { n: Headline; series: PriceSeries | null; loading: boolean; now: number }) {
+  const app = useApp();
+  const sym = tickerOf(n);
+  const cls = mapClass(n.cls);
+  const name = sym && nameOf({ symbol: sym, asset_class: cls });
+  const tracked = sym ? app.isTracked(sym, cls) : false;
+  const when = recencyLabel(n.when, n.createdAt, now);
+  const move = series && lastMove(series);
+  const track = () => { if (tracked) app.navigate(paths.watchlist()); else void app.trackSymbol(sym!, cls); };
+  return (
+    <li className={s.row}>
+      <div className={s.story}>
+        <h2 className={s.head}>
+          {sym ? <button type="button" onClick={() => app.openName(sym, cls)}>{n.head}<span className="sr-only">. Open {name}</span></button> : n.head}
+        </h2>
+        {n.why && <p className={s.why}>{n.why}</p>}
+        <p className={s.src}><strong>{n.source || "Newswire"}</strong>{when && <span>{when}</span>}</p>
+      </div>
+      {sym && (
+        <p className={s.name}>
+          <strong>{name}</strong>
+          {series && <span className={s.spark}><Sparkline points={series.points} width={84} height={30} /></span>}
+          {move ? <Move value={move.value} unit={move.unit} /> : !loading && <span className={s.quiet}>No price</span>}
+        </p>
+      )}
+      <div className={s.actions}>
+        {sym && (
+          <IconButton type="button" label={tracked ? `Tracking ${name}. Open your watchlist` : `Track ${name}`} active={tracked} onClick={track}>
+            {tracked ? <BookmarkCheck /> : <BookmarkPlus />}
+          </IconButton>
+        )}
+        <IconButton
+          type="button" label="Ask Bacon about this headline"
+          onClick={() => app.openChat({
+            kind: "news", headline: n.head, ticker: sym || undefined, cls: n.cls,
+            title: name || "Headline", sub: "News item", notes: n.why ? `Why it matters: ${n.why}` : undefined,
+          })}
+        >
+          <MessageCircle />
+        </IconButton>
+      </div>
+    </li>
+  );
 }
 
 /**
- * Headlines as signals — paraphrased and attributed (the copyright rule lives
- * in the news prompt), each turned into a one-tap analysis when it names a
- * ticker. The cached batch is read on open; Refresh pulls a fresh live-search
- * batch and costs one unit of the plan's refresh allowance.
+ * The headlines as a list you can read: rewritten and credited (the copyright
+ * rule lives in the news prompt), each beside the name it is about. The saved
+ * batch is read on open; asking for new ones runs a live search and costs one
+ * refresh.
  */
 export default function HeadlinesPane({ active, onUpdated }: { active: boolean; onUpdated?: (iso: string | null) => void }) {
   const app = useApp();
@@ -39,7 +87,7 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
   const { refresh: reloadNews } = newsApi;
   const [fresh, setFresh] = useState<Fresh | null>(null);
   const [filter, setFilter] = useState<NewsFilter>("all");
-  const [refreshing, setRefreshing] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [optsOpen, setOptsOpen] = useState(false);
   const [source, setSource] = useState("All");
@@ -56,6 +104,11 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
   const newest = useMemo(() => items.reduce<string | null>((m, n) => (n.createdAt && (!m || n.createdAt > m) ? n.createdAt : m), null), [items]);
   useEffect(() => { onUpdated?.(newest); }, [newest, onUpdated]);
 
+  const keyOf = (n: Headline) => { const sym = tickerOf(n); return sym && priceKey(sym, mapClass(n.cls)); };
+  const keys = useMemo(() => items.map(keyOf), [items]);
+  const prices = useSeries(keys);
+  useEffect(() => { if (active) refreshSeries(keys); }, [active, keys]);
+
   const fetchedAt = useRef(0);
   useEffect(() => { if (newsApi.data) fetchedAt.current = Date.now(); }, [newsApi.data]);
   useEffect(() => {
@@ -65,191 +118,114 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
     if (fetchedAt.current && Date.now() - fetchedAt.current > STALE_MS) void reloadNews();
   }, [active, fresh, reloadNews]);
 
-  const refresh = useCallback(async (src: string, foc: string) => {
+  const getNew = useCallback(async (src: string, foc: string) => {
     if (busy.current) return;
     busy.current = true;
-    setRefreshing(true); setError(null);
+    setFetching(true); setError(null);
     try {
       const d = await apiFetch<{ result?: { intro: string | null; items: NewsParsed[]; note: string | null } }>("/api/news", { body: { source: src, focus: foc.trim() } });
       const parsed = d.result?.items ?? [];
       const at = new Date().toISOString();
-      setFresh({ items: parsed.map((n, i) => fromParsed(n, i, at)), intro: d.result?.intro ?? null, note: d.result?.note ?? null, at: Date.now() });
+      setFresh({ items: parsed.map((n, i) => fromParsed(n, i, at)), intro: d.result?.intro ?? null, note: d.result?.note ?? null });
       setFilter("all");
       invalidate("/api/news");
       void app.refreshMe();
-      toast(`${parsed.length} fresh headline${parsed.length === 1 ? "" : "s"}`);
+      toast(parsed.length ? `${parsed.length} new headline${parsed.length === 1 ? "" : "s"}` : "Nothing new worth showing");
     } catch (err) {
       // A 402 has already opened the paywall.
-      if (!(err instanceof ApiError && err.isUpgrade)) setError(err instanceof Error ? err : new Error("Something went wrong"));
+      if (!(err instanceof ApiError && err.isUpgrade)) setError(err instanceof Error ? err : new Error("Something went wrong."));
     } finally {
       busy.current = false;
-      setRefreshing(false);
+      setFetching(false);
     }
   }, [app]);
 
-  const track = useCallback(async (sym: string, cls: string) => {
-    if (app.isTracked(sym)) { app.navigate(paths.watchlist()); return; }
-    await app.trackSymbol(sym, mapClass(cls));
-  }, [app]);
-
   const left = app.remaining("update");
-  const custom = source !== "All" || !!focus.trim();
+  const custom = [source !== "All" && `from ${source}`, focus.trim() && `about ${focus.trim()}`].filter(Boolean).join(", ");
   const initialLoading = newsApi.loading && !newsApi.data && !fresh;
   const loadFailed = !newsApi.data && !!newsApi.error && !fresh;
-  const activeFilter = filters.find((f) => f.id === filter);
-  const hasTickers = items.some((n) => hasTicker(n));
-
-  const sub = custom
-    ? [source !== "All" && source, focus.trim() && `Focus: ${focus.trim()}`].filter(Boolean).join(" · ")
-    : "Paraphrased from major outlets, attributed to each";
+  const offline = (e: Error | null) => e instanceof ApiError && e.code === "offline";
+  const getButton = (
+    <Button size="sm" variant="tonal" icon={<RefreshCw />} loading={fetching} onClick={() => void getNew(source, focus)}>
+      {fetching ? "Looking for headlines" : "Get new headlines (uses 1 refresh)"}
+    </Button>
+  );
 
   return (
     <div className={s.pane}>
-      <Section
-        title="Latest"
-        sub={sub}
-        action={
-          <div className={s.toolbar}>
-            <IconButton label="Refresh options" active={custom} onClick={() => setOptsOpen(true)}><SlidersHorizontal /></IconButton>
-            <div className={s.refresh}>
-              <Button size="sm" icon={<RefreshCw />} loading={refreshing} onClick={() => void refresh(source, focus)}>
-                {refreshing ? "Refreshing…" : "Refresh"}
-              </Button>
-              {left != null && <span className={s.left}>{left === 0 ? "None left this month" : `${left} left this month`}</span>}
+      <div className={s.bar}>
+        {items.length > 0 && (
+          <div className={`hscroll ${s.filters}`} role="group" aria-label="Show">
+            {filters.map((f) => <Chip key={f.id} pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label} {f.count}</Chip>)}
+          </div>
+        )}
+        {(items.length > 0 || fetching) && (
+          <div className={s.get}>
+            {left === 0 && !fetching ? <OutOfRefreshes /> : <>{getButton}<IconButton type="button" label="Choose outlet and topic" active={!!custom} onClick={() => setOptsOpen(true)}><SlidersHorizontal /></IconButton></>}
+          </div>
+        )}
+      </div>
+      {custom && left !== 0 && <p className={s.note}>New headlines will be {custom}. <button type="button" className={s.inline} onClick={() => { setSource("All"); setFocus(""); }}>Clear</button></p>}
+
+      {error && !fetching && (
+        <Callout tone={offline(error) ? "neutral" : "neg"} icon={offline(error) ? <WifiOff /> : <CircleAlert />}>
+          <strong>Couldn’t get new headlines.</strong> {error.message}
+          <div className={s.calloutActions}><Button size="sm" onClick={() => void getNew(source, focus)}>Try again</Button></div>
+        </Callout>
+      )}
+      {loadFailed && (
+        <Callout tone={offline(newsApi.error) ? "neutral" : "neg"} icon={offline(newsApi.error) ? <WifiOff /> : <CircleAlert />}>
+          <strong>Couldn’t load the headlines.</strong> {newsApi.error?.message}
+          <div className={s.calloutActions}><Button size="sm" onClick={() => void reloadNews()}>Try again</Button></div>
+        </Callout>
+      )}
+      {fetching && <p className={s.note} role="status">Reading what the outlets are reporting. This takes about half a minute.</p>}
+      {fresh?.intro && !fetching && <p className={s.intro}>{fresh.intro}</p>}
+
+      {initialLoading && (
+        <div className={s.list} aria-busy="true" aria-label="Loading headlines">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className={s.row} aria-hidden="true">
+              <div className={s.story}>
+                <span className={`ui-skel ${s.skel}`} style={{ width: i % 2 ? "70%" : "88%", height: 17 }} />
+                <span className={`ui-skel ${s.skel}`} style={{ width: "94%" }} />
+                <span className={`ui-skel ${s.skel}`} style={{ width: 110 }} />
+              </div>
             </div>
-          </div>
-        }
-      >
-        {items.length > 0 && (
-          <div className={`hscroll ${s.filters}`} role="group" aria-label="Filter headlines">
-            {filters.map((f) => (
-              <Chip key={f.id} pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-                {f.label}<span className={s.count}>{f.count}</span>
-              </Chip>
-            ))}
-          </div>
-        )}
+          ))}
+        </div>
+      )}
 
-        {error && !refreshing && (
-          <Callout tone="neg" icon={error instanceof ApiError && error.code === "offline" ? <WifiOff /> : <CircleAlert />}>
-            <strong>Couldn&apos;t refresh headlines.</strong> {error.message}
-            <div className={s.calloutActions}><Button size="sm" onClick={() => void refresh(source, focus)}>Try again</Button></div>
-          </Callout>
-        )}
+      {!initialLoading && !loadFailed && items.length === 0 && !fetching && (
+        <EmptyState
+          title={fresh ? "Nothing new worth showing" : "No headlines yet"}
+          body={`Bacon looks for business news that could move a price, rewrites it in a line and credits the outlet. ${left === 0 ? "" : oneRefreshHint(left)}`}
+          actions={left === 0 ? <OutOfRefreshes /> : <Button variant="primary" icon={<RefreshCw />} onClick={() => void getNew(source, focus)}>Get headlines</Button>}
+        />
+      )}
 
-        {loadFailed && (
-          <Callout tone="neg" icon={newsApi.error?.code === "offline" ? <WifiOff /> : <CircleAlert />}>
-            <strong>Couldn&apos;t load headlines.</strong> {newsApi.error?.message}
-            <div className={s.calloutActions}><Button size="sm" onClick={() => void reloadNews()}>Try again</Button></div>
-          </Callout>
-        )}
+      {items.length > 0 && visible.length === 0 && (
+        <p className={s.none}>None of these read as {filters.find((f) => f.id === filter)?.label.toLowerCase() ?? "a match"}. <button type="button" className={s.inline} onClick={() => setFilter("all")}>Show all {items.length}</button></p>
+      )}
 
-        {refreshing && (
-          <div className={s.scanning} role="status" aria-live="polite">
-            <span className="ui-spinner" aria-hidden="true" />
-            Scanning the wires for market-moving headlines…
-          </div>
-        )}
+      {visible.length > 0 && (
+        <ul className={s.list} aria-busy={fetching || undefined}>
+          {visible.map((n) => <HeadlineRow key={n.key} n={n} series={prices.get(keyOf(n))} loading={prices.loading} now={now} />)}
+        </ul>
+      )}
 
-        {fresh?.intro && !refreshing && <p className={s.intro}>{fresh.intro}</p>}
-
-        {initialLoading && (
-          <div className="stack" aria-busy="true" aria-label="Loading headlines">
-            <SkeletonCard lines={2} /><SkeletonCard lines={2} /><SkeletonCard lines={2} />
-          </div>
-        )}
-
-        {!initialLoading && !loadFailed && items.length === 0 && !refreshing && (
-          <div className="ui-card">
-            <EmptyState
-              icon={<Newspaper />}
-              title="No headlines yet"
-              body="Pull the latest market-moving business news, paraphrased and attributed to each outlet. Anything with a clear ticker becomes a one-tap analysis."
-              actions={<Button variant="primary" icon={<RefreshCw />} onClick={() => void refresh(source, focus)}>Refresh headlines</Button>}
-            />
-          </div>
-        )}
-
-        {items.length > 0 && visible.length === 0 && (
-          <div className={s.filteredEmpty}>
-            <span>No {activeFilter?.label.toLowerCase() ?? "matching"} headlines in this batch.</span>
-            <Button size="sm" variant="ghost" onClick={() => setFilter("all")}>Show all</Button>
-          </div>
-        )}
-
-        {visible.length > 0 && (
-          <ul className={s.list} aria-busy={refreshing}>
-            {visible.map((n) => {
-              const tk = hasTicker(n) ? n.ticker.trim() : "";
-              const tracked = tk ? app.isTracked(tk) : false;
-              const when = recencyLabel(n.when, n.createdAt, now);
-              const tag = tagLabel(n.signal);
-              return (
-                <li key={n.key} className={`ui-card ${s.card}`}>
-                  <div className={s.meta}>
-                    <span className={s.source}>{n.source || "Newswire"}</span>
-                    {when && <><span aria-hidden="true">·</span><span>{when}</span></>}
-                    {tag && <span className={s.tag}><Badge tone={badgeTone(toneOf(n.lean))}>{tag}</Badge></span>}
-                  </div>
-                  <h3 className={s.head}>{n.head}</h3>
-                  {n.why && <p className={s.why}><span className={s.whyLabel}>Why it matters</span> {n.why}</p>}
-                  <div className={s.actions}>
-                    {tk ? (
-                      <button
-                        type="button" className={s.tickerBtn}
-                        aria-label={`Analyze ${tk}`}
-                        onClick={() => app.openAnalyze({ asset: tk, cls: mapClass(n.cls), run: true })}
-                      >
-                        <Ticker>{tk}</Ticker><span>Analyze</span><ChevronRight aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <span className={s.macro}>Macro · no single ticker</span>
-                    )}
-                    <span className={s.spacer} />
-                    {tk && (
-                      <IconButton
-                        label={tracked ? `Tracking ${tk} — open watchlist` : `Track ${tk}`}
-                        active={tracked}
-                        onClick={() => void track(tk, n.cls)}
-                      >
-                        {tracked ? <BookmarkCheck /> : <BookmarkPlus />}
-                      </IconButton>
-                    )}
-                    <IconButton
-                      label="Ask Bacon about this headline"
-                      onClick={() => app.openChat({
-                        kind: "news", headline: n.head, ticker: tk || undefined, cls: n.cls,
-                        title: tk || "Headline", sub: "news item", notes: n.why ? `Why it matters: ${n.why}` : undefined,
-                      })}
-                    >
-                      <MessageCircle />
-                    </IconButton>
-                    {tk && <span className={s.tv}><TVLink sym={tk} label={false} /></span>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        {items.length > 0 && (
-          <p className={s.footnote}>
-            {fresh?.note || "Headlines are paraphrased from public reporting and attributed to each outlet — verify at the source. Research, not investment advice."}
-            {hasTickers && " Charts open on TradingView."}
-          </p>
-        )}
-      </Section>
+      {items.length > 0 && (
+        <p className={s.foot}>
+          {fresh?.note ? `${fresh.note} ` : "Check the original before you act on any of these. "}
+          Moves are for the last session, not since the headline. Research, not investment advice.
+        </p>
+      )}
 
       <Sheet
-        open={optsOpen}
-        onClose={() => setOptsOpen(false)}
-        title="Refresh options"
+        open={optsOpen} onClose={() => setOptsOpen(false)} title="Which headlines?" initialFocus="sheet"
         footer={
-          <Button
-            variant="primary" block icon={<RefreshCw />} disabled={refreshing}
-            onClick={() => { setOptsOpen(false); void refresh(source, focus); }}
-          >
-            Refresh headlines
+          <Button variant="primary" block icon={<RefreshCw />} disabled={fetching} onClick={() => { setOptsOpen(false); void getNew(source, focus); }}>
+            Get new headlines
           </Button>
         }
       >
@@ -261,15 +237,16 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
             </div>
           </div>
           <label className="ui-field">
-            <span className="ui-label">Focus</span>
+            <span className="ui-label">Topic</span>
             <input
               className="ui-input" value={focus} maxLength={200} enterKeyHint="go"
-              placeholder="e.g. semiconductors, the Fed, energy"
+              placeholder="Semiconductors, the Fed, energy"
               onChange={(e) => setFocus(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { setOptsOpen(false); void refresh(source, focus); } }}
+              onKeyDown={(e) => { if (e.key === "Enter") { setOptsOpen(false); void getNew(source, focus); } }}
             />
-            <span className="ui-hint">Optional. Leave blank for the whole market.</span>
+            <span className="ui-hint">Leave it blank for the whole market.</span>
           </label>
+          <p className={s.note}>{oneRefreshHint(left)}</p>
         </div>
       </Sheet>
     </div>

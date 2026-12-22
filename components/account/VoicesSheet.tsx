@@ -40,7 +40,7 @@ function VoicesForm({ initial, onClose, onSave }: { initial: string; onClose: ()
   return (
     <form className={s.form} onSubmit={submit} noValidate>
       <p className={s.sheetIntro}>
-        Public commentators on X whose recent calls the nightly brief checks. A voice is one signal among many — never followed on its own.
+        People on X whose recent calls your brief checks overnight. A voice is one signal among many, never followed on its own.
       </p>
       <div className="ui-field">
         <label className="ui-label" htmlFor={`${id}-voices`}>X handles</label>

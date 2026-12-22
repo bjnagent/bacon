@@ -1,9 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Baseline security headers. Deliberately no strict CSP: we embed third-party
-  // scripts (TradingView) and fonts; X-Frame-Options only restricts *our* pages
-  // being framed, not the widgets we embed.
+  // Baseline security headers.
   async headers() {
     return [
       {

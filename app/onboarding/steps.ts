@@ -3,19 +3,19 @@
 
 export interface Name { sym: string; cls: string }
 
-// Widely followed names across asset classes — a quick way to start, not a
+// Widely followed names across asset classes: a quick way to start, not a
 // suggestion of what to buy (no ranking, no commentary, and the UI says so).
-export const STARTERS: Name[] = [
-  { sym: "AAPL", cls: "Equity / Stock" },
-  { sym: "MSFT", cls: "Equity / Stock" },
-  { sym: "NVDA", cls: "Equity / Stock" },
-  { sym: "AMZN", cls: "Equity / Stock" },
-  { sym: "GOOGL", cls: "Equity / Stock" },
-  { sym: "TSLA", cls: "Equity / Stock" },
-  { sym: "SPY", cls: "ETF / Fund" },
-  { sym: "QQQ", cls: "ETF / Fund" },
-  { sym: "GLD", cls: "ETF / Fund" },
-  { sym: "BTC-USD", cls: "Crypto" },
+export const STARTERS: (Name & { name: string })[] = [
+  { sym: "AAPL", name: "Apple", cls: "Equity / Stock" },
+  { sym: "MSFT", name: "Microsoft", cls: "Equity / Stock" },
+  { sym: "NVDA", name: "Nvidia", cls: "Equity / Stock" },
+  { sym: "AMZN", name: "Amazon", cls: "Equity / Stock" },
+  { sym: "GOOGL", name: "Alphabet", cls: "Equity / Stock" },
+  { sym: "TSLA", name: "Tesla", cls: "Equity / Stock" },
+  { sym: "SPY", name: "S&P 500", cls: "ETF / Fund" },
+  { sym: "QQQ", name: "Nasdaq 100", cls: "ETF / Fund" },
+  { sym: "GLD", name: "Gold", cls: "ETF / Fund" },
+  { sym: "BTC-USD", name: "Bitcoin", cls: "Crypto" },
 ];
 
 // Letters/digits plus the suffixes real symbols use: BRK.B, 7203.T, BTC-USD,

@@ -1,7 +1,7 @@
 "use client";
 
 // Ask Bacon: a context-aware research chat. A right-hand panel on desktop, a
-// full-height sheet on phones. It reasons through the lenses, weighs both
+// full-height sheet on phones. It reasons through the eight reads, weighs both
 // sides and flags what to verify — grounded in live search, never advice.
 //
 // Mounted once by the shell and kept mounted while hidden, so a conversation

@@ -5,13 +5,13 @@ import { safeNext } from "@/lib/safeNext";
 import Onboarding from "./Onboarding";
 
 export const metadata: Metadata = {
-  title: "Set up your desk · Bacon",
+  title: "Set up · Bacon",
   robots: { index: false, follow: false },
 };
 
 // First-run setup, straight after sign-up. Lives outside app/(app) on purpose:
-// it is full-screen with no tab bar or sidebar — nothing to wander off to
-// before the three questions are answered (or skipped).
+// it is full-screen with no tab bar or sidebar, so nothing to wander off to
+// before the three steps are done (or skipped).
 //
 // proxy.ts already bounces signed-out visitors, but a page must not rely on
 // that alone: check the session here too.

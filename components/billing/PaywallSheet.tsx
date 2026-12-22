@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 import { Sheet, Segmented, Button, toast } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
 import { onPaywall, type PaywallRequest } from "@/lib/client/paywall";
@@ -9,27 +9,14 @@ import { startUpgrade, restorePurchases, type Interval } from "@/lib/client/bill
 import { ApiError } from "@/lib/client/api";
 import { isNative } from "@/lib/native";
 import { track } from "@/lib/track";
-import {
-  PLANS, FEATURE_LABEL, METER_LABEL, annualMonthly, annualSavingPct, formatPrice, PLAN_ORDER, type PlanId,
-} from "@/lib/plans";
+import { PLANS, annualMonthly, annualSavingPct, formatPrice, type PlanId } from "@/lib/plans";
+import { OFFERS, compareRows, headline, sharedFeatures, suggestedPlan, type PaidPlan } from "./compare";
 import s from "./Paywall.module.css";
 
-function headline(req: PaywallRequest, current: PlanId): { title: string; body: string } {
-  if (req.reason === "feature" && req.feature) {
-    const plan = PLANS[req.suggested ?? "pro"].name;
-    return { title: `${FEATURE_LABEL[req.feature]} is part of ${plan}`, body: "Upgrade to unlock it, along with everything else below." };
-  }
-  if (req.reason === "limit" && req.meter) {
-    const lbl = METER_LABEL[req.meter];
-    const resets = req.resetsAt ? new Date(req.resetsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "next month";
-    if (current === "desk") return { title: `You've used this month's ${lbl.many}`, body: `Your allowance resets on ${resets}.` };
-    return { title: `You've used this month's ${req.limit ?? ""} ${req.limit === 1 ? lbl.one : lbl.many}`.replace("  ", " "), body: `It resets on ${resets} — or upgrade now for a bigger monthly allowance.` };
-  }
-  if (req.reason === "limit" && req.error) {
-    return { title: req.error, body: "Upgrade for a bigger allowance." };
-  }
-  return { title: "Get the full desk", body: "Every plan includes the house brief and the public, graded track record. Paid plans build the brief around you." };
-}
+// Opened from anywhere, rendered once by the shell. It says why it opened, then
+// shows the two paid plans side by side with that reason as the first row. The
+// yolk marks one thing: the plan that fixes it. Roles are spelled out because the
+// phone layout turns rows into grids, which makes browsers drop the table ones.
 
 export default function PaywallSheet() {
   const app = useApp();
@@ -44,7 +31,7 @@ export default function PaywallSheet() {
   const open = !!req;
   const close = () => { setReq(null); setBusy(null); };
 
-  const choose = async (plan: Exclude<PlanId, "free">) => {
+  const choose = async (plan: PaidPlan) => {
     setBusy(plan);
     track("action", "upgrade-start", `${plan}:${interval}`);
     try {
@@ -58,7 +45,7 @@ export default function PaywallSheet() {
       }
     } catch (err) {
       setBusy(null);
-      toast.error(err instanceof ApiError || err instanceof Error ? err.message : "Couldn't start checkout — try again.");
+      toast.error(err instanceof ApiError || err instanceof Error ? err.message : "Couldn't start checkout. Please try again.");
     }
   };
 
@@ -74,71 +61,81 @@ export default function PaywallSheet() {
 
   if (!req) return null;
   const { title, body } = headline(req, current);
-  const offer = PLAN_ORDER.filter((p): p is Exclude<PlanId, "free"> => p !== "free");
-  const featured: PlanId = req.suggested && req.suggested !== "free" ? req.suggested : "pro";
+  const marked = suggestedPlan(req, current);
+  const onTrial = app.me?.plan.source === "trial";
 
   return (
-    <Sheet open={open} onClose={close} title="Plans" variant="wide">
+    <Sheet open={open} onClose={close} title="Plans" variant="wide" initialFocus="sheet">
       <div className={s.intro}>
         <h2>{title}</h2>
         <p>{body}</p>
       </div>
 
-      <div className={s.toggle}>
-        <Segmented<Interval>
-          label="Billing period"
-          value={interval}
-          onChange={setInterval}
-          options={[
-            { value: "month", label: "Monthly" },
-            { value: "year", label: <>Yearly<span className={s.save}>−{annualSavingPct("pro")}%</span></> },
-          ]}
-        />
-      </div>
+      <Segmented<Interval>
+        label="Billing period"
+        value={interval}
+        onChange={setInterval}
+        options={[
+          { value: "month", label: "Monthly" },
+          { value: "year", label: `Yearly, save ${annualSavingPct("pro")}%` },
+        ]}
+      />
 
-      <div className={s.plans}>
-        {offer.map((id) => {
-          const p = PLANS[id];
-          const isCurrent = current === id;
-          const monthly = interval === "year" ? annualMonthly(id) : p.price.monthly;
-          return (
-            <div key={id} className={`${s.plan} ${id === featured ? s.featured : ""}`}>
-              {id === featured && <span className={s.ribbon}>Recommended</span>}
-              <div className={s.planHead}>
-                <span className={s.planName}>{p.name}</span>
-                <span className={s.planTag}>{p.tagline}</span>
-              </div>
-              <div className={s.price}>
-                <span className={s.priceNum}>{formatPrice(monthly)}</span>
-                <span className={s.priceUnit}>/ month</span>
-              </div>
-              <div className={s.priceNote}>
-                {interval === "year" ? `${formatPrice(p.price.annual)} billed yearly` : "Billed monthly · cancel anytime"}
-              </div>
-              <ul className={s.feats}>
-                {p.highlights.map((h) => <li key={h}><Check aria-hidden="true" />{h}</li>)}
-              </ul>
-              {isCurrent
-                ? <div className={s.current}>Your current plan</div>
-                : <Button variant={id === featured ? "primary" : "secondary"} size="lg" block loading={busy === id} disabled={!!busy && busy !== id} onClick={() => void choose(id)}>
-                    {app.me?.plan.source === "trial" && id === "pro" ? "Keep Pro" : `Get ${p.name}`}
-                  </Button>}
-            </div>
-          );
-        })}
-      </div>
+      <table role="table" className={s.table} aria-label="The plans side by side">
+        <thead role="rowgroup">
+          <tr role="row">
+            <td role="cell" className={s.corner}>Prices in US dollars</td>
+            {OFFERS.map((id) => {
+              const p = PLANS[id];
+              return (
+                <th role="columnheader" key={id} scope="col" className={s.plan} data-marked={id === marked || undefined}>
+                  <span className={s.name}>{p.name}{id === marked && <span className="sr-only">, suggested</span>}</span>
+                  <span className={s.price}><span className={s.amount}>{formatPrice(interval === "year" ? annualMonthly(id) : p.price.monthly)}</span> <span className={s.per}>a month</span></span>
+                  <span className={s.billed}>{interval === "year" ? `${formatPrice(p.price.annual)} billed yearly` : "Billed monthly"}</span>
+                  {current === id
+                    ? <span className={s.current}>Your plan</span>
+                    : <Button variant={id === marked ? "primary" : "secondary"} block loading={busy === id} disabled={!!busy && busy !== id} onClick={() => void choose(id)}>
+                        {onTrial && id === "pro" ? "Keep Pro" : `Get ${p.name}`}
+                      </Button>}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {compareRows(req).map((r) => (
+            <tr role="row" key={r.key}>
+              <th role="rowheader" scope="row"><span className={s.label}>{r.label}</span>{r.help && <span className={s.help}>{r.help}</span>}</th>
+              {OFFERS.map((id) => <td role="cell" key={id} className="t-num"><Cell value={r.cells[id]} /></td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={s.fine}>Dives, tests, messages, briefs and refreshes are counted each calendar month.</p>
+
+      <h3 className={s.both}>Both plans include</h3>
+      <ul className={s.shared}>
+        {sharedFeatures(req).map((f) => <li key={f.key}><strong>{f.label}</strong><span>{f.help}</span></li>)}
+      </ul>
 
       <p className={s.fine}>
         {native
           ? "Payment is charged to your Apple ID at confirmation. Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period; manage or cancel in your App Store account settings."
-          : "Prices in USD, plus applicable tax. Renews automatically; cancel anytime from Account → Plan."}
+          : "Plus applicable tax. Renews automatically. Cancel any time from Account, under Your plan."}
         {" "}Bacon is a research tool, not investment advice.
       </p>
       <div className={s.links}>
-        {native && <button type="button" onClick={() => void restore()} disabled={busy === "restore"}>Restore purchases</button>}
+        {native && <button type="button" onClick={() => void restore()} disabled={busy === "restore"}>{busy === "restore" ? "Restoring" : "Restore purchases"}</button>}
         <a href="/legal/terms" target="_blank" rel="noopener">Terms</a>
         <a href="/legal/privacy" target="_blank" rel="noopener">Privacy</a>
       </div>
     </Sheet>
   );
+}
+
+function Cell({ value }: { value: number | boolean }) {
+  if (typeof value === "number") return <>{value}</>;
+  return value
+    ? <span className={s.yes}><Check aria-hidden="true" /><span className="sr-only">Included</span></span>
+    : <span className={s.no}><Minus aria-hidden="true" /><span className="sr-only">Not included</span></span>;
 }

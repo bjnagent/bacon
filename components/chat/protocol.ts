@@ -136,7 +136,7 @@ export function introTitle(ctx: ChatContext | null | undefined): string {
     case "news": return "Ask about this story";
     case "news-feed": return "Ask about today's headlines";
     case "sizing": return "Think through sizing";
-    case "frameworks": return "Ask about the lenses";
+    case "frameworks": return "Ask how the eight reads work";
     default: return "What are you researching?";
   }
 }

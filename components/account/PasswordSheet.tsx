@@ -42,7 +42,7 @@ function PasswordForm({ email, onDone }: { email: string; onDone: () => void }) 
       toast("Password updated.");
       onDone();
     } catch (err) {
-      setServerErr(err instanceof ApiError || err instanceof Error ? err.message : "Couldn't update your password — try again.");
+      setServerErr(err instanceof ApiError || err instanceof Error ? err.message : "Couldn't update your password. Please try again.");
     } finally {
       setSaving(false);
     }

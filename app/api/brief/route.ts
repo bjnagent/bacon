@@ -5,10 +5,12 @@ import { gate, getPlanState } from "@/lib/entitlements";
 import { planHas } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readMarketWide, fetchMarketWide } from "@/lib/snapshot";
-import { buildSignalBundle, briefToRows, briefToDailyRow, splitVoices, type StoredBriefItem } from "@/lib/brief";
-import { recordCalls, horizonToDays, getCalibrationMemo } from "@/lib/calls";
-import { cleanTicker } from "@/lib/market";
-import { parseOpportunities } from "@/lib/parsers";
+import { BRIEF_MAX_TOKENS, buildSignalBundle, briefToRows, briefToDailyRow, readBriefOutput, splitVoices, type StoredBriefItem } from "@/lib/brief";
+import { callsFromBrief, getCalibrationMemo, recordCalls } from "@/lib/calls";
+import { getLevels, type Level } from "@/lib/levels";
+import { getStanding } from "@/lib/standing";
+import { emptyBrief, HISTORY_BRIEFS, toDailyBrief, type BriefRow } from "@/lib/briefView";
+import type { DailyBrief, DailyBriefResponse } from "@/lib/marketTypes";
 import { opportunityBriefPrompt } from "@/lib/prompts";
 import { adviceFor, isHouseAccount } from "@/lib/advice";
 import { getForecasts } from "@/lib/forecast";
@@ -24,61 +26,50 @@ export const maxDuration = 300;
 
 const KINDS = ["opportunity", "brief-intro"];
 
-type Levels = Pick<StoredBriefItem, "entry" | "stop" | "size">;
-
-const levelKey = (ticker: string | null | undefined, name: string | null | undefined) =>
-  `${(ticker ?? "").trim().toUpperCase()}|${(name ?? "").trim().toLowerCase()}`;
-
-function assemble(rows: ScoutPickRow[], levels: Map<string, Levels>) {
-  const introRow = rows.find((r) => r.kind === "brief-intro");
-  const items = rows.filter((r) => r.kind === "opportunity");
+/**
+ * scout_picks rows as one brief row, for accounts whose briefs predate the
+ * daily_briefs history. No history there means nothing to compare with, so
+ * every idea reads as new.
+ */
+function fromPicks(rows: ScoutPickRow[]): BriefRow | null {
+  const intro = rows.find((r) => r.kind === "brief-intro");
+  const picks = rows.filter((r) => r.kind === "opportunity");
+  const at = picks[0]?.created_at ?? intro?.created_at ?? null;
+  if (!picks.length && !intro) return null;
   return {
-    intro: introRow?.why || null,
-    caveat: introRow?.check_text || null,
-    generatedAt: items[0]?.created_at ?? introRow?.created_at ?? null,
-    items: items.map((r) => {
-      const lv = levels.get(levelKey(r.symbol, r.name));
-      return {
-        id: r.id, name: r.name, ticker: r.symbol, cls: r.asset_class,
-        horizon: r.data_source || "", thesis: r.why, signals: r.now_catalyst, checks: r.check_text,
-        action: r.action || "", target: r.target || "",
-        ...(lv?.entry ? { entry: lv.entry } : {}),
-        ...(lv?.stop ? { stop: lv.stop } : {}),
-        ...(lv?.size ? { size: lv.size } : {}),
-      };
-    }),
+    id: null, brief_date: at ? at.slice(0, 10) : null, created_at: at,
+    intro: intro?.why ?? null, caveat: intro?.check_text ?? null,
+    items: picks.map((r): StoredBriefItem => ({
+      name: r.name, ticker: r.symbol, cls: r.asset_class, horizon: r.data_source || "",
+      thesis: r.why, signals: r.now_catalyst, checks: r.check_text, action: r.action || "", target: r.target || "",
+    })),
   };
 }
 
 /**
- * Advice-mode levels (entry / stop / size) ride only on the daily_briefs
- * history row — scout_picks has no columns for them. Without this join a
- * persisted advice brief would lose exactly the levels its trigger state is
- * computed from. Same-day re-sweeps overwrite both stores together, and items
- * are matched on ticker + name, so a level can't attach to the wrong idea.
- * Best-effort: an error just means no levels, as in research mode.
+ * The latest brief for one account, cleaned and compared with the ones before
+ * it. A row whose every item turns out to be unusable is skipped for the one
+ * before, so a run that was cut off early can't blank the page.
  */
-async function latestLevels(sb: SupabaseClient, userId: string): Promise<Map<string, Levels>> {
-  const out = new Map<string, Levels>();
-  try {
-    const { data } = await sb.from("daily_briefs").select("items").eq("user_id", userId)
-      .order("brief_date", { ascending: false }).limit(1).maybeSingle();
-    const items = ((data as { items?: StoredBriefItem[] } | null)?.items ?? []);
-    for (const it of Array.isArray(items) ? items : []) {
-      if (it && (it.entry || it.stop || it.size)) out.set(levelKey(it.ticker, it.name), { entry: it.entry, stop: it.stop, size: it.size });
-    }
-  } catch (err) { swallowed("brief: levels", err); }
-  return out;
+async function readBrief(sb: SupabaseClient, userId: string, opts: { levels?: boolean } = {}): Promise<DailyBrief> {
+  const { data, error } = await sb.from("daily_briefs")
+    .select("id,brief_date,created_at,intro,caveat,items,kill_alert").eq("user_id", userId)
+    .order("brief_date", { ascending: false }).limit(HISTORY_BRIEFS + 1);
+  if (error) swallowed("brief: history", error);
+  const rows = (Array.isArray(data) ? data : []) as BriefRow[];
+  for (let i = 0; i < rows.length; i++) {
+    const brief = toDailyBrief(rows[i], rows.slice(i + 1), opts);
+    if (brief.items.length) return brief;
+  }
+
+  const picks = await sb.from("scout_picks").select(SCOUT_PICK_COLUMNS).eq("user_id", userId).in("kind", KINDS).order("created_at", { ascending: false });
+  if (picks.error) throw new Error(picks.error.message);
+  const row = fromPicks((picks.data ?? []) as ScoutPickRow[]);
+  return row ? toDailyBrief(row, [], opts) : emptyBrief();
 }
 
-async function readBrief(sb: SupabaseClient, userId: string, opts: { levels?: boolean } = {}) {
-  const [picks, levels] = await Promise.all([
-    sb.from("scout_picks").select(SCOUT_PICK_COLUMNS).eq("user_id", userId).in("kind", KINDS).order("created_at", { ascending: false }),
-    opts.levels === false ? Promise.resolve(new Map<string, Levels>()) : latestLevels(sb, userId),
-  ]);
-  if (picks.error) throw new Error(picks.error.message);
-  return assemble((picks.data ?? []) as ScoutPickRow[], levels);
-}
+const respond = (brief: DailyBrief, house: boolean) =>
+  NextResponse.json({ brief, house } satisfies DailyBriefResponse, { headers: { "Cache-Control": "private, no-store" } });
 
 // GET: the latest opportunity brief for the signed-in user.
 //
@@ -103,19 +94,16 @@ export async function GET() {
         // No advice-mode levels on the shared brief, even if an older house
         // brief carried some: entry / stop / size are never broadcast.
         const brief = await readBrief(createAdminClient(), houseId, { levels: false });
-        if (brief.items.length) {
-          return NextResponse.json({ brief, house: true }, { headers: { "Cache-Control": "private, no-store" } });
-        }
+        if (brief.items.length) return respond(brief, true);
       } catch (err) { swallowed("brief: house read", err); }
     }
   }
 
   try {
-    const brief = await readBrief(sb, user.id);
-    return NextResponse.json({ brief, house: false }, { headers: { "Cache-Control": "private, no-store" } });
+    return respond(await readBrief(sb, user.id), false);
   } catch (err) {
     swallowed("brief: read", err);
-    return fail(500, "Couldn't load your brief — please try again.", { code: "read_failed" });
+    return fail(500, "Couldn't load your brief. Try again.", { code: "read_failed" });
   }
 }
 
@@ -142,13 +130,17 @@ export async function POST() {
     // cron) so a refresh doesn't refetch every external provider on a cold
     // instance. On a miss, fetch live with a short insider deadline so the
     // stream's first byte isn't held up. The user-specific parts stay live and cheap.
-    const [marketWide, calibration, forecastRecord, themesRes, trackedRes, newsRes, settingsRes] = await Promise.all([
+    const [marketWide, levels, standing, calibration, forecastRecord, themesRes, trackedRes, newsRes, settingsRes] = await Promise.all([
       readMarketWide(sb).then((cached) => cached ?? fetchMarketWide(2500)),
+      // Normally one read of the price cache. Bounded for the morning it isn't:
+      // the reader is waiting, and FRED's older levels stand in.
+      Promise.race([getLevels(sb), new Promise<Level[]>((done) => setTimeout(() => done([]), 5000))]).catch(orEmpty("brief: price levels")),
+      getStanding(sb, user.id),
       getCalibrationMemo(sb),
       getForecastMemo(sb),
       sb.from("themes").select("label"),
       sb.from("watchlist").select("symbol"),
-      sb.from("news_items").select("headline,source,why").order("created_at", { ascending: false }).limit(10),
+      sb.from("news_items").select("headline,source,why,created_at").order("created_at", { ascending: false }).limit(10),
       sb.from("settings").select("*").eq("user_id", user.id).maybeSingle(),
     ]);
 
@@ -163,11 +155,13 @@ export async function POST() {
 
     crowding = marketWide.pulse?.crowding ?? {};
     bundle = buildSignalBundle({
+      levels,
+      standing,
       movers: marketWide.movers,
       losers: marketWide.losers,
       mostActive: marketWide.mostActive,
       sectors: marketWide.sectors,
-      headlines: (newsRes.data ?? []).map((n) => ({ head: n.headline, source: n.source, why: n.why })),
+      headlines: (newsRes.data ?? []).map((n) => ({ head: n.headline, source: n.source, why: n.why, date: n.created_at })),
       macro: marketWide.macro,
       themes: (themesRes.data ?? []).map((t) => t.label),
       tracked: (trackedRes.data ?? []).map((t) => t.symbol),
@@ -184,7 +178,7 @@ export async function POST() {
   } catch (err) {
     swallowed("brief: signals", err);
     await g.refund();
-    return fail(502, "Couldn't gather today's signals — please try again.", { code: "signals_failed" });
+    return fail(502, "Couldn't gather today's signals. Try again.", { code: "signals_failed" });
   }
 
   return textStreamResponse(
@@ -193,12 +187,12 @@ export async function POST() {
     // (UNIT_COST_USD.sweep ≈ $0.06) assumes the bulk-model cost for on-demand
     // briefs too. On the frontier model each refresh would cost several times
     // what the allowance was priced at.
-    askStream(opportunityBriefPrompt(adviceFor(user.id, user.email)), [{ role: "user", content: bundle }], true, 1800, 6, { route: "brief", userId: user.id }, BULK_MODEL),
+    askStream(opportunityBriefPrompt(adviceFor(user.id, user.email)), [{ role: "user", content: bundle }], true, BRIEF_MAX_TOKENS, 6, { route: "brief", userId: user.id }, BULK_MODEL),
     async (full, ok) => {
       // Stream errored mid-flight — don't persist a truncated brief, and don't
       // charge for one.
       if (!ok) { await g.refund(); return; }
-      const brief = parseOpportunities(full);
+      const brief = readBriefOutput(full);
       if (!brief.items.length) { await g.refund(); return; }
       await sb.from("daily_briefs").upsert({ ...briefToDailyRow(user.id, brief), brief_date: new Date().toISOString().slice(0, 10) }, { onConflict: "user_id,brief_date" });
       const rows = briefToRows(user.id, brief);
@@ -207,13 +201,7 @@ export async function POST() {
       await sb.rpc("replace_scout_picks", { p_user: user.id, p_kinds: KINDS, p_rows: rows });
       // Calibration: file every actionable call, stamped with community
       // crowding at call time so the loop can grade hot vs quiet entries.
-      await recordCalls(sb, user.id, brief.items.filter((o) => o.action).map((o) => ({
-        source: "brief" as const,
-        instrument: (o.ticker && o.ticker !== "—" ? o.ticker : o.name),
-        action: o.action, targetText: o.target,
-        horizonDays: horizonToDays(o.horizon),
-        crowded: crowding[cleanTicker(o.ticker) ?? ""] ?? null,
-      })));
+      await recordCalls(sb, user.id, callsFromBrief(brief.items, crowding));
     }
   );
 }

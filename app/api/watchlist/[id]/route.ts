@@ -21,7 +21,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (Object.keys(patch).length === 0) return fail(400, "Nothing to save", { code: "bad_request" });
 
   const { error } = await auth.sb.from("watchlist").update(patch).eq("id", id);
-  if (error) return fail(500, "Couldn't save that — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't save that. Try again.", { code: "db_error" });
   return NextResponse.json({ ok: true });
 }
 
@@ -31,6 +31,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (isResponse(auth)) return auth;
 
   const { error } = await auth.sb.from("watchlist").delete().eq("id", id);
-  if (error) return fail(500, "Couldn't remove that — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't remove that. Try again.", { code: "db_error" });
   return NextResponse.json({ ok: true });
 }

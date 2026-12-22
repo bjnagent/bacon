@@ -58,6 +58,6 @@ export async function POST(req: Request) {
     await g.refund();
     // The provider's message stays in the server log; the client gets a sentence.
     swallowed("brief-review", err);
-    return fail(502, "The review didn't finish — please try again.", { code: "review_failed" });
+    return fail(502, "The review didn't finish. Try again.", { code: "review_failed" });
   }
 }

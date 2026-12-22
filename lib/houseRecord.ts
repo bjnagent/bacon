@@ -11,9 +11,11 @@
 // rather than editorial:
 //
 //   1. NO FILTERING BY OUTCOME. `summarise` takes whatever it is handed and
-//      the API hands it every priced call. There is no losing-call branch to
-//      quietly remove, so a flattering subset cannot be selected by accident
-//      or on purpose.
+//      the loader hands it every call but two kinds, both decided by what was
+//      filed and never by how it went: a repeat of a call already made, and a
+//      call that names nothing that can be priced (lib/recordStats). There is
+//      no losing-call branch to quietly remove, so a flattering subset cannot
+//      be selected by accident or on purpose.
 //   2. OPEN CALLS ARE SHOWN AS OPEN. A call is priced 30 days after it is
 //      filed but only finalised when its horizon lands. Hiding the in-flight
 //      ones would let the record be timed; labelling them is honest and more
@@ -36,6 +38,8 @@ export interface PublicCall {
   hit: boolean | null;
   /** True once the horizon has passed and the result is final. */
   settled: boolean;
+  /** What it was priced on, or "void" when it names no single thing. Absent on rows graded before that was recorded. */
+  gradedSymbol?: string | null;
 }
 
 export interface HouseSummary {
@@ -60,6 +64,9 @@ export interface HouseSummary {
   benchmarked: number;
   meanBenchPct: number | null;
   alphaPct: number | null;
+  /** Set aside before counting, whatever their outcome: filings of a call already made, and calls that name no single instrument (lib/recordStats). */
+  repeats?: number;
+  voids?: number;
   /** Oldest and newest call dates, so a reader can see the record's span. */
   firstCallAt: string | null;
   lastCallAt: string | null;
@@ -100,7 +107,7 @@ export interface CallRecord {
   instrument: string; action: string; source: string; conviction: number | null;
   target_text: string | null; created_at: string; horizon_date: string;
   actual_pct: number | string | null; bench_pct: number | string | null;
-  direction_hit: boolean | null; graded_at: string | null;
+  direction_hit: boolean | null; graded_at: string | null; graded_symbol?: string | null;
 }
 
 // Postgres numerics arrive as strings through PostgREST; coercing here keeps the
@@ -124,5 +131,6 @@ export function toPublicCall(r: CallRecord): PublicCall {
     benchPct: num(r.bench_pct),
     hit: r.direction_hit,
     settled: r.graded_at != null,
+    gradedSymbol: r.graded_symbol ?? null,
   };
 }

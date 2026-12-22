@@ -16,7 +16,7 @@ export async function GET() {
   if (isResponse(auth)) return auth;
 
   const { data, error } = await auth.sb.from("scout_picks").select(SCOUT_PICK_COLUMNS).in("kind", ["mover", "theme"]).order("created_at", { ascending: false });
-  if (error) return fail(500, "Couldn't load fresh finds — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't load fresh finds. Try again.", { code: "db_error" });
   return NextResponse.json({ picks: data });
 }
 
@@ -55,11 +55,11 @@ export async function POST(req: Request) {
     // give the unit back rather than charge for a blank card.
     if (!result.picks.length) {
       await g.refund();
-      return fail(502, "Couldn't find ideas right now — try again in a minute.", { code: "empty" });
+      return fail(502, "Couldn't find ideas right now. Try again in a minute.", { code: "empty" });
     }
     return NextResponse.json({ result, remaining: g.remaining });
   } catch {
     await g.refund();
-    return fail(502, "Scouting failed — try again in a minute.", { code: "upstream" });
+    return fail(502, "Scouting failed. Try again in a minute.", { code: "upstream" });
   }
 }

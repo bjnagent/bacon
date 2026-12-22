@@ -133,6 +133,26 @@ interface RawUsage {
   server_tool_use?: { web_search_requests?: number } | null;
 }
 
+/**
+ * One reply from its content blocks.
+ *
+ * With web search on, every citation starts a new text block, so a single
+ * sentence arrives in several. Joining them all with a newline put line breaks
+ * in the middle of a fifth of the brief's sentences. Neighbouring text blocks
+ * are one run of text and join with nothing; only a search in between is a real
+ * break.
+ */
+export function joinText(content: readonly { type: string; text?: string }[]): string {
+  let out = "", broken = false;
+  for (const b of content) {
+    if (b.type !== "text") { broken = true; continue; }
+    if (broken && out && !out.endsWith("\n")) out += "\n";
+    out += b.text ?? "";
+    broken = false;
+  }
+  return out.trim();
+}
+
 export async function ask(
   system: string,
   messages: { role: "user" | "assistant"; content: string }[],
@@ -175,11 +195,7 @@ export async function ask(
     });
   }
   if (res.stop_reason === "refusal") throw new RefusalError();
-  return res.content
-    .filter((b) => b.type === "text")
-    .map((b) => (b as { type: "text"; text: string }).text)
-    .join("\n")
-    .trim();
+  return joinText(res.content);
 }
 
 // Streaming variant for chat — yields text deltas as they arrive.

@@ -17,7 +17,7 @@ export default function OfflineBanner() {
   return (
     <div className="app-offline" role="status">
       <WifiOff size={16} aria-hidden="true" />
-      You&apos;re offline — showing what&apos;s already loaded.
+      You’re offline. This is what had already loaded.
     </div>
   );
 }

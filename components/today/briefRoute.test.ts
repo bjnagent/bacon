@@ -1,6 +1,8 @@
-// GET /api/brief: which brief a member is shown. Lives with the Today
-// components because it is the server half of the house-brief banner.
+// GET /api/brief: which brief a member is shown, and that it arrives in the
+// shape the screen reads (DailyBriefResponse). Lives with the Today components
+// because it is the server half of the house-brief banner.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import type { DailyBriefResponse } from "@/lib/marketTypes";
 
 const HOUSE = "house-0000";
 const USER = "user-1111";
@@ -16,7 +18,6 @@ function fakeDb(rowsFor: (userId: string, table: string) => unknown[], calls: Ca
       const q = {
         select: () => q, in: () => q, order: () => q, limit: () => q,
         eq: (k: string, v: unknown) => { call.eqs[k] = v; return q; },
-        maybeSingle: () => Promise.resolve({ data: { items: rowsFor(String(call.eqs.user_id), table) }, error: null }),
         then: (res: (v: unknown) => unknown) => Promise.resolve({ data: rowsFor(String(call.eqs.user_id), table), error: null }).then(res),
       };
       return q;
@@ -24,16 +25,27 @@ function fakeDb(rowsFor: (userId: string, table: string) => unknown[], calls: Ca
   };
 }
 
+const stored = (name: string, ticker: string, levels = {}) => ({
+  name, ticker, cls: "Equity / Stock", horizon: "4-8 weeks", thesis: "t", signals: "one | two",
+  checks: "Confirm: a · Kill: b", action: "Buy — x", target: "est. 10", ...levels,
+});
+const brief = (user: string, brief_date: string, items: unknown[]) => ({
+  id: `${user}-${brief_date}`, brief_date, created_at: `${brief_date}T03:00:00Z`, intro: "Freight is tight.\nRates rose.", caveat: "c", items, kill_alert: null,
+});
 const pick = (user: string, name: string, symbol: string) => ({
   id: `${user}-${symbol}`, name, symbol, asset_class: "Equity / Stock", why: "t", now_catalyst: "s", check_text: "Confirm: a · Kill: b",
   action: "Buy — x", target: "est. 10", change_pct: null, data_source: "3–6 months", kind: "opportunity", created_at: "2026-10-11T03:00:00Z",
 });
 
+/** Newest first, as the route asks for them. */
+let ownBriefs: unknown[] = [];
 const rows = (userId: string, table: string) => {
-  if (table === "daily_briefs") return userId === HOUSE ? [{ name: "House Co", ticker: "HSE", stop: "40", entry: "44–46", size: "3%" }] : [];
-  if (userId === HOUSE) return [pick(HOUSE, "House Co", "HSE")];
-  if (userId === USER) return [pick(USER, "Own Co", "OWN")];
-  return [];
+  if (table === "daily_briefs") {
+    return userId === HOUSE
+      ? [brief(HOUSE, "2026-10-11", [stored("House Co", "HSE", { stop: "40", entry: "44–46", size: "3%" })]), brief(HOUSE, "2026-10-10", [stored("House Co", "HSE")])]
+      : ownBriefs;
+  }
+  return userId === USER ? [pick(USER, "Picks Co", "PCK")] : [];
 };
 
 const userCalls: Call[] = [];
@@ -51,13 +63,15 @@ vi.mock("@/lib/entitlements", () => ({
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeDb(rows, adminCalls) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-beforeEach(() => { userCalls.length = 0; adminCalls.length = 0; plan = { plan: "free", source: "free" }; });
+beforeEach(() => { userCalls.length = 0; adminCalls.length = 0; plan = { plan: "free", source: "free" };
+  ownBriefs = [brief(USER, "2026-10-11", [stored("Own Co", "OWN", { stop: "9", entry: "10", size: "2%" })])];
+});
 afterEach(() => { vi.unstubAllEnvs(); });
 
 async function get() {
   const { GET } = await import("@/app/api/brief/route");
   const res = await GET();
-  return { status: res.status, body: await res.json() as { brief: { items: { name: string; stop?: string; entry?: string }[] }; house: boolean } };
+  return { status: res.status, body: await res.json() as DailyBriefResponse };
 }
 
 describe("GET /api/brief", () => {
@@ -71,6 +85,7 @@ describe("GET /api/brief", () => {
     // house account's stored brief carries them.
     expect(body.brief.items[0].stop).toBeUndefined();
     expect(body.brief.items[0].entry).toBeUndefined();
+    expect(body.brief.items[0].size).toBeUndefined();
     // Read through the service role, scoped to the house account only.
     expect(adminCalls.every((c) => c.eqs.user_id === HOUSE)).toBe(true);
   });
@@ -97,6 +112,32 @@ describe("GET /api/brief", () => {
     expect(body.house).toBe(false);
     expect(body.brief.items.map((i) => i.name)).toEqual(["Own Co"]);
     expect(adminCalls).toHaveLength(0);
-    expect(userCalls.find((c) => c.table === "scout_picks")?.eqs.user_id).toBe(USER);
+    expect(userCalls.every((c) => c.eqs.user_id === USER)).toBe(true);
+  });
+
+  it("answers with the cleaned brief, compared with the one before it", async () => {
+    vi.stubEnv("HOUSE_USER_ID", HOUSE);
+    const { body } = await get();
+    expect(body.brief).toMatchObject({ briefDate: "2026-10-11", generatedAt: "2026-10-11T03:00:00Z", headline: "Freight is tight", read: "Rates rose.", caveat: "c" });
+    expect(body.brief.items[0]).toMatchObject({ symbol: "HSE", verb: "Buy", hook: "X", signals: ["One", "Two"], confirm: "a", kill: "b", status: "standing", run: 2, firstFlagged: "2026-10-10" });
+    expect(body.brief.changes).toMatchObject({ since: "2026-10-10", newCount: 0, standingCount: 1, dropped: [], killed: [] });
+  });
+
+  it("keeps an account's own levels on its own brief", async () => {
+    vi.stubEnv("HOUSE_USER_ID", HOUSE);
+    plan = { plan: "pro", source: "trial" };
+    expect((await get()).body.brief.items[0]).toMatchObject({ entry: "10", stop: "9", size: "2%" });
+  });
+
+  it("skips a brief with nothing usable in it for the one before", async () => {
+    ownBriefs = [brief(USER, "2026-10-12", [{ name: "Cut", ticker: "CUT" }]), brief(USER, "2026-10-11", [stored("Own Co", "OWN")])];
+    expect((await get()).body.brief.briefDate).toBe("2026-10-11");
+  });
+
+  it("falls back to scout_picks for an account with no stored briefs", async () => {
+    ownBriefs = [];
+    const { body } = await get();
+    expect(body.brief).toMatchObject({ id: null, briefDate: "2026-10-11", changes: null });
+    expect(body.brief.items[0]).toMatchObject({ name: "Picks Co", symbol: "PCK", horizon: "3–6 months", status: "new" });
   });
 });

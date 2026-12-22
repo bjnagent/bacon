@@ -1,8 +1,8 @@
 // Pure helpers for the property pane — shapes of GET /api/property and the
 // outlook stream, plus formatting. No React, no I/O, unit-tested.
 
-import type { Tone } from "@/components/ui";
 import { parseDebate } from "@/lib/parsers";
+import { leanWord } from "./logic";
 
 export interface MarketStats { latest: { date: string; close: number }; qoqPct: number | null; yoyPct: number | null; spark: number[] }
 export interface Market { key: string; label: string; country: "SG" | "AU"; currency: string; unit: "index" | "price"; source: string; stats: MarketStats | null }
@@ -22,13 +22,8 @@ export interface PropertyData {
 }
 
 export function money(n: number, ccy: string): string {
-  if (!Number.isFinite(n)) return "—";
+  if (!Number.isFinite(n)) return "Not available";
   return `${ccy ? `${ccy} ` : ""}${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-}
-
-export function pct(n: number | null | undefined, dp = 1): string {
-  if (n == null || !Number.isFinite(n)) return "—";
-  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(dp)}%`;
 }
 
 /** The latest level as the source publishes it: a price in its currency, or a unitless index. */
@@ -37,25 +32,39 @@ export function marketLevel(m: Market): string | null {
   return m.unit === "price" ? money(m.stats.latest.close, m.currency) : m.stats.latest.close.toFixed(1);
 }
 
-/** "2026-06-30" → "Q2 2026" — the indices are quarterly, so say so. */
+/** "2026-06-30" → "Q2 2026": the indices are quarterly, so say so. */
 export function quarterLabel(ymd: string): string {
   const m = ymd.match(/^(\d{4})-(\d{2})/);
   if (!m) return ymd;
   return `Q${Math.ceil(Number(m[2]) / 3)} ${m[1]}`;
 }
 
-/** Stance from the verdict's head word, falling back to the stored stance. */
-export function outlookStance(o: Pick<Outlook, "verdict" | "stance">): { label: string; tone: Tone } {
+/** "Singapore — HDB resale" → the place, then what it measures. A label without the dash is all place. */
+export function marketName(label: string): { place: string; kind: string | null } {
+  const [place, ...rest] = label.split(/\s+[—–-]\s+/);
+  const kind = rest.join(", ").replace(/\bresi\.$/, "homes").trim();
+  return { place: place.trim(), kind: kind || null };
+}
+
+/** The same, on one line: "Singapore, HDB resale". */
+export function marketTitle(label: string): string {
+  const { place, kind } = marketName(label);
+  return kind ? `${place}, ${kind}` : place;
+}
+
+/** The quarter every market here was last measured in, or null when they differ (then each row says its own). */
+export function commonQuarter(markets: Pick<Market, "stats">[]): string | null {
+  const q = new Set(markets.flatMap((m) => (m.stats ? [quarterLabel(m.stats.latest.date)] : [])));
+  return q.size === 1 ? [...q][0] : null;
+}
+
+/** Stance as a plain word, from the verdict's head word, falling back to the stored stance. */
+export function outlookStance(o: Pick<Outlook, "verdict" | "stance">): string {
   const head = (o.verdict || "").trim().toLowerCase();
-  if (head.startsWith("buy")) return { label: "Constructive", tone: "pos" };
-  if (head.startsWith("avoid") || head.startsWith("sell")) return { label: "Cautious", tone: "neg" };
-  if (head.startsWith("hold")) return { label: "Mixed", tone: "warn" };
-  switch (o.stance) {
-    case "constructive": return { label: "Constructive", tone: "pos" };
-    case "cautious": return { label: "Cautious", tone: "neg" };
-    case "mixed": return { label: "Mixed", tone: "warn" };
-    default: return { label: "Limited data", tone: "neutral" };
-  }
+  if (head.startsWith("buy")) return "Positive";
+  if (head.startsWith("avoid") || head.startsWith("sell")) return "Cautious";
+  if (head.startsWith("hold")) return "Mixed";
+  return leanWord(o.stance) ?? "Limited data";
 }
 
 /** Parse the (possibly partial) streamed outlook. Null until the READ section exists. */
@@ -78,7 +87,7 @@ export const OUTLOOK_DRIVERS: { key: "policy" | "rates" | "supply" | "developmen
   { key: "supply", label: "Supply" },
   { key: "development", label: "Development" },
   { key: "sentiment", label: "Sentiment" },
-  { key: "rental", label: "Rentals" },
+  { key: "rental", label: "Rents" },
 ];
 
 /** Today as YYYY-MM-DD (local) — the latest purchase date the form accepts. */

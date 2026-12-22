@@ -1,21 +1,36 @@
-/* Public pages: landing, pricing, legal. Tokens only (light + dark come free).
-   Rhythm: 16px side gutter on phones, 24px from 600px, content capped at
-   1120px; sections 64px apart on phones, 96px on desktop. */
+/* Public pages: landing, pricing, record, legal. Tokens only.
+   One container, one gutter, everything on its left edge. Sections open on a
+   heavy rule and differ in shape, so no two in a row read as the same block. */
 
-.shell { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
+.shell { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); --head-h: 60px; }
 .main { flex: 1; }
 
 .container {
-  width: 100%; max-width: calc(1120px + 2 * var(--s-6)); margin: 0 auto;
-  padding-left: calc(var(--s-4) + var(--safe-left)); padding-right: calc(var(--s-4) + var(--safe-right));
+  width: 100%; max-width: calc(var(--content-max) + 2 * var(--gutter)); margin: 0 auto;
+  padding-left: calc(var(--gutter) + var(--safe-left)); padding-right: calc(var(--gutter) + var(--safe-right));
 }
-@media (min-width: 600px) { .container { padding-left: var(--s-6); padding-right: var(--s-6); } }
 
 .skip {
-  position: absolute; left: var(--s-4); top: -100px; z-index: 100;
-  background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: var(--r-md); font-weight: 600;
+  position: absolute; left: var(--gutter); top: -100px; z-index: 100;
+  background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: var(--r-sm); font-weight: 650;
 }
 .skip:focus { top: calc(var(--safe-top) + var(--s-2)); }
+
+/* The brand field: solid yolk with ink type, the same in both themes. Remaps
+   the action tokens so a primary button on it is ink, day or night. */
+.yolk {
+  background: var(--yolk); color: var(--on-yolk);
+  --accent: var(--on-yolk); --accent-press: color-mix(in srgb, var(--on-yolk) 86%, var(--yolk)); --text-on-accent: var(--yolk);
+}
+.yolk ::selection { background: var(--on-yolk); color: var(--yolk); }
+
+/* A link in a sentence or on its own line: ink, underlined, no arrow. */
+.link {
+  font-weight: 660; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px;
+  text-decoration-color: color-mix(in srgb, currentColor 34%, transparent);
+  transition: text-decoration-color var(--dur-1);
+}
+.link:hover { text-decoration-color: currentColor; }
 
 /* ---------- Header ---------- */
 .header {
@@ -24,53 +39,48 @@
   background: var(--bar);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid var(--border);
 }
-.headerInner { display: flex; align-items: center; gap: var(--s-2); height: 60px; }
+.headerInner { display: flex; align-items: center; gap: var(--s-2); height: var(--head-h); }
 
 .brand {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-left: -4px; padding: 0 4px;
-  font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: -0.015em;
-  border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px;
+  font-weight: 800; font-stretch: 114%; font-size: 20px; letter-spacing: -0.02em; border-radius: var(--r-sm);
 }
 
-.nav { display: none; align-items: center; gap: 2px; margin-left: var(--s-6); }
+.nav { display: none; align-items: center; gap: var(--s-6); margin-left: var(--s-8); }
 .navLink {
-  display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: var(--r-sm);
-  color: var(--text-2); font-size: var(--fs-md); font-weight: 500;
-  transition: color var(--dur-1), background var(--dur-1);
+  position: relative; display: inline-flex; align-items: center; height: var(--head-h);
+  color: var(--text-2); font-size: var(--fs-md); font-weight: 560; transition: color var(--dur-1);
 }
-.navLink:hover { color: var(--text); background: var(--surface-2); }
-.navLink[aria-current="page"] { color: var(--text); }
+.navLink:hover { color: var(--text); }
+.navLink[aria-current="page"] { color: var(--text); font-weight: 700; }
+.navLink[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; border-radius: 3px 3px 0 0; background: var(--yolk); }
 
-.headerEnd { margin-left: auto; display: flex; align-items: center; gap: var(--s-1); }
+.headerEnd { margin-left: auto; display: flex; align-items: center; gap: var(--s-2); }
 .signIn {
-  display: inline-flex; align-items: center; min-height: 40px; padding: 0 10px; border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: var(--r-sm);
   color: var(--text-2); font-weight: 600; font-size: var(--fs-md); white-space: nowrap;
 }
 .signIn:hover { color: var(--text); }
-.cta { min-height: 38px; padding: 0 14px; border-radius: var(--r-md); font-size: var(--fs-sm); }
-@media (pointer: coarse) { .cta { min-height: 44px; } }
 
 /* Phone menu: <details> needs no JavaScript and closes on navigation. */
 .menu { position: relative; }
 .menu > summary {
-  list-style: none; cursor: pointer; width: 44px; height: 44px; margin-right: -8px;
-  display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); color: var(--text-2);
+  list-style: none; cursor: pointer; width: 44px; height: 44px; margin-right: -11px;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); color: var(--text);
 }
 .menu > summary::-webkit-details-marker { display: none; }
-.menu > summary:hover { background: var(--surface-2); color: var(--text); }
 .menu .iconClose { display: none; }
 .menu[open] .iconOpen { display: none; }
 .menu[open] .iconClose { display: block; }
 .menuPanel {
-  position: absolute; right: -8px; top: calc(100% + 8px); min-width: 220px; z-index: 60;
-  display: flex; flex-direction: column; padding: 6px;
-  background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-3);
+  position: absolute; right: -4px; top: calc(100% + 8px); min-width: 230px; z-index: 60;
+  display: flex; flex-direction: column; padding: 4px 16px;
+  background: var(--bg-elev); border-radius: var(--r-md); box-shadow: var(--shadow-3);
   animation: ui-enter var(--dur-2) var(--ease);
 }
-.menuPanel a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--r-sm); font-weight: 500; }
-.menuPanel a:hover { background: var(--surface-2); }
+.menuPanel a { display: flex; align-items: center; min-height: 48px; font-weight: 600; border-bottom: 1px solid var(--border); }
+.menuPanel a:last-child { border-bottom: 0; }
 
 @media (min-width: 760px) {
   .nav { display: flex; }
@@ -79,43 +89,58 @@
 @media (max-width: 379px) { .signIn { display: none; } }
 
 /* ---------- Footer ---------- */
-.footer { border-top: 1px solid var(--border); margin-top: var(--s-12); padding: var(--s-10) 0 calc(var(--s-8) + var(--safe-bottom)); }
-.footGrid { display: grid; gap: var(--s-8); grid-template-columns: 1fr 1fr; }
-.footBrand { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--s-2); max-width: 320px; }
-.footBrand p { color: var(--text-2); font-size: var(--fs-sm); }
-.footCol { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.footCol h2 { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin-bottom: var(--s-2); }
-.footCol a { color: var(--text-2); font-size: var(--fs-sm); min-height: 32px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
-.footCol a:hover { color: var(--text); }
+.footer { margin-top: 72px; padding-bottom: calc(var(--s-8) + var(--safe-bottom)); }
+.footGrid { display: grid; gap: 30px var(--s-6); grid-template-columns: 1fr 1fr; border-top: 2px solid var(--rule); padding-top: 26px; }
+.footBrand { grid-column: 1 / -1; }
+.footCol { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.footCol h2 { font-size: var(--fs-md); font-weight: 720; margin-bottom: 5px; }
+.footCol a { color: var(--text-2); font-size: var(--fs-md); min-height: 34px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.footCol a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .footCol a { min-height: 44px; } }
 @media (min-width: 760px) {
-  .footGrid { grid-template-columns: 2fr 1fr 1fr 1fr; }
+  .footGrid { grid-template-columns: 1.4fr 1fr 1fr auto; }
+}
+@media (min-width: 1000px) {
+  .footGrid { grid-template-columns: 4fr 2fr 2fr 2fr; }
+}
+@media (min-width: 760px) {
   .footBrand { grid-column: auto; }
 }
-.footFine { margin-top: var(--s-8); padding-top: var(--s-5); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--fs-xs); color: var(--text-3); line-height: 1.55; }
-.footFine p { max-width: 760px; }
+.footFine { margin-top: 30px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--text-3); line-height: 1.5; }
+.footFine p { max-width: 74ch; }
 
-/* ---------- Shared section typography ---------- */
-.section { padding: var(--s-12) 0; }
-@media (min-width: 900px) { .section { padding: 88px 0; } }
-.sectionHead { display: flex; flex-direction: column; gap: var(--s-3); max-width: 680px; margin-bottom: var(--s-8); }
-.sectionHead.center { margin-left: auto; margin-right: auto; text-align: center; align-items: center; }
-.eyebrow { font-size: var(--fs-sm); font-weight: 600; color: var(--accent-text); letter-spacing: 0; }
-.h2 {
-  font-family: var(--font-display); font-weight: 700; letter-spacing: -0.03em; line-height: 1.08;
-  font-size: clamp(28px, 4.2vw, 44px); text-wrap: balance;
-}
-.lede { color: var(--text-2); font-size: var(--fs-lg); line-height: 1.55; text-wrap: pretty; }
+/* ---------- Section type, shared by every public page ---------- */
+.section { padding: 64px 0 0; }
+@media (min-width: 900px) { .section { padding: 104px 0 0; } }
+.h2 { font-weight: 770; font-stretch: 108%; letter-spacing: -0.022em; line-height: 1.08; font-size: clamp(28px, 3.3vw, 42px); text-wrap: balance; }
+.lede { color: var(--text-2); font-size: var(--fs-lg); line-height: 1.5; max-width: 62ch; text-wrap: pretty; }
+
+/* A heading in the margin, its content beside it. */
+.split { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1000px) { .split { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 56px; } }
 
 /* ---------- FAQ (details/summary) ---------- */
-.faq { display: flex; flex-direction: column; border-top: 1px solid var(--border); max-width: 820px; }
+.faq { border-top: 2px solid var(--rule); min-width: 0; }
 .faqItem { border-bottom: 1px solid var(--border); }
 .faqItem > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: var(--s-4);
-  min-height: 60px; padding: var(--s-4) 0; font-size: var(--fs-lg); font-weight: 600; line-height: 1.35;
+  min-height: 60px; padding: 14px 0; font-size: 17.5px; font-weight: 680; line-height: 1.32;
 }
 .faqItem > summary::-webkit-details-marker { display: none; }
 .faqItem > summary svg { flex-shrink: 0; color: var(--text-3); transition: transform var(--dur-2) var(--ease); }
+.faqItem > summary:hover svg { color: var(--text); }
 .faqItem[open] > summary svg { transform: rotate(180deg); }
-.faqItem > summary:hover { color: var(--accent-text); }
-.faqBody { padding: 0 0 var(--s-5); color: var(--text-2); line-height: 1.6; max-width: 680px; display: flex; flex-direction: column; gap: var(--s-3); }
-.faqBody a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.faqBody { padding: 0 0 24px; color: var(--text-2); font-size: 16px; line-height: 1.55; max-width: 64ch; display: flex; flex-direction: column; gap: var(--s-3); }
+.faqBody strong { color: var(--text); font-weight: 680; }
+.faqBody a:not(:global(.ui-btn)) { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- The last line on a page: one sentence, one button ---------- */
+.close { display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
+@media (min-width: 760px) { .close { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s-10); } }
+.closeText { max-width: 40rem; }
+.closeText p { margin-top: 8px; font-size: var(--fs-lg); line-height: 1.5; }
+.closeBand { margin-top: 72px; padding: 40px 0 42px; }
+@media (min-width: 900px) { .closeBand { margin-top: 112px; padding: 60px 0 62px; } }
+/* The band sits flush on the footer, so the footer drops its own gap and rule. */
+.shell:has(.closeBand) .footer { margin-top: 0; }
+.shell:has(.closeBand) .footGrid { border-top: 0; padding-top: 38px; }

@@ -23,7 +23,9 @@ import { adminEmails } from "@/lib/admin";
 import { getPlanStateAdmin, resolvePlan, type PlanState } from "@/lib/entitlements";
 import { planHas, type Feature } from "@/lib/plans";
 import { isUuid } from "@/lib/billing";
+import { shortName, tickerTag } from "@/lib/displayName";
 import type { OpportunityBrief } from "@/lib/parsers";
+import { mapPool } from "@/lib/pool";
 
 export interface CronAccount {
   userId: string;
@@ -69,19 +71,8 @@ export function isDue(lastSweepAt: string | null, cadenceMs: number, now: number
   return now - last >= cadenceMs - Math.min(CADENCE_SLACK_MS, cadenceMs / 2);
 }
 
-/** Bounded-concurrency map. A worker pool, not fixed batches: one slow item never idles the others. */
-export async function mapPool<T, R>(items: readonly T[], size: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i], i);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(size, items.length)) }, worker));
-  return out;
-}
+// Lives in lib/pool so the market routes can share it; re-exported for the crons.
+export { mapPool } from "@/lib/pool";
 
 interface CronAccountRow {
   user_id: string;
@@ -155,14 +146,15 @@ export function briefPushBody(brief: Pick<OpportunityBrief, "items">): string {
   const n = brief.items.length;
   const first = brief.items[0];
   if (!first) return "Today's brief is ready.";
-  const lead = first.ticker && first.ticker !== "—" && !first.name.includes(first.ticker) ? `${first.name} (${first.ticker})` : first.name;
+  const tag = tickerTag(first.ticker, first.name);
+  const lead = tag && !first.name.includes(tag) ? `${first.name} (${tag})` : first.name;
   if (n === 1) return `${lead} — today's one idea.`;
   return `${lead} and ${n - 1} more idea${n - 1 === 1 ? "" : "s"} in today's brief.`;
 }
 
 /** Push copy for kill-condition alerts. */
 export function killPushMessage(alerts: { ticker: string; name?: string }[]): { title: string; body: string } {
-  const label = (a: { ticker: string; name?: string }) => (a.ticker && a.ticker !== "—" ? a.ticker : a.name || a.ticker);
+  const label = (a: { ticker: string; name?: string }) => (a.ticker && a.ticker !== "—" ? shortName(a.ticker) : a.name || a.ticker);
   if (alerts.length === 1) {
     return { title: "A kill condition may have triggered", body: `${label(alerts[0])} — re-check the thesis before relying on it.` };
   }

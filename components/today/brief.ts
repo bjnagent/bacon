@@ -1,123 +1,96 @@
-// Pure helpers for the Today brief: shapes, parsing of the stored free-text
-// fields, and the small presentation decisions (tone of a call, wording of a
-// trigger, how stale a quote is). Kept free of React and I/O so every one of
-// them is tested directly — these are the places a wrong colour or a wrong
-// label would mislead someone about a security.
+// Pure helpers for Today: how an idea is described, how it has moved since it
+// was flagged, and what changed since the last brief. No React and no I/O, so
+// each is tested directly — these are the places a wrong label would mislead
+// someone about a security.
 
-import { parseOpportunities } from "@/lib/parsers";
+import { closeAt, movePct, type BriefChanges, type DailyBrief, type Idea, type PriceSeries } from "@/lib/marketTypes";
 import type { Trigger } from "@/lib/triggers";
 import type { ChatContext } from "@/lib/chatContext";
 import { mapClass } from "@/lib/lenses";
-
-export interface BriefItem {
-  id: string; name: string; ticker: string; cls: string; horizon: string;
-  thesis: string; signals: string; checks: string;
-  action?: string; target?: string;
-  // Advice mode only. Absent (or empty) in research mode, and the card simply
-  // doesn't render the rows.
-  entry?: string; stop?: string; size?: string;
-}
-
-export interface Brief { intro: string | null; caveat: string | null; generatedAt: string | null; items: BriefItem[] }
-
-/** GET /api/brief */
-export interface BriefResponse { brief?: Brief; house?: boolean }
-
-/** One entry of GET /api/quotes — never estimated, and `live` says how fresh. */
-export interface QuoteLite { price: number; changePct: number | null; live: boolean; source: string; at?: string }
+import { shortName } from "@/lib/displayName";
 
 export type Tone = "pos" | "neg" | "warn" | "info" | "neutral";
 
-/** A brief item names a tradable symbol unless the model wrote "—". */
+/** Headlines and ideas name a tradable symbol unless the model wrote "—". */
 export function hasTicker(o: { ticker?: string }): boolean {
   const t = (o.ticker ?? "").trim();
   return !!t && t !== "—" && t !== "-";
 }
 
-/** What Analyze / Track / Ask act on: the ticker when there is one, else the name. */
-export function itemSymbol(o: { ticker?: string; name: string }): string {
-  return hasTicker(o) ? o.ticker!.trim() : o.name.trim();
+/** What Look up / Track / Ask act on. */
+export function actOn(o: Pick<Idea, "symbol" | "ticker" | "name">): string {
+  return (o.ticker || o.symbol || o.name).trim();
 }
 
+/** "est. $5.79" → "Est. $5.79", where it starts a line. */
+export const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** What to call an idea in a sentence or on a button: "FRO", "Copper". */
+export function callIt(o: Pick<Idea, "symbol" | "ticker" | "name" | "cls">): string {
+  return shortName(o.ticker || o.symbol, o.cls) || o.name;
+}
+
+/** "New", "Day 4", "Was Watch": the idea against the briefs before it. */
+export function standing(o: Pick<Idea, "status" | "run" | "prevVerb">): string {
+  if (o.status === "new") return "New";
+  if (o.status === "changed" && o.prevVerb) return `Was ${o.prevVerb}`;
+  return `Day ${Math.max(o.run, 2)}`;
+}
+
+export interface SinceFlag { pct: number; from: number; date: string }
+
 /**
- * "Accumulate — capacity sold out into 2027" → verb + reason.
+ * The move since the idea was first flagged, from the close on that day.
  *
- * Splits on the FIRST spaced dash or em/en dash only: a bare hyphen inside a
- * word ("re-rate", "AI-led") is part of the reason, not the separator. Advice
- * mode writes the verb in capitals ("BUY"); it is shown in sentence case like
- * every other label.
+ * Null for an idea flagged after the last close we hold: there is no move yet,
+ * and "0.0%" would read as "it went nowhere".
  */
-export function splitCall(action: string | undefined | null): { verb: string; reason: string } {
-  const a = (action ?? "").trim();
-  if (!a) return { verb: "", reason: "" };
-  const m = a.match(/^(.*?)(?:\s+[-–—]\s+|\s*[—–]\s*)(.*)$/);
-  const head = (m ? m[1] : a).trim();
-  const reason = (m ? m[2] : "").trim();
-  const verb = head ? head[0].toUpperCase() + head.slice(1).toLowerCase() : "";
-  return { verb, reason };
+export function sinceFlag(o: Pick<Idea, "firstFlagged" | "status">, series: PriceSeries | null): SinceFlag | null {
+  if (!series || !o.firstFlagged) return null;
+  const at = closeAt(series.points, o.firstFlagged);
+  const last = series.points[series.points.length - 1];
+  if (!at || !last || (at.d === last.d && !series.live)) return null;
+  const pct = movePct(at.c, series.last);
+  return pct == null ? null : { pct, from: at.c, date: at.d };
 }
 
-/**
- * Colour of a call, by its verb. TRIM and HOLD only arrive in advice mode, and
- * without their own case a "Trim" would render in buy-green — the one place a
- * colour is genuinely misleading. An unrecognised verb gets no colour at all
- * rather than a guessed one.
- */
-export function callTone(action: string | undefined | null): Tone {
-  const v = splitCall(action).verb.toLowerCase();
-  if (/^(buy|accumulate|add)\b/.test(v)) return "pos";
-  if (/^(sell|avoid|short|exit)\b/.test(v)) return "neg";
-  if (/^(trim|hold|watch|wait)\b/.test(v)) return "warn";
-  return "neutral";
+/** "Friday's brief", "yesterday's brief", "the Dec 11 brief". */
+export function sinceLabel(since: string, now: number): string {
+  const d = new Date(`${since}T12:00:00`);
+  if (Number.isNaN(d.getTime()) || !now) return "the last brief";
+  const days = Math.round((new Date(new Date(now).toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
+  if (days <= 0) return "this morning’s brief";
+  if (days === 1) return "yesterday’s brief";
+  if (days < 7) return `${d.toLocaleDateString("en-US", { weekday: "long" })}’s brief`;
+  return `the ${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} brief`;
 }
 
-/**
- * The stored check line is "Confirm: … · Kill: …" (briefToRows joins them so).
- * Pull the two back apart so they can be shown as two labelled rows. Anything
- * that doesn't follow the shape is returned whole as `other` — never dropped.
- */
-export function splitChecks(checks: string | undefined | null): { confirm: string; kill: string; other: string } {
-  const c = (checks ?? "").trim();
-  if (!c) return { confirm: "", kill: "", other: "" };
-  const killAt = c.search(/(?:^|\s)kill\s*:/i);
-  const confirmAt = c.search(/(?:^|\s)confirm\s*:/i);
-  if (killAt < 0 && confirmAt < 0) return { confirm: "", kill: "", other: c };
-  const strip = (s: string) => s.replace(/^\s*(confirm|kill)\s*:\s*/i, "").replace(/\s*[·•|]\s*$/, "").trim();
-  let confirm = "", kill = "";
-  if (confirmAt >= 0) confirm = strip(c.slice(confirmAt, killAt > confirmAt ? killAt : undefined));
-  if (killAt >= 0) kill = strip(c.slice(killAt, confirmAt > killAt ? confirmAt : undefined));
-  return { confirm, kill, other: "" };
+/** "2 new ideas, 1 changed, 3 still standing": says nothing about a count that is zero. */
+export function countsLine(c: Pick<BriefChanges, "newCount" | "standingCount">, changed = 0): string {
+  const parts: string[] = [];
+  if (c.newCount) parts.push(`${c.newCount} new idea${c.newCount === 1 ? "" : "s"}`);
+  if (changed) parts.push(`${changed} changed`);
+  if (c.standingCount) parts.push(`${c.standingCount} still standing`);
+  return parts.join(", ");
 }
 
-/** "a · b · c" or "a; b; c" → bullet points. A single clause stays one item. */
-export function splitSignals(signals: string | undefined | null): string[] {
-  const s = (signals ?? "").trim();
-  if (!s) return [];
-  const parts = s.split(/\s+·\s+|;\s+/).map((p) => p.trim().replace(/[;.]$/, "")).filter(Boolean);
-  return parts.length > 1 ? parts : [s];
+/** The standing idea that has moved furthest since it was flagged. */
+export function biggestSinceFlag(items: Idea[], get: (s: string | null) => PriceSeries | null): { idea: Idea; move: SinceFlag } | null {
+  let best: { idea: Idea; move: SinceFlag } | null = null;
+  for (const idea of items) {
+    if (idea.status === "new") continue;
+    const move = sinceFlag(idea, get(idea.symbol));
+    if (move && (!best || Math.abs(move.pct) > Math.abs(best.move.pct))) best = { idea, move };
+  }
+  return best;
 }
 
-/** Streamed synthesis text → a renderable brief, or null until there's something to show. */
-export function streamToBrief(text: string): Brief | null {
-  const b = parseOpportunities(text);
-  if (!b.intro && b.items.length === 0) return null;
-  return {
-    intro: b.intro, caveat: b.caveat, generatedAt: null,
-    items: b.items.map((o, i) => ({
-      id: `stream-${i}`, name: o.name, ticker: o.ticker, cls: o.cls, horizon: o.horizon,
-      thesis: o.thesis, signals: o.signals, action: o.action, target: o.target,
-      entry: o.entry, stop: o.stop, size: o.size,
-      checks: [o.confirm && `Confirm: ${o.confirm}`, o.kill && `Kill: ${o.kill}`].filter(Boolean).join(" · "),
-    })),
-  };
-}
-
-/** Sentence-cased trigger copy and its tone. A breached stop is the loudest thing on a card. */
+/** Sentence-cased trigger copy and its tone. A breached stop is the loudest thing on an idea. */
 export function triggerView(t: Trigger): { tone: Tone; title: string; body: string } {
   if (t.kind === "stop") {
     return {
       tone: "neg", title: "Stop breached",
-      body: /above/.test(t.label) ? "Price has run above this call's stop level." : "Price is through this call's stop level.",
+      body: /above/.test(t.label) ? "Price has run above this call’s stop level." : "Price is through this call’s stop level.",
     };
   }
   if (t.kind === "target") return { tone: "pos", title: "Target reached", body: "Price has reached the stated target." };
@@ -141,48 +114,16 @@ export function localDateLabel(now: number): string {
   return new Date(now).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
 
-export function formatPrice(p: number): string {
-  return p.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: p < 10 ? 4 : 2 });
-}
-
-/**
- * The staleness label on a quote. Not decoration: a delayed close shown as a
- * live price is the same class of error as a fabricated one. A "live" price
- * that was fetched a while ago is also no longer live, so past `liveForMs` it
- * is labelled with its time instead.
- */
-export function quoteLabel(q: QuoteLite, fetchedAt: number, now: number, liveForMs = 120_000): { text: string; title: string; live: boolean } {
-  const asOf = q.at ? new Date(q.at) : null;
-  const asOfText = asOf && Number.isFinite(asOf.getTime())
-    ? asOf.toLocaleString(undefined, q.live ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric" })
-    : null;
-  if (!q.live) {
-    return { text: "close", live: false, title: `Delayed close via ${q.source}${asOfText ? `, as of ${asOfText}` : ""}` };
-  }
-  const fresh = now - fetchedAt < liveForMs;
+/** The chat context an idea opens with — grounded in exactly what the page says. */
+export function ideaChatContext(o: Idea): ChatContext {
+  const sym = actOn(o);
   return {
-    text: fresh ? "live" : (asOfText ?? "earlier"),
-    live: fresh,
-    title: `${fresh ? "Live" : "Real-time when fetched"} via ${q.source}${asOfText ? `, as of ${asOfText}` : ""}`,
+    kind: "asset", asset: sym, cls: mapClass(o.cls), title: callIt(o), sub: "today's brief",
+    notes: `From today's brief — ${o.verb}: ${o.hook}. Thesis: ${o.thesis} Signals: ${o.signals.join("; ")}. Confirm: ${o.confirm} Kill: ${o.kill}`,
   };
 }
 
-/** The chat context an idea opens with — grounded in exactly what the card says. */
-export function ideaChatContext(o: BriefItem): ChatContext {
-  const sym = itemSymbol(o);
-  return {
-    kind: "asset", asset: sym, cls: mapClass(o.cls), title: sym.toUpperCase(), sub: "today's brief",
-    notes: `From today's opportunity brief — Thesis: ${o.thesis}. Signals: ${o.signals}. ${o.checks}`,
-  };
-}
-
-/** The ticker list a brief needs prices for (deduped, upper-cased, stable order). */
-export function quoteSymbols(items: BriefItem[]): string[] {
-  const out: string[] = [];
-  for (const o of items) {
-    if (!hasTicker(o)) continue;
-    const t = o.ticker.trim().toUpperCase();
-    if (!out.includes(t)) out.push(t);
-  }
-  return out;
+/** Symbols a brief needs prices for (deduped, stable order). */
+export function briefSymbols(b: DailyBrief | null | undefined): string[] {
+  return [...new Set((b?.items ?? []).map((o) => o.symbol).filter((x): x is string => !!x))];
 }

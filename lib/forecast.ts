@@ -17,12 +17,14 @@
 // back — that is the seam a hosted model (Kronos or anything else) plugs into,
 // without this file or its callers changing.
 
-import { getDailySeries, cleanTicker, type DailyBar, type DailySeries } from "./market";
+import { pricedSymbol } from "./instruments";
+import { getDailySeries, type DailyBar, type DailySeries } from "./market";
 import { swallowed } from "./log";
 
 export type ForecastMethod = "drift" | "remote";
 
 export interface Forecast {
+  /** What it is priced on: the provider symbol. */
   symbol: string;
   /** Trading days ahead. */
   horizonDays: number;
@@ -158,7 +160,7 @@ async function fetchRemote(symbol: string, horizonDays: number): Promise<Forecas
 
 /** One forecast, or null. Never a guess — a name without enough history gets none. */
 export async function getForecast(rawSymbol: string, horizonDays = 21, load: SeriesLoader = getDailySeries): Promise<Forecast | null> {
-  const symbol = cleanTicker(rawSymbol);
+  const symbol = pricedSymbol(rawSymbol);
   if (!symbol) return null;
   try {
     if (provider() === "remote") {
@@ -179,7 +181,7 @@ export async function getForecast(rawSymbol: string, horizonDays = 21, load: Ser
 
 /** Batch, independent per symbol so one bad name cannot empty the set. */
 export async function getForecasts(symbols: string[], horizonDays = 21, load: SeriesLoader = getDailySeries): Promise<Forecast[]> {
-  const unique = [...new Set(symbols.map((s) => cleanTicker(s)).filter((s): s is string => !!s))].slice(0, 12);
+  const unique = [...new Set(symbols.map((s) => pricedSymbol(s)).filter((s): s is string => !!s))].slice(0, 12);
   const out = await Promise.all(unique.map((s) => getForecast(s, horizonDays, load)));
   return out.filter((f): f is Forecast => !!f);
 }

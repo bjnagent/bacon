@@ -1,0 +1,207 @@
+"use client";
+
+import { useCallback, useEffect, useMemo } from "react";
+import { ChevronLeft } from "lucide-react";
+import { Button, Skeleton, toast } from "@/components/ui";
+import { PriceChart } from "@/components/charts/PriceChart";
+import { useApp } from "@/components/app/AppContext";
+import { ideaChatContext } from "@/components/today/brief";
+import { useNow } from "@/components/today/useNow";
+import type { RecordPayload } from "@/components/record/recordModel";
+import { useApi } from "@/lib/client/api";
+import { refreshSeries, useMarket, useSeries } from "@/lib/client/market";
+import { paths } from "@/lib/client/routes";
+import { invalidate } from "@/lib/clientCache";
+import { shortName } from "@/lib/displayName";
+import { needsClass } from "@/lib/instruments";
+import { relTime } from "@/lib/lenses";
+import { isNative, share } from "@/lib/native";
+import type { DailyBriefResponse } from "@/lib/marketTypes";
+import type { WatchRow } from "@/lib/types";
+import { symbolKey, type AnalysisListItem, type AnalysisMeta } from "@/lib/analysisStore";
+import FullAnalysis from "./FullAnalysis";
+import NameHead from "./NameHead";
+import PastCalls from "./PastCalls";
+import Saying from "./Saying";
+import TVLink from "./TVLink";
+import { chatNotes } from "./model";
+import { useCompanyName } from "@/lib/client/companies";
+import { STOCK, callsFor, chartMarks, identify, ideaFor, isSame, runsFor, type ClassHint } from "./name";
+import { useAllowance } from "./useAllowance";
+import { useAnalysis, type OpenRequest } from "./useAnalysis";
+import { DESKTOP, useMedia } from "./useMedia";
+import s from "./Name.module.css";
+
+/**
+ * THE page for a name. Everything down to "Full analysis" is free and instant:
+ * the price and where it usually goes, what Bacon says now, and how its past
+ * calls here turned out. The full analysis is one section of it, and only runs
+ * when someone presses the button that says what it costs.
+ */
+export default function NamePage({ symbol, active, open, onBack, onChanged }: {
+  symbol: string;
+  active: boolean;
+  open: OpenRequest | null;
+  onBack: () => void;
+  /** History changed (a run was filed or a shared copy added). */
+  onChanged: () => void;
+}) {
+  const app = useApp();
+  const { refreshMe } = app;
+  const now = useNow();
+  const desktop = useMedia(DESKTOP);
+  const allowance = useAllowance();
+  const market = useMarket();
+  const clock = market.data?.clock ?? null;
+
+  const briefApi = useApi<DailyBriefResponse>("/api/brief", 5 * 60_000);
+  const recordApi = useApi<RecordPayload>("/api/calibration", 10 * 60_000);
+  const runsApi = useApi<{ items: AnalysisListItem[] }>("/api/analyses", 60_000);
+  const brief = briefApi.data?.brief ?? null;
+
+  // ---- which instrument this is -----------------------------------------------
+  const request = app.analyzeRequest && symbolKey(app.analyzeRequest.asset) === symbolKey(symbol) ? app.analyzeRequest : null;
+  const same = (x: string | null | undefined) => symbolKey(x) === symbolKey(symbol);
+  const hints: ClassHint[] = [
+    { cls: request?.cls },
+    { cls: app.watchlist.find((w) => same(w.symbol))?.asset_class, sure: true },
+    { cls: brief?.items?.find((o) => same(o.symbol) || same(o.ticker))?.cls },
+    { cls: runsApi.data?.items?.find((it) => same(it.symbol) || same(it.query))?.asset_class, sure: true },
+  ];
+  const settled = hints.find((h) => h.cls && (h.sure || h.cls !== STOCK))?.cls ?? null;
+  const hintKey = JSON.stringify(hints);
+  const id = useMemo(() => identify(symbol, JSON.parse(hintKey) as ClassHint[]), [symbol, hintKey]);
+  // "HG" is copper or an insurer: wait for whatever can say which, rather than
+  // showing one company's price and then another's.
+  const deciding = needsClass(symbol) && !settled && (!app.watchlistLoaded || (briefApi.loading && !briefApi.data));
+
+  // ---- the analysis ------------------------------------------------------------
+  const onSettled = useCallback((meta: AnalysisMeta | null, how: "run" | "load") => {
+    if (how === "run") void refreshMe();
+    if (!meta) return;
+    if (meta.cache !== "own" || how === "run") { invalidate("/api/analyses"); onChanged(); }
+    // An explicit run answered from history: say why it was instant and free.
+    if (how === "run" && meta.cache !== "miss") {
+      const age = relTime(meta.generatedAt) ?? "recently";
+      toast.info(meta.cache === "hit" ? `Another member’s analysis from ${age}. It didn’t use your allowance.` : `Your analysis from ${age}. It didn’t use your allowance.`);
+    }
+  }, [refreshMe, onChanged]);
+  const api = useAnalysis(symbol, {
+    request: app.analyzeRequest, open, asset: id.asset, ready: !deciding, onSettled,
+    // "Stock" is also what the app says when it was never told: only insist on a
+    // class something settled, or the letters need.
+    cls: settled || needsClass(symbol) ? id.cls : null,
+  });
+  const { meta, briefing, phase } = api.state;
+  const resolved = meta?.resolved && meta.resolved !== symbol ? meta.resolved : null;
+
+  // ---- what is already known ------------------------------------------------------
+  const calls = useMemo(() => callsFor(recordApi.data?.calls, id), [recordApi.data, id]);
+  const idea = useMemo(() => ideaFor(brief?.items, id), [brief, id]);
+  const mine = app.watchlist.find((w) => isSame(id, w.symbol, w.asset_class));
+  const watchApi = useApi<{ items: Partial<WatchRow>[] }>(mine && !idea ? "/api/watchlist" : null, 30_000);
+  const watch = watchApi.data?.items?.find((w) => isSame(id, w.symbol, w.asset_class)) ?? null;
+  const older = phase === "none" ? runsFor(runsApi.data?.items, id)[0] ?? null : null;
+
+  // ---- prices ------------------------------------------------------------------------
+  const hasCalls = calls.length > 0;
+  const keys = useMemo(() => [deciding ? null : id.priceKey, resolved, hasCalls ? "SPY" : null], [deciding, id.priceKey, resolved, hasCalls]);
+  const prices = useSeries(keys);
+  useEffect(() => { if (active) refreshSeries(keys); }, [active, keys]);
+  const series = deciding ? null : prices.get(id.priceKey) ?? prices.get(resolved);
+  const loading = !series && (deciding || prices.loading);
+  // A price that failed to load (offline, a slow source) is asked for again. One
+  // that doesn't exist is remembered as such, so this costs nothing.
+  const missing = active && !series && !loading;
+  useEffect(() => {
+    if (!missing) return;
+    const t = setInterval(() => refreshSeries(keys), 35_000);
+    return () => clearInterval(t);
+  }, [missing, keys]);
+  const marks = useMemo(
+    () => (series ? chartMarks({ calls, idea, points: series.points, gap: desktop ? 18 : 56 }) : []),
+    [series, calls, idea, desktop],
+  );
+
+  const real = series && series.label !== series.symbol && series.label !== series.priced && series.label !== id.shown ? series.label : null;
+  const listed = useCompanyName(!deciding && (!id.ins || id.ins.kind === "equity" || id.ins.kind === "etf") ? id.shown || symbol : null);
+  const name = id.name ?? (idea?.name || null) ?? real ?? listed ?? id.title;
+
+  const said = id.ins?.kind === "index" ? `the ${name}` : name;
+  // The caption under the chart names the instrument: use the name on the page.
+  const drawn = useMemo(() => (series ? { ...series, label: name } : null), [series, name]);
+
+  // ---- actions --------------------------------------------------------------------------
+  // Filed under the symbol; never shown.
+  const trackAs = mine?.symbol ?? meta?.resolved ?? (id.shown || symbol);
+  const cls = meta?.assetClass ?? id.cls;
+  const tracked = !!mine || app.isTracked(trackAs);
+  const toggleTrack = async () => {
+    if (!tracked) { await app.trackSymbol(trackAs, cls); return; }
+    if (await app.untrackSymbol(trackAs)) {
+      toast(`Stopped tracking ${name}`, { action: { label: "Undo", run: () => void app.trackSymbol(trackAs, cls) } });
+    }
+  };
+  const ask = () => {
+    const notes = chatNotes(briefing);
+    if (!notes && idea) { app.openChat(ideaChatContext(idea)); return; }
+    const title = name.length <= 24 ? name : shortName(trackAs, cls);
+    app.openChat({ kind: "asset", asset: trackAs, cls, title, sub: notes ? "from the full analysis" : id.word.toLowerCase(), notes });
+  };
+  const doShare = async () => {
+    const sheet = isNative() || typeof navigator.share === "function";
+    const ok = await share({ title: `${name} on Bacon`, text: `${name}: the price, Bacon’s view and how its calls have gone.`, url: `${window.location.origin}${paths.analyze(symbol)}` });
+    if (ok && !sheet) toast("Link copied");
+  };
+
+  return (
+    <div className="page">
+      <div className={s.back}>
+        <Button variant="ghost" size="sm" icon={<ChevronLeft />} onClick={onBack} feedback={false}>Look up</Button>
+      </div>
+
+      <NameHead
+        id={id} name={name} series={series} loading={loading} clock={clock} matched={resolved ? shortName(resolved, meta?.assetClass) : null} tracked={tracked}
+        onTrack={() => void toggleTrack()} onAsk={ask} onShare={() => void doShare()} onOther={(o) => app.openName(o.symbol, o.cls)}
+      />
+
+      {drawn ? (
+        <div className={s.chart}>
+          <PriceChart series={drawn} height={desktop ? 300 : 240} marks={marks} />
+          <div className={s.tv}><TVLink sym={drawn.priced} plain /></div>
+        </div>
+      ) : loading ? (
+        <Skeleton height={desktop ? 340 : 330} style={{ borderRadius: 4 }} />
+      ) : (
+        <div className={s.noPrice}>
+          <h2>No price for {said}</h2>
+          <p>
+            {id.ins
+              ? "Bacon couldn’t get daily prices for this symbol. If you typed a company name, try its ticker instead."
+              : "Bacon prices names by their symbol. If this is a company, look it up by its ticker."}{" "}
+            <button type="button" className={s.link} onClick={onBack}>Look up another name</button>
+          </p>
+        </div>
+      )}
+
+      <Saying
+        idea={idea} briefDate={brief?.briefDate ?? null} now={now} watch={watch} series={series} name={said}
+        loading={(briefApi.loading && !briefApi.data) || (!!mine && watchApi.loading && !watchApi.data)}
+        onBrief={() => app.navigate(paths.today())}
+        calls={hasCalls ? (
+          <PastCalls
+            calls={calls} series={series} spy={prices.get("SPY")} today={clock?.today ?? (now ? new Date(now).toISOString().slice(0, 10) : "")}
+            onRecord={() => app.navigate(paths.record())}
+          />
+        ) : undefined}
+      />
+
+      <FullAnalysis api={api} name={name} asset={id.asset} cls={id.cls} series={series} allowance={allowance} older={older} now={now} />
+
+      <p className={s.foot}>
+        Research, not investment advice. The analysis is written by AI from live sources, and its targets are estimates.
+        {series && !series.live ? " Prices are daily closes." : ""}
+      </p>
+    </div>
+  );
+}

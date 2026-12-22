@@ -18,50 +18,102 @@ const priced = [
   call({ instrument: "TSLA", action: "avoid", calledAt: "2026-08-05", actualPct: 14, benchPct: 4.1, hit: false, settled: false, horizonDate: "2027-01-09" }),
   call({ instrument: "SG HDB", source: "property", calledAt: "2026-07-30", actualPct: 1.2, benchPct: null, hit: true, settled: true }),
 ];
+// Three more like XOM: enough settled calls for the pictures to be drawn.
+const drawn = [...priced, ...["CVX", "COP", "OXY"].map((instrument) => call({ instrument, calledAt: "2026-08-12", actualPct: -3.2, benchPct: 2.2, hit: false, settled: true }))];
 const live = call({ instrument: "SECRET", calledAt: "2026-10-08" });
 const all = [...priced, live];
 
 afterEach(cleanup);
 
+const TODAY = "2026-10-11";
+const show = (calls: PublicCall[], filed = all) => render(<HouseRecordBody configured summary={summarise(filed)} calls={calls} truncated={false} today={TODAY} />);
+const table = () => screen.getByRole("table", { name: /every call old enough to price/i });
+
 describe("HouseRecordBody", () => {
-  it("lists every priced call, misses included, and offers no outcome filter", () => {
-    render(<HouseRecordBody configured summary={summarise(all)} calls={priced} truncated={false} today="2026-10-11" />);
-    const list = screen.getByRole("list", { name: /every graded call/i });
-    const rows = within(list).getAllByRole("listitem");
-    expect(rows).toHaveLength(priced.length);
-    expect(within(list).getAllByText("Miss")).toHaveLength(2);
+  it("lists every priced call, wrong ones included, and offers no way to filter or sort by result", () => {
+    show(priced);
+    expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["NVDA", "XOM", "TSLA", "SG HDB"]);
+    expect(within(table()).getAllByText("Wrong")).toHaveLength(1);
+    expect(within(table()).getAllByText("Right")).toHaveLength(2);
     expect(screen.queryByRole("tab")).toBeNull();
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("opens with the score, from settled calls only", () => {
+    show(priced);
+    // TSLA is priced but still open, so it is in the table and not in the score.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("2 of 3 calls went the right way.");
+    expect(screen.getByText(/1 call is still open/)).toBeTruthy();
+  });
+
+  it("doesn't let one early win hide the open calls that are losing", () => {
+    const open = (instrument: string, actualPct: number) => call({ instrument, calledAt: "2026-08-20", horizonDate: "2027-01-09", actualPct, benchPct: -6, hit: actualPct > 0 });
+    const early = [call({ instrument: "CL=F", actualPct: 7.4, benchPct: -2, hit: true, settled: true }), open("T", 6.3), open("TSM", -21), open("FLEX", -25.4), open("ASML", -15)];
+    show(early, early);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 call settled, 4 still open.");
+    expect(screen.getByText(/It went the right way/).textContent).toMatch(/Of the 4 open calls, 1 is going the right way so far\.$/);
   });
 
   it("labels an unsettled call as open", () => {
-    render(<HouseRecordBody configured summary={summarise(all)} calls={priced} truncated={false} today="2026-10-11" />);
-    // The label spans two nodes (the "Open · " prefix is its own span), so match on the element's full text.
-    const labelled = screen.getAllByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Open · settles Jan 9" && el.children.length > 0);
-    expect(labelled).toHaveLength(1);
+    show(priced);
+    expect(within(table()).getAllByText("Open until Jan 9")).toHaveLength(1);
   });
 
-  it("never renders a live (unpriced) call, even if one is passed in — it is counted instead", () => {
-    render(<HouseRecordBody configured summary={summarise(all)} calls={all} truncated={false} today="2026-10-11" />);
-    expect(screen.queryByText("SECRET")).toBeNull();
+  it("never renders a live (unpriced) call, even if one is passed in; it is counted instead", () => {
+    const { container } = show(all);
+    expect(container.innerHTML).not.toContain("SECRET");
     expect(screen.getByText(/1 newer call is filed but not graded yet/)).toBeTruthy();
-    expect(screen.getByText(/1 too new to show/)).toBeTruthy();
   });
 
-  it("states the SPY comparison on the benchmarked subset only", () => {
-    render(<HouseRecordBody configured summary={summarise(all)} calls={priced} truncated={false} today="2026-10-11" />);
-    // Three of the four priced calls carry a benchmark; the property call doesn't.
-    expect(screen.getByText(/same windows, 3 calls/)).toBeTruthy();
+  it("lists a call that names nothing to price once it is as old as the rest, and says it wasn't counted", () => {
+    const basket = (calledAt: string) => call({ instrument: "Copper producers", gradedSymbol: "void", calledAt });
+    show([...priced, basket("2026-08-02"), basket("2026-10-01")]);
+    expect(within(table()).getAllByRole("rowheader", { name: "Copper producers" })).toHaveLength(1);
+    expect(screen.getByText(/1 that names no single thing to price/)).toBeTruthy();
+  });
+
+  it("never shows a target or any other level", () => {
+    const { container } = show([...priced.slice(1), { ...priced[0], targetText: "base $212.50 by March" }]);
+    expect(container.innerHTML).not.toContain("212.50");
+    expect(container.innerHTML).not.toMatch(/target/i);
+  });
+
+  it("compares with the S&P 500 only over calls that have a comparison", () => {
+    show(priced);
+    // NVDA +21.4 and XOM −3.2 against +6.1 and +2.2; the property call is in neither side.
+    expect(screen.getByText(/The names it called moved/).textContent).toMatch(/moved \+9\.1% on average; the S&P\s500 moved \+4\.2%/);
+  });
+
+  it("draws nothing for a handful of calls, whichever way they went", () => {
+    show(priced);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(table()).toBeTruthy();
+  });
+
+  it("draws the settled calls that have a comparison, and says which don't", () => {
+    show(drawn);
+    expect(screen.getByText(/5 calls, \$50,000 in all/)).toBeTruthy();
+    expect(screen.getByText(/1 property call isn't drawn/)).toBeTruthy();
+  });
+
+  it("gives the picture a text alternative that points at the table", () => {
+    show(drawn);
+    expect(screen.getByRole("img", { name: /5 settled calls placed by how each finished against the S&P 500.*1 ahead, 4 behind.*listed in the table/ })).toBeTruthy();
   });
 
   it("says plainly when the record isn't live, and never shows another account's calls", () => {
-    render(<HouseRecordBody configured={false} summary={null} calls={priced} truncated={false} today="2026-10-11" />);
-    expect(screen.getByText("The house record isn't live yet")).toBeTruthy();
+    render(<HouseRecordBody configured={false} summary={null} calls={priced} truncated={false} today={TODAY} />);
+    expect(screen.getByRole("heading", { level: 1, name: "The house record isn't live yet" })).toBeTruthy();
     expect(screen.queryByText("NVDA")).toBeNull();
   });
 
+  it("owns up when the record can't be loaded", () => {
+    render(<HouseRecordBody configured summary={null} calls={[]} truncated={false} today={TODAY} />);
+    expect(screen.getByRole("heading", { level: 1, name: "The record couldn't be loaded just now" })).toBeTruthy();
+  });
+
   it("explains an empty record instead of showing zeros", () => {
-    render(<HouseRecordBody configured summary={summarise([live])} calls={[]} truncated={false} today="2026-10-11" />);
+    show([], [live]);
     expect(screen.getByText("Nothing graded yet")).toBeTruthy();
     expect(screen.getByText(/1 call filed and waiting/)).toBeTruthy();
   });

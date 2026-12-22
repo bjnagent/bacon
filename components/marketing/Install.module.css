@@ -1,23 +1,16 @@
-/* Add-to-Home-Screen instructions (components/InstallGuide + InstallPwa). */
+/* Add-to-Home-Screen instructions (components/InstallGuide + InstallPwa), set
+   inside a FAQ answer: two short numbered lists, side by side when there's room. */
 
-.grid { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); }
+.grid { display: grid; gap: 20px 40px; grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
 @media (min-width: 640px) { .grid:not(.single) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-.platform { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--s-4) var(--s-5); }
-.platformName { font-weight: 600; margin-bottom: var(--s-3); }
+.platformName { font-weight: 680; color: var(--text); padding-bottom: 7px; border-bottom: 1px solid var(--border-strong); }
+.steps { list-style: decimal; padding: 9px 0 0 1.25em; display: flex; flex-direction: column; gap: 5px; line-height: 1.45; }
+.steps li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.steps b { color: var(--text); font-weight: 660; }
 
-.steps { display: flex; flex-direction: column; gap: var(--s-3); counter-reset: step; }
-.steps li { display: flex; gap: var(--s-3); align-items: flex-start; color: var(--text-2); font-size: var(--fs-md); line-height: 1.45; counter-increment: step; }
-.steps li::before {
-  content: counter(step); flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; margin-top: -1px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 700;
-}
-.steps b { color: var(--text); font-weight: 600; }
+.swap { margin-top: 6px; min-height: 44px; color: var(--text); font-weight: 650; font-size: 15px; text-decoration: underline; text-decoration-color: var(--border-strong); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.swap:hover { text-decoration-color: currentColor; }
 
-.swap { margin-top: var(--s-3); color: var(--accent-text); font-weight: 600; font-size: var(--fs-sm); min-height: 44px; }
-.swap:hover { text-decoration: underline; }
-
-.actions { margin-top: var(--s-3); }
-.installed { display: inline-flex; align-items: center; gap: 8px; color: var(--pos); font-weight: 600; font-size: var(--fs-sm); }
-.installed svg { width: 16px; height: 16px; }
+.actions { margin-top: 14px; }
+.installed { font-weight: 640; color: var(--text); }

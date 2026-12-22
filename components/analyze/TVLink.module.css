@@ -38,3 +38,33 @@
 .square {
   flex-shrink: 0;
 }
+
+.plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 30px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.plain svg {
+  width: 15px;
+  height: 15px;
+}
+
+.plain:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--yolk);
+  text-decoration-thickness: 2.5px;
+  text-underline-offset: 4px;
+}
+
+@media (pointer: coarse) {
+  .plain {
+    min-height: 44px;
+  }
+}

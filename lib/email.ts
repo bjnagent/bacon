@@ -9,7 +9,8 @@
 // message sent under our name. Sends are bounded in time: the sweep awaits
 // them inside a worker slot.
 
-import type { OpportunityBrief } from "./parsers";
+import { shortName, tickerTag } from "./displayName";
+import { closeAt, formatMove, formatPrice, movePct, type DailyBrief, type Idea, type PriceSeries } from "./marketTypes";
 
 const KEY = process.env.RESEND_API_KEY;
 const FROM = process.env.BRIEF_EMAIL_FROM || "Bacon <onboarding@resend.dev>";
@@ -25,19 +26,22 @@ export function esc(v: unknown): string {
   return String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 }
 
-/** "Open Bacon · turn these off in Settings" — only when the site URL is known. */
-function footerLinks(path: string): string {
+export interface Email { subject: string; html: string; text: string }
+
+/** Prices for the ideas in the email, keyed by Idea.symbol. */
+export type PriceMap = Record<string, PriceSeries>;
+
+function siteUrl(): string | null {
   const site = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/+$/, "");
-  if (!/^https?:\/\//.test(site)) return "";
-  return `<div style="font:400 12px 'Segoe UI',system-ui,sans-serif;color:#6E6658;margin-top:14px"><a href="${esc(site + path)}" style="color:#EE4310">Open in Bacon</a> · You get this because email is on in <a href="${esc(site + "/account")}" style="color:#6E6658">Settings</a>.</div>`;
+  return /^https?:\/\//.test(site) ? site : null;
 }
 
-async function send(to: string, subject: string, html: string): Promise<boolean> {
+async function send(to: string, mail: Email): Promise<boolean> {
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [to], subject, html }),
+      body: JSON.stringify({ from: FROM, to: [to], subject: mail.subject, html: mail.html, text: mail.text }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     return res.ok;
@@ -46,57 +50,143 @@ async function send(to: string, subject: string, html: string): Promise<boolean>
   }
 }
 
-export function renderBriefEmail(brief: OpportunityBrief, dateLabel: string): string {
-  const items = brief.items.map((o, i) => `
-    <tr><td style="padding:14px 0;border-bottom:1px solid #E8E4D8">
-      <div style="font:600 15px 'Segoe UI',system-ui,sans-serif;color:#1A1712">${i + 1}. ${esc(o.name)}${o.ticker && o.ticker !== "—" ? ` <span style="color:#EE4310">(${esc(o.ticker)})</span>` : ""} <span style="font:400 11px monospace;color:#6E6658;text-transform:uppercase">◷ ${esc(o.horizon || "—")}</span></div>
-      <div style="font:400 13px 'Segoe UI',system-ui,sans-serif;color:#2E2A22;margin-top:4px">${esc(o.thesis)}</div>
-      <div style="font:400 12px 'Segoe UI',system-ui,sans-serif;color:#6E6658;margin-top:4px"><b>Signals:</b> ${esc(o.signals)}</div>
-      <div style="font:400 12px 'Segoe UI',system-ui,sans-serif;color:#6E6658;margin-top:2px"><b>Confirm:</b> ${esc(o.confirm)} · <b>Kill:</b> ${esc(o.kill)}</div>
-    </td></tr>`).join("");
-  return `
-  <div style="background:#EBE8E0;padding:28px 16px">
-    <div style="max-width:560px;margin:0 auto;background:#F7F5EF;border:1px solid #1A1712;border-radius:12px;overflow:hidden">
-      <div style="height:5px;background:linear-gradient(90deg,#E2685C,#E0A33E,#5FB97E,#38B6C4,#6FA1CE,#9B86E0)"></div>
-      <div style="padding:22px 26px">
-        <div style="font:700 20px 'Segoe UI',system-ui,sans-serif;color:#1A1712">BACON · Today's brief</div>
-        <div style="font:400 11px monospace;color:#6E6658;margin-top:2px;text-transform:uppercase;letter-spacing:.08em">${esc(dateLabel)}</div>
-        ${brief.intro ? `<div style="font:400 13.5px 'Segoe UI',system-ui,sans-serif;color:#2E2A22;margin-top:14px;padding-left:12px;border-left:3px solid #EE4310">${esc(brief.intro)}</div>` : ""}
-        <table style="width:100%;border-collapse:collapse;margin-top:8px">${items}</table>
-        <div style="font:400 10.5px monospace;color:#6E6658;margin-top:16px;line-height:1.6">${esc(brief.caveat || "Assembled from today's public signals as research starting points.")} Not financial advice — verify everything yourself.</div>
-        ${footerLinks("/")}
-      </div>
-    </div>
-  </div>`;
+// ---------- the frame ----------
+// Inline styles and tables because that is what mail clients keep. The palette
+// is app/globals.css, light; these are the only copies outside the app.
+
+const C = { ink: "#14181B", ink2: "#4A545A", ink3: "#66727A", line: "#DFE4E7", plate: "#EFF2F3", yolk: "#FFCB2E", pos: "#0A7A4C", neg: "#C92A27" };
+const FONT = "font-family:Archivo,'Helvetica Neue',Helvetica,Arial,sans-serif";
+const p = (style: string, html: string) => `<p style="margin:0;${FONT};${style}">${html}</p>`;
+const link = (href: string, label: string) => `<a href="${esc(href)}" style="color:${C.ink3};text-decoration:underline">${label}</a>`;
+
+/** Subject lines come from model text: one line, no control characters, a sane length. */
+function subjectLine(t: string): string {
+  const s = t.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  return s.length > 110 ? `${s.slice(0, 107).trimEnd()}...` : s;
 }
 
-export async function sendBriefEmail(to: string, brief: OpportunityBrief, dateLabel: string): Promise<boolean> {
+function frame({ preview, date, title, lead, body, cta, path }: {
+  preview: string; date: string; title: string; lead: string; body: string; cta: string; path: string;
+}): string {
+  const site = siteUrl();
+  const button = site ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:24px"><tr><td style="background:${C.ink};border-radius:10px">
+      <a href="${esc(site + path)}" style="display:inline-block;padding:13px 22px;${FONT};font-size:15px;font-weight:700;color:#FFFFFF;text-decoration:none">${esc(cta)}</a></td></tr></table>` : "";
+  const settings = site ? ` ${link(`${site}/account`, "Change or stop these emails")}.` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light"><title>${esc(title)}</title></head>
+<body style="margin:0;padding:0;background:#FFFFFF">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(preview)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
+  <tr><td style="background:${C.yolk};padding:26px 24px 28px">
+    ${p(`font-size:14px;font-weight:700;color:${C.ink}`, `Bacon &nbsp;<span style="font-weight:400">${esc(date)}</span>`)}
+    <h1 style="margin:12px 0 0;${FONT};font-size:29px;line-height:1.12;font-weight:800;letter-spacing:-0.5px;color:${C.ink}">${esc(title)}</h1>
+    ${lead ? p(`margin-top:12px;font-size:16px;line-height:1.5;color:${C.ink}`, esc(lead)) : ""}
+  </td></tr>
+  <tr><td style="padding:22px 24px 34px">
+    ${body}
+    ${button}
+    ${p(`margin-top:28px;font-size:12.5px;line-height:1.55;color:${C.ink3}`, `Research, not investment advice. Check anything that matters before you act on it.${settings}`)}
+  </td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+// ---------- the morning brief ----------
+
+interface Quote { price: string; move: string; pct: number; since: boolean }
+
+/** The price line: since it was flagged for a standing idea, the last session for a new one. */
+function quoteOf(idea: Idea, prices: PriceMap): Quote | null {
+  const s = idea.symbol ? prices[idea.symbol] : undefined;
+  if (!s) return null;
+  const from = idea.status === "new" ? null : closeAt(s.points, idea.firstFlagged);
+  const since = from && from.d < s.points[s.points.length - 1].d ? movePct(from.c, s.last) : null;
+  const pct = since ?? s.changePct;
+  if (pct == null) return null;
+  return { price: formatPrice(s.last, s.unit, s.decimals), move: formatMove(pct), pct, since: since != null };
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+function changesLine(brief: DailyBrief): string {
+  const c = brief.changes;
+  if (!c) return "";
+  const parts: string[] = [];
+  for (const k of c.killed.slice(0, 2)) parts.push(`${shortName(k.symbol ?? k.ticker)} hit its kill condition.`);
+  const n = [c.newCount ? plural(c.newCount, "new idea") : "", c.standingCount ? `${c.standingCount} still standing` : ""].filter(Boolean).join(", ");
+  if (n) parts.push(`${n}.`);
+  if (c.dropped.length) parts.push(`Dropped ${c.dropped.slice(0, 3).map((d) => d.name || d.ticker).join(", ")}.`);
+  return parts.join(" ");
+}
+
+export function briefEmail(brief: DailyBrief, dateLabel: string, prices: PriceMap = {}): Email {
+  const title = brief.headline || "Today’s brief";
+  const changes = changesLine(brief);
+  const names = brief.items.map((o) => o.name || o.ticker).join(", ");
+
+  const rows = brief.items.map((o) => {
+    const q = quoteOf(o, prices);
+    const price = q ? `<td align="right" valign="top" style="padding:16px 0 0 14px;white-space:nowrap;${FONT};font-size:15px;font-weight:700;color:${C.ink}">${esc(q.price)}<br>
+      <span style="font-size:14px;color:${q.pct < 0 ? C.neg : C.pos}">${esc(q.move)}</span>${q.since ? `<span style="font-size:12.5px;font-weight:400;color:${C.ink3}"> since flagged</span>` : ""}</td>` : "";
+    return `<tr><td valign="top" style="padding:16px 0 0">
+      ${p(`font-size:17px;font-weight:700;color:${C.ink}`, `${esc(o.name || o.ticker)}${tickerTag(o.ticker, o.name) ? ` <span style="font-weight:400;color:${C.ink3}">${esc(tickerTag(o.ticker, o.name))}</span>` : ""}`)}
+      </td>${price}</tr>
+      <tr><td colspan="2" style="padding:5px 0 16px;border-bottom:1px solid ${C.line}">
+      ${p(`font-size:15px;line-height:1.5;color:${C.ink}`, `${o.verb ? `<strong>${esc(o.verb)}.</strong> ` : ""}${esc(o.thesis)}`)}
+      ${o.kill ? p(`margin-top:6px;font-size:14px;line-height:1.5;color:${C.ink2}`, `Kills it: ${esc(o.kill)}`) : ""}
+      </td></tr>`;
+  }).join("");
+
+  const html = frame({
+    preview: [changes, names].filter(Boolean).join(" "), date: dateLabel, title, lead: brief.read ?? "", cta: "Open today’s brief", path: "/",
+    body: `${changes ? p(`font-size:15px;line-height:1.5;color:${C.ink2}`, esc(changes)) : ""}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:${changes ? 14 : 0}px;border-top:2px solid ${C.ink}">${rows}</table>`,
+  });
+
+  const site = siteUrl();
+  const text = [
+    `Bacon, ${dateLabel}`, "", title, brief.read ?? "", changes, "",
+    ...brief.items.flatMap((o) => {
+      const q = quoteOf(o, prices);
+      return [
+        `${o.name || o.ticker}${tickerTag(o.ticker, o.name) ? ` (${tickerTag(o.ticker, o.name)})` : ""}${q ? `, ${q.price}, ${q.move}${q.since ? " since flagged" : ""}` : ""}`,
+        `${o.verb ? `${o.verb}. ` : ""}${o.thesis}`, o.kill ? `Kills it: ${o.kill}` : "", "",
+      ];
+    }),
+    site ? `Open today's brief: ${site}/` : "", "Research, not investment advice.", site ? `Change or stop these emails: ${site}/account` : "",
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n").trim();
+
+  // The day's read IS the subject: the reader learns something before opening.
+  return { subject: subjectLine(brief.headline || `Today’s brief: ${names}`), html, text };
+}
+
+export async function sendBriefEmail(to: string, brief: DailyBrief, dateLabel: string, prices: PriceMap = {}): Promise<boolean> {
   if (!KEY || !to || !brief.items.length) return false;
-  return send(to, `Bacon · today's brief — ${brief.items.length} opportunities (${dateLabel})`, renderBriefEmail(brief, dateLabel));
+  return send(to, briefEmail(brief, dateLabel, prices));
 }
 
-// Kill-condition watch alert — sent when the watcher flags a triggered kill.
-export async function sendKillAlertEmail(to: string, alerts: { ticker: string; name?: string; why: string }[], dateLabel: string): Promise<boolean> {
-  if (!KEY || !to || !alerts.length) return false;
-  const rows = alerts.map((a) => `
-    <tr><td style="padding:12px 0;border-bottom:1px solid #E8E4D8">
-      <div style="font:600 15px 'Segoe UI',system-ui,sans-serif;color:#CF3B2C">${esc(a.ticker && a.ticker !== "—" ? a.ticker : a.name || a.ticker)}</div>
-      <div style="font:400 13px 'Segoe UI',system-ui,sans-serif;color:#2E2A22;margin-top:4px">${esc(a.why)}</div>
-    </td></tr>`).join("");
+// ---------- the kill-condition alert ----------
+
+export interface KillAlert { ticker: string; name?: string; why: string }
+
+export function killEmail(alerts: KillAlert[], dateLabel: string): Email {
+  const label = (a: KillAlert) => ((a.ticker !== "—" && shortName(a.ticker)) || a.name || "An idea");
   const one = alerts.length === 1;
-  const html = `
-  <div style="background:#EBE8E0;padding:28px 16px">
-    <div style="max-width:560px;margin:0 auto;background:#F7F5EF;border:1px solid #1A1712;border-radius:12px;overflow:hidden">
-      <div style="height:5px;background:#CF3B2C"></div>
-      <div style="padding:22px 26px">
-        <div style="font:700 18px 'Segoe UI',system-ui,sans-serif;color:#1A1712">BACON · Kill-condition watch</div>
-        <div style="font:400 11px monospace;color:#6E6658;margin-top:2px;text-transform:uppercase;letter-spacing:.08em">${esc(dateLabel)}</div>
-        <div style="font:400 13.5px 'Segoe UI',system-ui,sans-serif;color:#2E2A22;margin-top:14px">A kill condition may have triggered on the following idea${one ? "" : "s"}. Re-check before relying on ${one ? "it" : "them"}.</div>
-        <table style="width:100%;border-collapse:collapse;margin-top:8px">${rows}</table>
-        <div style="font:400 10.5px monospace;color:#6E6658;margin-top:16px;line-height:1.6">Qualitative, from public reporting — verify everything yourself. Not financial advice.</div>
-        ${footerLinks("/track-record")}
-      </div>
-    </div>
-  </div>`;
-  return send(to, `Bacon · kill-condition watch — ${alerts.length} alert${one ? "" : "s"}`, html);
+  const title = one ? `${label(alerts[0])} may have hit its kill condition` : `${alerts.length} ideas may have hit their kill conditions`;
+  const lead = `Bacon named ${one ? "this condition" : "these conditions"} in advance as the reason to drop the idea. Check ${one ? "it" : "them"} before relying on the call.`;
+  const rows = alerts.map((a) => `<tr><td style="padding:15px 0;border-bottom:1px solid ${C.line}">
+      ${p(`font-size:17px;font-weight:700;color:${C.ink}`, esc(label(a)))}
+      ${p(`margin-top:4px;font-size:15px;line-height:1.5;color:${C.ink}`, esc(a.why))}</td></tr>`).join("");
+  const html = frame({
+    preview: alerts.map((a) => a.why).join(" "), date: dateLabel, title, lead, cta: "See it in Bacon", path: "/track-record",
+    body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:2px solid ${C.ink}">${rows}</table>
+    ${p(`margin-top:14px;font-size:14px;line-height:1.5;color:${C.ink2}`, "Read from public reporting, so it can be wrong or early.")}`,
+  });
+  const site = siteUrl();
+  const text = [`Bacon, ${dateLabel}`, "", title, lead, "", ...alerts.flatMap((a) => [`${label(a)}: ${a.why}`, ""]), site ? `See it in Bacon: ${site}/track-record` : "", "Research, not investment advice."].join("\n").trim();
+  return { subject: subjectLine(title), html, text };
+}
+
+export async function sendKillAlertEmail(to: string, alerts: KillAlert[], dateLabel: string): Promise<boolean> {
+  if (!KEY || !to || !alerts.length) return false;
+  return send(to, killEmail(alerts, dateLabel));
 }

@@ -18,7 +18,8 @@
 // unparseable, the quote is null. It is never estimated, and never carried
 // forward from a previous value as though it were current.
 
-import { getDailySeries, cleanTicker } from "./market";
+import { getDailySeries, type DailySeries } from "./market";
+import { resolveInstrument } from "./instruments";
 import { swallowed } from "./log";
 
 const UA = "Mozilla/5.0 (compatible; BaconResearch/1.0)";
@@ -40,6 +41,9 @@ export interface Quote {
 export function isCryptoPair(ticker: string): boolean {
   return /^[A-Z]{2,6}-(USD|USDT|USDC|EUR|GBP)$/.test(ticker.toUpperCase());
 }
+
+/** How closes are obtained. Routes pass the shared price cache, so a quote and a chart show the same close. */
+export type CloseLoader = (priced: string) => Promise<DailySeries | null>;
 
 const finite = (v: unknown): number | null => {
   const n = typeof v === "string" ? parseFloat(v) : typeof v === "number" ? v : NaN;
@@ -95,8 +99,8 @@ async function fetchCoinbaseSpot(pair: string): Promise<Quote | null> {
  * Last daily close. Explicitly `live: false` — this is what an equity quote is
  * without a market-data licence, and the UI is expected to say so.
  */
-async function delayedClose(ticker: string): Promise<Quote | null> {
-  const series = await getDailySeries(ticker);
+async function delayedClose(ticker: string, load: CloseLoader): Promise<Quote | null> {
+  const series = await load(ticker);
   const bars = series?.bars ?? [];
   if (!bars.length) return null;
   const [latest, prior] = bars;                     // newest-first
@@ -114,11 +118,12 @@ async function delayedClose(ticker: string): Promise<Quote | null> {
 }
 
 /** One current price, or null. Never a guess, never a stale value passed off as current. */
-export async function getQuote(rawTicker: string): Promise<Quote | null> {
-  const ticker = cleanTicker(rawTicker);
-  if (!ticker) return null;
+export async function getQuote(rawTicker: string, load: CloseLoader = getDailySeries): Promise<Quote | null> {
+  const ins = resolveInstrument(rawTicker);
+  if (!ins) return null;
+  const ticker = ins.priced;
 
-  if (isCryptoPair(ticker)) {
+  if (ins.kind === "crypto") {
     const hit = cryptoCache.get(ticker);
     if (hit && Date.now() - hit.at < CRYPTO_TTL_MS) return hit.q;
     for (const src of [fetchCoinbase, fetchCoinbaseSpot]) {
@@ -130,14 +135,18 @@ export async function getQuote(rawTicker: string): Promise<Quote | null> {
     return null;
   }
 
-  try { return await delayedClose(ticker); }
+  try { return await delayedClose(ticker, load); }
   catch (err) { swallowed(`quote: ${ticker} delayed close`, err); return null; }
 }
 
-/** Batch. Independent per symbol, so one dead provider cannot empty the board. */
-export async function getQuotes(tickers: string[]): Promise<Record<string, Quote>> {
-  const unique = [...new Set(tickers.map((t) => cleanTicker(t)).filter((t): t is string => !!t))];
-  const settled = await Promise.all(unique.map(async (t) => [t, await getQuote(t)] as const));
+/**
+ * Batch, keyed by what was asked for (upper-cased): "USD/JPY" answers under
+ * "USD/JPY", with the priced symbol inside. Independent per symbol, so one dead
+ * provider cannot empty the board.
+ */
+export async function getQuotes(tickers: string[], load: CloseLoader = getDailySeries): Promise<Record<string, Quote>> {
+  const unique = [...new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))];
+  const settled = await Promise.all(unique.map(async (t) => [t, await getQuote(t, load)] as const));
   const out: Record<string, Quote> = {};
   for (const [t, q] of settled) if (q) out[t] = q;
   return out;

@@ -34,7 +34,7 @@ export async function POST(req: Request) {
       return fail(403, "For your security, sign in again before changing your password.", { code: "reauthentication_needed" });
     }
     console.error("[account/password] update failed", code, error.message);
-    return fail(500, "Couldn't update your password — try again.");
+    return fail(500, "Couldn't update your password. Try again.");
   }
   return NextResponse.json({ ok: true });
 }

@@ -5,6 +5,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { FakeDb, type Row } from "@/lib/billing.testing";
+import { emptyBrief } from "@/lib/briefView";
+import type { PriceMap } from "@/lib/email";
+import type { DailyBrief, Idea } from "@/lib/marketTypes";
 import type { OpportunityBrief, OpportunityItem } from "@/lib/parsers";
 
 const h = vi.hoisted(() => ({ admin: null as unknown }));
@@ -17,6 +20,7 @@ const m = vi.hoisted(() => ({
   recordCalls: vi.fn(),
   gradeCalls: vi.fn(),
   gradeForecasts: vi.fn(),
+  getCachedSeriesMany: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
@@ -26,8 +30,8 @@ vi.mock("@/lib/push", () => ({ notifyUser: m.notifyUser }));
 vi.mock("@/lib/email", () => ({ emailEnabled: () => true, sendBriefEmail: m.sendBriefEmail, sendKillAlertEmail: m.sendKillAlertEmail }));
 vi.mock("@/lib/calls", async (orig) => ({ ...(await orig<typeof import("@/lib/calls")>()), recordCalls: m.recordCalls, gradeCalls: m.gradeCalls }));
 vi.mock("@/lib/forecastRecord", () => ({ getForecastMemo: async () => "", recordForecasts: async () => {}, gradeForecasts: m.gradeForecasts }));
-vi.mock("@/lib/forecast", () => ({ getForecasts: async () => [] }));
-vi.mock("@/lib/priceCache", () => ({ getCachedSeries: async () => null }));
+vi.mock("@/lib/forecast", async (orig) => ({ ...(await orig<typeof import("@/lib/forecast")>()), getForecasts: async () => [] }));
+vi.mock("@/lib/priceCache", () => ({ getCachedSeries: async () => null, getCachedSeriesMany: m.getCachedSeriesMany }));
 vi.mock("@/lib/snapshot", () => ({
   readMarketWide: async () => ({ movers: [], losers: [], mostActive: [], sectors: [], macro: [], commodities: [], fx: [], insiders: [] }),
   fetchMarketWide: async () => ({}),
@@ -36,6 +40,7 @@ vi.mock("@/lib/snapshot", () => ({
 
 import { GET as sweep } from "./sweep/route";
 import { GET as watch } from "./watch/route";
+import { pricesForEmail } from "./_lib/briefEmail";
 
 const PRO = "11111111-1111-4111-8111-111111111111";
 const FREE = "22222222-2222-4222-8222-222222222222";
@@ -53,7 +58,7 @@ const item = (name: string, ticker: string): OpportunityItem => ({
   name, ticker, cls: "Equity / Stock", horizon: "3–6 months", thesis: "t", signals: "s", action: "Buy", target: "est. +10%",
   confirm: "c", kill: "k", entry: "", stop: "", size: "",
 });
-const BRIEF: OpportunityBrief = { intro: "Intro.", items: [item("Cameco", "CCJ"), item("Copper", "HG")], caveat: null };
+const BRIEF: OpportunityBrief = { intro: "Intro.", items: [item("Cameco", "CCJ"), item("Copper", "HG")], caveat: "Research, not advice." };
 
 // Who each account is, as the cron_accounts RPC would report it.
 const ACCOUNTS: Record<string, { email: string; created_at: string; sub: Row | null }> = {
@@ -120,7 +125,8 @@ beforeEach(() => {
   m.sendBriefEmail.mockResolvedValue(true);
   m.sendKillAlertEmail.mockResolvedValue(true);
   m.recordCalls.mockResolvedValue(undefined);
-  m.gradeCalls.mockResolvedValue({ graded: 3, finalized: 1 });
+  m.getCachedSeriesMany.mockResolvedValue(new Map());
+  m.gradeCalls.mockResolvedValue({ graded: 3, finalized: 1, healed: 0, voided: 0 });
   m.gradeForecasts.mockResolvedValue({ graded: 2 });
   seed();
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -165,6 +171,70 @@ describe("GET /api/cron/sweep", () => {
     expect(m.sendBriefEmail.mock.calls[0][0]).toBe("pro@x.test");
     expect(m.notifyUser).toHaveBeenCalledTimes(1);
     expect(m.notifyUser).toHaveBeenCalledWith(PRO, { title: "Your brief is ready", body: "Cameco (CCJ) and 1 more idea in today's brief.", path: "/", kind: "brief" });
+  });
+
+  describe("the email", () => {
+    const today = () => new Date().toISOString().slice(0, 10);
+    const label = () => new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+    const CCJ = { ticker: "CCJ", bars: [{ date: "2026-10-09", close: 90 }, { date: "2026-10-08", close: 80 }] };
+    const sent = () => m.sendBriefEmail.mock.calls[0] as [string, DailyBrief, string, PriceMap];
+
+    it("gets the brief as the app shows it, dated, compared with the last one, with prices", async () => {
+      const yesterday = ago(DAY).slice(0, 10);
+      db.tables.daily_briefs = [{ id: "old", user_id: PRO, brief_date: yesterday, intro: "", caveat: "c", kill_alert: null, items: [{ name: "Cameco", ticker: "CCJ", thesis: "t", signals: "s", action: "Buy", checks: "Confirm: c · Kill: k" }] }];
+      m.getCachedSeriesMany.mockResolvedValue(new Map([["CCJ", CCJ]]));
+      await run(sweep);
+      const [, brief, date, prices] = sent();
+      expect(brief.briefDate).toBe(today());
+      expect(date).toBe(label());
+      expect(brief.items.map((o) => [o.name, o.status, o.firstFlagged])).toEqual([["Cameco", "standing", yesterday], ["Copper", "new", today()]]);
+      expect(brief.changes).toMatchObject({ since: yesterday, newCount: 1, standingCount: 1 });
+      expect(prices.CCJ).toMatchObject({ last: 90, changePct: 12.5 });
+    });
+
+    // The operator's account is the one whose briefs carry levels.
+    it("never carries an entry, stop or size, the operator's included", async () => {
+      process.env.ADMIN_EMAILS = "pro@x.test";
+      process.env.ADVICE_EMAILS = "pro@x.test";
+      m.generateBrief.mockResolvedValue({ ...BRIEF, items: [{ ...item("Cameco", "CCJ"), entry: "LEVEL-44", stop: "LEVEL-40", size: "LEVEL-3%" }] });
+      await run(sweep);
+      expect(JSON.stringify(db.rows("daily_briefs"))).toContain("LEVEL-44");   // kept where the app reads it
+      const [to, brief] = sent();
+      expect(to).toBe("pro@x.test");
+      expect(brief.items).toHaveLength(1);
+      for (const k of ["entry", "stop", "size"]) expect(brief.items[0]).not.toHaveProperty(k);
+      expect(JSON.stringify(m.sendBriefEmail.mock.calls)).not.toContain("LEVEL-");
+    });
+
+    it("still goes out when prices fail", async () => {
+      m.getCachedSeriesMany.mockRejectedValue(new Error("prices down"));
+      expect(await (await run(sweep)).json()).toMatchObject({ emailed: 1 });
+      expect(sent()[1].items).toHaveLength(2);
+      expect(sent()[3]).toEqual({});
+    });
+
+    it("doesn't wait for slow prices", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        m.getCachedSeriesMany.mockReturnValue(new Promise(() => {}));
+        const res = pricesForEmail(db.asClient(), { ...emptyBrief(), items: [{ symbol: "CCJ" } as Idea] });
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(await res).toEqual({});
+      } finally { vi.useRealTimers(); }
+    });
+  });
+
+  // Today reads daily_briefs: a notification sent without it would open yesterday's brief.
+  it("doesn't notify when the brief itself couldn't be saved", async () => {
+    const from = db.from.bind(db);
+    db.from = (table: string) => {
+      const q = from(table);
+      if (table === "daily_briefs") q.upsert = () => Promise.resolve({ data: null, error: { message: "boom" } }) as never;
+      return q;
+    };
+    expect(await (await run(sweep)).json()).toMatchObject({ swept: 2, briefs: 0, pushed: 0, emailed: 0 });
+    expect(m.sendBriefEmail).not.toHaveBeenCalled();
+    expect(m.notifyUser).not.toHaveBeenCalled();
   });
 
   it("respects the email opt-in and the push switch", async () => {
@@ -254,6 +324,7 @@ describe("GET /api/cron/watch", () => {
     expect(db.rows("daily_briefs").find((b) => b.user_id === PRO)?.kill_alert).toMatchObject({ items: [{ ticker: "CCJ", name: "Cameco" }] });
     expect(m.sendKillAlertEmail).toHaveBeenCalledTimes(1);
     expect(m.sendKillAlertEmail.mock.calls[0][0]).toBe("pro@x.test");
+    expect(m.sendKillAlertEmail.mock.calls[0][2]).toMatch(/^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}$/);
   });
 
   it("doesn't push the same standing kill again the next morning", async () => {

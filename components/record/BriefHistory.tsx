@@ -1,100 +1,98 @@
 "use client";
 
-import { ShieldAlert, Microscope, LineChart, CalendarDays } from "lucide-react";
-import { Badge, Button, Callout, List, Row, Sheet, Ticker, Skeleton } from "@/components/ui";
+import { useState } from "react";
+import { Button, Move, Sheet, Skeleton } from "@/components/ui";
+import { splitIntro } from "@/lib/briefText";
+import { tickerTag } from "@/lib/displayName";
 import { VERDICT, activeKills, ideaKey, isPriced, type BriefRow } from "./briefModel";
-import { fmtDate, fmtWeekday, pct, signedUsd, usd, usd0 } from "./recordModel";
+import { count, fmtDate, fmtDay, fmtWeekday, STAKE, usd, usd0 } from "./recordModel";
 import type { BriefHistoryApi } from "./useBriefHistory";
+import r from "./Record.module.css";
 import s from "./BriefHistory.module.css";
 
-// The daily briefs the calls came from: each idea priced as a $10K stake from
-// its flag day (live, real closes), the "how did it age?" review, and any kill
-// condition the nightly watcher found tripped.
+// The daily briefs the calls came from: a line each, and in the sheet every idea
+// with what $10,000 in it would be worth, the "how did it age" check, and any
+// kill condition the nightly watcher found met.
 
 /**
- * Kill conditions that have triggered — shown at the top of the screen, not
- * buried in a row. Only recent ones: the nightly watcher re-checks (and clears)
- * the LATEST brief's alert, so an alert on an older brief is history, not news.
- * Every alert still flags its row in the brief history and opens in its sheet.
+ * Kill conditions that have been met, said plainly at the top of the screen
+ * rather than buried in a row. Only recent ones: the nightly watcher re-checks
+ * (and clears) the LATEST brief's alert, so one on an older brief is history,
+ * not news. Every alert still marks its brief below and opens in its sheet.
  */
 export function KillAlerts({ briefs, onOpen, since }: { briefs: BriefRow[]; onOpen: (id: string) => void; since?: string }) {
   const kills = activeKills(briefs).filter((k) => !since || (k.at ?? k.briefDate).slice(0, 10) >= since);
   if (!kills.length) return null;
   return (
-    <div className={s.kills} role="region" aria-label="Kill conditions hit">
+    <div className={r.kills} role="region" aria-label="Kill conditions met">
       {kills.map((k, i) => (
-        <Callout key={`${k.briefId}-${i}`} tone="neg" icon={<ShieldAlert />}>
-          <div className={s.killBody}>
-            <p><strong>Kill condition hit on {ideaKey(k.item)}</strong>{k.item.why ? ` — ${k.item.why}` : ""}</p>
-            <p className={s.killMeta}>
-              From the {fmtDate(k.briefDate)} brief{k.at ? ` · checked ${fmtDate(k.at)}` : ""}. Re-check before relying on this idea.
+        <div key={`${k.briefId}-${i}`} className={r.kill}>
+          <div>
+            <p className={r.killTitle}>{ideaKey(k.item)} hit its kill condition</p>
+            <p className={r.killWhy}>
+              {k.item.why ? `${sentence(k.item.why)} ` : ""}From the {fmtDay(k.briefDate)} brief{k.at && k.at.slice(0, 10) !== k.briefDate.slice(0, 10) ? `, checked ${fmtDay(k.at)}` : ""}. Look again before relying on it.
             </p>
-            <button type="button" className={s.killLink} onClick={() => onOpen(k.briefId)}>Open the brief</button>
           </div>
-        </Callout>
+          <Button size="sm" onClick={() => onOpen(k.briefId)}>Open the brief</Button>
+        </div>
       ))}
     </div>
   );
 }
 
-export function BriefHistory({ briefs, api }: { briefs: BriefRow[]; api: BriefHistoryApi }) {
-  const { score } = api;
-  return (
-    <div className={s.wrap}>
-      {(score.pricedDays > 0 || score.graded > 0) && (
-        <div className={s.score} aria-label="Brief scoreboard">
-          {score.pricedDays > 0 && (
-            <div className={s.scoreCell}>
-              <span className={s.scoreLabel}>{usd0(score.invested)} staked across {score.pricedDays} priced brief{score.pricedDays === 1 ? "" : "s"}</span>
-              <span className={`${s.scoreValue} t-num`}>{usd0(score.value)}</span>
-              <span className={`${s.scoreSub} t-num`}><span className={score.roiPct >= 0 ? "t-pos" : "t-neg"}>{pct(score.roiPct, 2)}</span> on the stake</span>
-            </div>
-          )}
-          {score.alphaPct != null && (
-            <div className={s.scoreCell}>
-              <span className={s.scoreLabel}>vs SPY on the same days</span>
-              <span className={`${s.scoreValue} t-num ${score.alphaPct >= 0 ? "t-pos" : "t-neg"}`}>{pct(score.alphaPct, 2)}</span>
-              <span className={s.scoreSub}>only days with a benchmark</span>
-            </div>
-          )}
-          {score.hitRatePct != null && (
-            <div className={s.scoreCell}>
-              <span className={s.scoreLabel}>Reviewed ideas that played out</span>
-              <span className={`${s.scoreValue} t-num`}>{Math.round(score.hitRatePct)}%</span>
-              <span className={s.scoreSub}>{score.wins} of {score.graded} reviewed</span>
-            </div>
-          )}
-        </div>
-      )}
+const PAGE = 6;
 
-      <List>
-        {briefs.map((b) => {
+export function BriefHistory({ briefs, api, results }: {
+  briefs: BriefRow[];
+  api: BriefHistoryApi;
+  /** How the calls filed from each day's brief turned out, by date. */
+  results?: Map<string, { right: number; settled: number }>;
+}) {
+  const [limit, setLimit] = useState(PAGE);
+  return (
+    <div className={r.calls}>
+      <ul className={s.list}>
+        {briefs.slice(0, limit).map((b) => {
           const t = api.roiFor(b.id)?.totals ?? (b.roi && b.roi.invested ? b.roi : null);
-          const verdicts = b.items.filter((i) => i.verdict);
-          const played = verdicts.filter((i) => i.verdict === "played-out").length;
-          const kill = !!b.kill_alert?.items?.length;
-          const sub = [
-            `${b.items.length} idea${b.items.length === 1 ? "" : "s"}`,
-            verdicts.length ? `${played} of ${verdicts.length} played out` : b.reviewed_at ? "reviewed" : null,
-            kill ? "kill condition hit" : null,
+          const judged = b.items.filter((i) => i.verdict);
+          const did = results?.get(b.brief_date.slice(0, 10));
+          const { headline } = splitIntro(b.intro);
+          const facts = [
+            count(b.items.length, "idea"),
+            did ? (did.settled === 1 ? `Its one settled call was ${did.right ? "right" : "wrong"}` : `${did.right} of ${did.settled} settled calls right`) : null,
+            judged.length ? `${judged.filter((i) => i.verdict === "played-out").length} of ${judged.length} played out` : null,
+            b.kill_alert?.items?.length ? `${ideaKey(b.kill_alert.items[0])} hit its kill condition` : null,
           ].filter(Boolean).join(" · ");
           return (
-            <Row
-              key={b.id}
-              icon={kill ? <ShieldAlert /> : <CalendarDays />}
-              iconBg={kill ? "var(--neg)" : undefined}
-              title={fmtWeekday(b.brief_date)}
-              sub={sub}
-              value={t && t.invested ? <span className={`t-num ${t.roiPct >= 0 ? "t-pos" : "t-neg"}`}>{pct(t.roiPct, 1)}</span> : undefined}
-              chevron
-              onClick={() => api.open(b.id)}
-            />
+            <li key={b.id}>
+              <button type="button" className={s.row} onClick={() => api.open(b.id)} aria-haspopup="dialog">
+                <span className={`${s.day} t-num`}>{fmtDay(b.brief_date)}</span>
+                <span className={s.what}>
+                  <span className={s.head}>{headline ?? fmtWeekday(b.brief_date)}</span>
+                  <span className={s.facts}>{facts}</span>
+                </span>
+                <span className={s.did}>{t && t.invested ? <><Move value={t.roiPct} /><span className="sr-only"> since that day</span></> : null}</span>
+              </button>
+            </li>
           );
         })}
-      </List>
+      </ul>
+      {briefs.length > limit && <Button variant="tonal" onClick={() => setLimit(briefs.length)}>Show all {briefs.length}</Button>}
     </div>
   );
 }
+
+/** One line for the whole shelf: what the priced briefs add up to. */
+export function briefsLine(score: BriefHistoryApi["score"]): string {
+  const parts: string[] = [];
+  if (score.pricedDays > 0) {
+    parts.push(`${usd0(score.invested)} across the ${count(score.pricedDays, "brief")} priced so far would be worth ${usd0(score.value)}${score.alphaPct != null ? `, ${gapText(score.alphaPct)}` : ""}.`);
+  }
+  if (score.graded > 0) parts.push(`${score.wins} of ${score.graded} checked ideas played out.`);
+  return parts.join(" ") || "Open one to see what its ideas did next.";
+}
+const gapText = (n: number) => (Math.abs(n) < 0.05 ? "level with the S&P\u00a0500" : `${Math.abs(n).toFixed(1)} points ${n > 0 ? "ahead of" : "behind"} the S&P\u00a0500`);
+const sentence = (t: string) => { const x = t.trim(); return /[.!?]$/.test(x) ? x : `${x}.`; };
 
 export function BriefSheet({ briefs, api }: { briefs: BriefRow[]; api: BriefHistoryApi }) {
   const b = api.openId ? briefs.find((x) => x.id === api.openId) ?? null : null;
@@ -105,110 +103,86 @@ export function BriefSheet({ briefs, api }: { briefs: BriefRow[]; api: BriefHist
   const err = b ? api.priceError[b.id] : undefined;
   const totals = priced?.totals ?? null;
   const nothingPriced = !!priced && !isPricing && (priced.unavailable || (!totals && !results.some(isPriced)));
+  const intro = b ? splitIntro(b.intro) : null;
 
   return (
     <Sheet
       open={!!b}
       onClose={api.close}
-      title={b ? `Brief · ${fmtWeekday(b.brief_date)}` : ""}
+      title={b ? fmtWeekday(b.brief_date) : ""}
       variant="wide"
+      initialFocus="sheet"
       footer={b ? (
         <div className={s.actions}>
-          <Button variant="tonal" icon={<Microscope />} loading={isReviewing} onClick={() => api.review(b.id)}>
-            {isReviewing ? "Checking what happened…" : b.reviewed_at ? "Review again" : "How did it age?"}
+          <Button variant="primary" loading={isReviewing} onClick={() => api.review(b.id)}>
+            {isReviewing ? "Checking what happened" : b.reviewed_at ? "Check again how it aged" : "Check how it aged"}
           </Button>
-          <Button icon={<LineChart />} loading={isPricing} disabled={!!api.pricing && !isPricing} onClick={() => api.price(b.id)}>
-            {isPricing ? "Pricing…" : priced ? "Re-price" : "Price $10K"}
+          <Button loading={isPricing} disabled={!!api.pricing && !isPricing} onClick={() => api.price(b.id)}>
+            {isPricing ? "Pricing" : priced ? "Price again" : "Price these ideas"}
           </Button>
         </div>
       ) : undefined}
     >
       {b && (
         <div className={s.sheet}>
+          <div>
+            {intro?.headline && <h2 className={s.title}>{intro.headline}</h2>}
+            {intro?.read && <p className={s.intro}>{intro.read}</p>}
+          </div>
+
           {b.kill_alert?.items?.length ? (
-            <Callout tone="neg" icon={<ShieldAlert />}>
-              <div className={s.killBody}>
-                {b.kill_alert.items.map((k, n) => (
-                  <p key={n}><strong>Kill condition hit on {ideaKey(k)}</strong>{k.why ? ` — ${k.why}` : ""}</p>
-                ))}
-                <p className={s.killMeta}>{b.kill_alert.note || "A kill condition may have triggered — re-check before relying on these ideas."}</p>
-              </div>
-            </Callout>
+            <div className={r.kills} role="region" aria-label="Kill conditions met">
+              {b.kill_alert.items.map((k, n) => (
+                <div key={n} className={r.kill}><div>
+                  <p className={r.killTitle}>{ideaKey(k)} hit its kill condition</p>
+                  <p className={r.killWhy}>{k.why ? `${sentence(k.why)} ` : ""}{b.kill_alert?.note ? sentence(b.kill_alert.note) : "Look again before relying on it."}</p>
+                </div></div>
+              ))}
+            </div>
           ) : null}
 
-          {b.intro && <p className={s.intro}>{b.intro}</p>}
-
-          {totals && (
-            <div className={s.basket}>
-              <div className={s.basketLabel}>{usd0(totals.invested)} basket · {totals.count} × {usd0(10_000)}</div>
-              <div className={`${s.basketValue} t-num`}>{usd(totals.value)}</div>
-              <div className={`${s.basketDelta} t-num ${totals.roiPct >= 0 ? "t-pos" : "t-neg"}`}>
-                {signedUsd(totals.value - totals.invested)} · {pct(totals.roiPct, 2)}{totals.asOf ? <span className="t-3"> as of {fmtDate(totals.asOf)}</span> : null}
-              </div>
-              {totals.spyPct != null && totals.alphaPct != null && (
-                <div className={s.basketBench}>
-                  SPY {pct(totals.spyPct, 2)} over the same days · <span className={totals.alphaPct >= 0 ? "t-pos" : "t-neg"}>{pct(totals.alphaPct, 2)}</span> relative
-                </div>
-              )}
-            </div>
-          )}
-
-          {isPricing && !totals && (
-            <div className={s.pricing} aria-live="polite">
-              <Skeleton lines={2} />
-              <p className="t-caption">Pricing a {usd0(10_000)} stake in each idea at that day&apos;s close…</p>
-            </div>
-          )}
-          {err && <Callout tone="warn">{err}</Callout>}
-          {nothingPriced && <Callout>{priced?.error || "None of this day's ideas could be priced — each one says why below."}</Callout>}
+          {totals ? (
+            <p className={s.total}>
+              {usd0(STAKE)} in each of {count(totals.count, "idea")} is now <strong className="t-num">{usd(totals.value)}</strong>, <Move value={totals.roiPct} />{totals.asOf ? ` as of ${fmtDay(totals.asOf)}` : ""}.
+              {totals.spyPct != null && <> The S&amp;P&nbsp;500 moved <Move value={totals.spyPct} /> over the same days.</>}
+            </p>
+          ) : isPricing ? (
+            <div aria-live="polite"><p className={s.quiet}>Pricing {usd0(STAKE)} in each idea at that day&apos;s close.</p><Skeleton lines={2} /></div>
+          ) : null}
+          {err && <p className={s.total} role="alert">{err}</p>}
+          {nothingPriced && <p className={s.quiet}>{priced?.error || "None of this day's ideas could be priced. Each one says why below."}</p>}
 
           <ol className={s.ideas}>
             {b.items.map((o, i) => {
-              const r = results[i];
-              const v = o.verdict ? VERDICT[o.verdict] : undefined;
+              const x = results[i];
+              const verdict = o.verdict ? VERDICT[o.verdict] : undefined;
+              const tag = tickerTag(o.ticker, o.name);
+              const said = splitAction(o.action);
               return (
-                <li key={i} className={s.idea}>
+                <li key={i}>
                   <div className={s.ideaHead}>
-                    <strong className={s.ideaName}>{o.name}</strong>
-                    {o.ticker && o.ticker !== "—" && <Ticker>{o.ticker}</Ticker>}
-                    {v && <Badge tone={v.tone}>{v.label}</Badge>}
+                    <h3>{o.name}{tag && <span className={`ui-ticker ${s.tick}`}>{tag}</span>}</h3>
+                    {isPriced(x) && <Move value={x.roiPct} />}
                   </div>
-                  {o.horizon && <div className={s.ideaMeta}>Horizon {o.horizon}</div>}
-                  {o.thesis && <p className={s.ideaThesis}>{o.thesis}</p>}
-                  {(o.action || o.target) && (
-                    <p className={s.ideaCall}>
-                      {o.action && <strong>{o.action}</strong>}
-                      {o.action && o.target ? " · " : ""}
-                      {o.target}
-                    </p>
+                  {(o.action || o.target || o.horizon) && (
+                    <p className={s.ideaCall}><strong>{said.word}</strong>{said.why && `, ${said.why}`}{[o.target, o.target?.includes(o.horizon) ? "" : o.horizon].filter(Boolean).map((part) => ` · ${part}`)}</p>
                   )}
-                  {o.outcome && <p className={s.ideaOutcome}><span>Since then:</span> {o.outcome}</p>}
-                  {r && (isPriced(r) ? (
-                    <div className={s.roi}>
-                      <span className={`${s.roiLead} t-num`}>{usd(r.invested)} → {usd(r.value)}</span>
-                      <span className={`t-num ${r.roiPct >= 0 ? "t-pos" : "t-neg"}`}>{signedUsd(r.value - r.invested)} · {pct(r.roiPct, 2)}</span>
-                      {r.entryClose != null && r.entryDate && r.asOfDate && (
-                        <span className={s.roiBasis}>
-                          {r.entryQuote
-                            ? `Entry ${r.entryQuote} on ${fmtDate(r.entryDate)} → ${r.asOfQuote} on ${fmtDate(r.asOfDate)}`
-                            : `Entry ${usd(r.entryClose)} on ${fmtDate(r.entryDate)} → ${usd(r.asOfClose ?? 0)} on ${fmtDate(r.asOfDate)}`}
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <div className={s.roi}>
-                      <span className={s.roiLead}>{usd0(10_000)} → not priced</span>
-                      {r.skipped && <span className={s.roiBasis}>{r.skipped}</span>}
-                    </div>
-                  ))}
+                  {o.thesis && <p className={s.thesis}>{o.thesis}</p>}
+                  {(verdict || o.outcome) && <p className={s.outcome}>{verdict && <strong>{verdict}. </strong>}{o.outcome}</p>}
+                  {x && (isPriced(x) ? (
+                    <p className={s.basis}>
+                      {usd0(x.invested)} is now {usd0(x.value)}.
+                      {x.entryClose != null && x.entryDate && x.asOfDate && ` ${x.entryQuote ?? usd(x.entryClose)} on ${fmtDay(x.entryDate)}, ${x.asOfQuote ?? usd(x.asOfClose ?? 0)} on ${fmtDay(x.asOfDate)}.`}
+                    </p>
+                  ) : <p className={s.basis}>Not priced{x.skipped ? `: ${plain(x.skipped)}` : ""}.</p>)}
                 </li>
               );
             })}
           </ol>
 
-          <p className={s.method}>
-            Each money value is a hypothetical {usd0(10_000)} at the idea&apos;s close on the brief date, valued at the latest close{totals?.asOf ? ` (${fmtDate(totals.asOf)})` : ""} — no fees, dividends or slippage.
-            {b.reviewed_at ? " Review outcomes are summaries of public reporting since the brief — an honesty check, not a performance figure." : ""}
+          <p className={s.quiet}>
+            Each figure is {usd0(STAKE)} at the close on the day of the brief, valued at the latest close{totals?.asOf ? ` (${fmtDate(totals.asOf)})` : ""}. No dividends or fees.
+            {b.reviewed_at ? " The notes on how ideas aged are summaries of public reporting, not a measure of performance." : ""}
           </p>
         </div>
       )}
@@ -216,16 +190,22 @@ export function BriefSheet({ briefs, api }: { briefs: BriefRow[]; api: BriefHist
   );
 }
 
+/** "Buy — cold weather meets export demand" as the call and why, without the dash. */
+function splitAction(action: string | undefined): { word: string; why: string } {
+  const [word, ...rest] = (action ?? "").split(/\s+[—–-]\s+/);
+  return { word, why: rest.join(", ") };
+}
+
+/** The pricing route's reasons, without their dashes or a trailing stop. */
+const plain = (t: string) => t.replace(/\s+—\s+/g, ", ").replace(/\.$/, "");
+
 export function BriefHistorySkeleton() {
   return (
-    <div className="ui-list" aria-hidden="true">
+    <div className={s.list} aria-hidden="true">
       {[0, 1, 2].map((i) => (
-        <div key={i} className="ui-row has-icon">
-          <div className="ui-skel" style={{ width: 30, height: 30, borderRadius: 8 }} />
-          <div style={{ flex: 1 }}>
-            <div className="ui-skel" style={{ height: 14, width: "40%" }} />
-            <div className="ui-skel" style={{ height: 10, width: "60%", marginTop: 6 }} />
-          </div>
+        <div key={i} className={s.row}>
+          <span className="ui-skel" style={{ height: 13, width: 44 }} />
+          <span className={s.what}><span className="ui-skel" style={{ display: "block", height: 15, width: `${72 - i * 9}%` }} /><span className="ui-skel" style={{ display: "block", height: 11, width: "34%", marginTop: 8 }} /></span>
         </div>
       ))}
     </div>

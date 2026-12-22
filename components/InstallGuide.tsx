@@ -13,7 +13,7 @@ export default function InstallGuide() {
   const [show, setShow] = useState<Platform | null>(null);
 
   useEffect(() => {
-    // The server render can't know the UA, so this runs after hydration —
+    // The server render can't know the UA, so this runs after hydration,
     // deferred a tick rather than setting state synchronously in the effect,
     // which would cascade a second render inside the commit.
     const id = setTimeout(() => {
@@ -29,7 +29,7 @@ export default function InstallGuide() {
       <div className={s.platformName}>iPhone and iPad</div>
       <ol className={s.steps}>
         <li><span>Open this page in <b>Safari</b>.</span></li>
-        <li><span>Tap <b>Share</b> (the square with an arrow).</span></li>
+        <li><span>Tap <b>Share</b>, the square with an arrow.</span></li>
         <li><span>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
       </ol>
     </div>
@@ -39,7 +39,7 @@ export default function InstallGuide() {
       <div className={s.platformName}>Android</div>
       <ol className={s.steps}>
         <li><span>Open this page in <b>Chrome</b>.</span></li>
-        <li><span>Tap the <b>menu</b> (three dots, top right).</span></li>
+        <li><span>Tap the <b>menu</b>, the three dots at the top right.</span></li>
         <li><span>Choose <b>Add to Home screen</b>, then <b>Install</b>.</span></li>
       </ol>
     </div>

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { MeState } from "@/components/app/AppContext";
 import type { PlanState } from "@/lib/entitlements";
 import { PLANS, type PlanId } from "@/lib/plans";
-import { formatDay, meterRows, planActions, planBadge, planStatus, planTitle, upgradeAdds } from "./plan";
+import { formatDay, meterRows, planActions, planLine, planStatus, planTitle, upgradeAdds } from "./plan";
 
 const NOW = new Date("2026-10-11T12:00:00Z");
 const FMT = { locale: "en-US", timeZone: "UTC", now: NOW };
@@ -33,44 +33,41 @@ describe("formatDay", () => {
   });
 });
 
-describe("planBadge", () => {
-  it("labels every plan state", () => {
-    expect(planBadge(trial(5))).toEqual({ label: "Pro trial · 5 days left", tone: "accent" });
-    expect(planBadge(trial(1)).label).toBe("Pro trial · 1 day left");
-    expect(planBadge(trial(0)).label).toBe("Pro trial · ends today");
-    expect(planBadge(me({ plan: "free", source: "free", status: "free" })).label).toBe("Free");
-    expect(planBadge(sub()).label).toBe("Pro");
-    expect(planBadge(sub({ plan: "desk" })).label).toBe("Desk");
-    expect(planBadge(me({ plan: "desk", source: "operator" })).label).toBe("Operator");
+describe("planLine", () => {
+  it("finishes the sentence that starts with their email, for every plan state", () => {
+    expect(planLine(trial(5))).toBe("on a Pro trial, 5 days left");
+    expect(planLine(trial(1))).toBe("on a Pro trial, 1 day left");
+    expect(planLine(trial(0))).toBe("on a Pro trial, ends today");
+    expect(planLine(me({ plan: "free", source: "free", status: "free" }))).toBe("on the Free plan");
+    expect(planLine(sub())).toBe("on Pro");
+    expect(planLine(sub({ plan: "desk" }))).toBe("on Desk");
+    expect(planLine(me({ plan: "desk", source: "operator" }))).toBe("the operator account");
   });
   it("never claims a paid plan for the billing-outage fallback", () => {
-    expect(planBadge(me({ plan: "desk", source: "fallback" })).label).toBe("Full access");
+    expect(planLine(me({ plan: "desk", source: "fallback" }))).toBe("with full access");
     expect(planTitle(me({ plan: "desk", source: "fallback" }))).toBe("Full access");
-  });
-  it("flags a failed payment", () => {
-    expect(planBadge(sub({ status: "past_due" })).tone).toBe("warn");
   });
 });
 
 describe("planStatus", () => {
   it("counts down a trial and says what comes after", () => {
-    expect(planStatus(trial(5), FMT)).toEqual({ text: "5 days left · ends Oct 16, then Free", tone: "neutral" });
+    expect(planStatus(trial(5), FMT)).toEqual({ text: "It ends Oct 16, then you move to Free.", tone: "neutral" });
     expect(planStatus(trial(2), FMT).tone).toBe("warn");
-    expect(planStatus(trial(0), FMT).text).toBe("Your trial ends today, then you move to Free");
+    expect(planStatus(trial(0), FMT).text).toBe("It ends today, then you move to Free.");
   });
   it("shows the renewal date with the billing cadence", () => {
-    expect(planStatus(sub(), FMT).text).toBe("Yearly · Renews Mar 2, 2027");
-    expect(planStatus(sub({ interval: "month", periodEnd: "2026-11-02T00:00:00Z" }), FMT).text).toBe("Monthly · Renews Nov 2");
+    expect(planStatus(sub(), FMT).text).toBe("Billed yearly. Renews Mar 2, 2027.");
+    expect(planStatus(sub({ interval: "month", periodEnd: "2026-11-02T00:00:00Z" }), FMT).text).toBe("Billed monthly. Renews Nov 2.");
   });
   it("shows the end date once cancelled", () => {
-    expect(planStatus(sub({ cancelAtPeriodEnd: true }), FMT)).toEqual({ text: "Cancels on Mar 2, 2027", tone: "warn" });
+    expect(planStatus(sub({ cancelAtPeriodEnd: true }), FMT)).toEqual({ text: "Cancelled. You keep it until Mar 2, 2027.", tone: "warn" });
   });
   it("puts a payment problem first", () => {
-    expect(planStatus(sub({ status: "past_due", cancelAtPeriodEnd: true }), FMT)).toEqual({ text: "Payment issue — update your payment method", tone: "neg" });
+    expect(planStatus(sub({ status: "past_due", cancelAtPeriodEnd: true }), FMT)).toEqual({ text: "Your last payment didn't go through. Update your payment method to keep it.", tone: "neg" });
   });
   it("explains operator and fallback accounts without plan dates", () => {
-    expect(planStatus(me({ plan: "desk", source: "operator" }), FMT).text).toBe("The account that runs the desk");
-    expect(planStatus(me({ plan: "desk", source: "fallback" }), FMT).text).toBe("Every feature is available right now");
+    expect(planStatus(me({ plan: "desk", source: "operator" }), FMT).text).toBe("This account runs the desk, so no monthly limits apply.");
+    expect(planStatus(me({ plan: "desk", source: "fallback" }), FMT).text).toBe("Every feature is available right now, with no monthly limits.");
   });
 });
 
@@ -78,18 +75,19 @@ describe("planStatus", () => {
 const LIMITS = { analysis: 3, deep: 0, chat: 15, sweep: 0, update: 1 };
 
 describe("meterRows", () => {
-  it("phrases usage as 'x of y' and hides meters the plan doesn't include", () => {
+  it("names each allowance and hides meters the plan doesn't include", () => {
     const free = me({ plan: "free", source: "free", status: "free", usage: { analysis: 2, chat: 9 } }, { limits: LIMITS });
     const rows = meterRows(free);
     expect(rows.map((r) => r.meter)).toEqual(["analysis", "chat", "update"]);
-    expect(rows[0]).toMatchObject({ label: "2 of 3 deep dives", left: 1 });
-    expect(rows[1].label).toBe("9 of 15 chat messages");
-    expect(rows[2].label).toBe("0 of 1 refresh");
+    expect(rows[0]).toMatchObject({ name: "Deep dives", used: 2, limit: 3, left: 1 });
+    expect(rows[1]).toMatchObject({ name: "Chat messages", used: 9, limit: 15 });
+    expect(rows[2]).toMatchObject({ name: "Refreshes", used: 0, limit: 1 });
+    expect(rows.every((r) => r.help.length > 0)).toBe(true);
   });
   it("never prints more used than the limit", () => {
     const rows = meterRows(sub({ usage: { analysis: 31 } }));
     const limit = PLANS.pro.limits.analysis;
-    expect(rows[0]).toMatchObject({ used: limit, left: 0, label: `${limit} of ${limit} deep dives` });
+    expect(rows[0]).toMatchObject({ used: limit, limit, left: 0 });
   });
   it("is empty for unmetered accounts", () => {
     expect(meterRows(me({ plan: "desk", source: "operator" }))).toEqual([]);
