@@ -4,10 +4,8 @@ import { Move, PriceText } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import type { Idea, PriceSeries } from "@/lib/marketTypes";
 import { tickerTag } from "@/lib/displayName";
-import { sinceFlag, standing } from "./brief";
+import { sentence, sinceFlag, standing } from "./brief";
 import s from "./Ideas.module.css";
-
-const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
  * One idea, one line: what it is, the call, and how it has gone. The detail

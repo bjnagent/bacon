@@ -22,6 +22,9 @@ export function actOn(o: Pick<Idea, "symbol" | "ticker" | "name">): string {
   return (o.ticker || o.symbol || o.name).trim();
 }
 
+/** "est. $5.79" → "Est. $5.79", where it starts a line. */
+export const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 /** What to call an idea in a sentence or on a button: "FRO", "Copper". */
 export function callIt(o: Pick<Idea, "symbol" | "ticker" | "name" | "cls">): string {
   return shortName(o.ticker || o.symbol, o.cls) || o.name;

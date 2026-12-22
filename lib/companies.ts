@@ -65,11 +65,12 @@ export function matchCompanies(list: Company[], raw: string, limit = 6): Company
 
 /**
  * Should these names come before the typed text read as a ticker? Yes when a
- * whole word matches ("nike") or it is too long to be a ticker ("micros"), so
- * Enter opens the company; no for "tan", which is a fund as well as Tango.
+ * whole word matches ("nike") or it is long for a ticker ("micro"), so Enter
+ * opens the company; no for "tan", which is a fund as well as Tango. A listed
+ * ticker always wins, however long.
  */
 export function namesLead(matches: Company[], raw: string): boolean {
   const q = plain(raw), sym = raw.trim().toUpperCase().replace(/\./g, "-");
   if (!q || !matches.length || matches[0].symbol === sym) return false;
-  return rank(matches[0], q, sym) === 1 || (q.length >= 6 && rank(matches[0], q, sym) === 2);
+  return rank(matches[0], q, sym) === 1 || (q.length >= 5 && rank(matches[0], q, sym) === 2);
 }

@@ -34,7 +34,7 @@ describe("NamesList", () => {
     const { row } = mount();
     expect(row("NVDA").textContent).toContain("$183.70");
     expect(row("NVDA").textContent).toContain("+1.7%");
-    expect(row("NVDA").textContent).toContain("Constructive");
+    expect(row("NVDA").textContent).toContain("Positive");
     expect(row("Copper").textContent).toContain("No price");
     expect(row("Copper").textContent).not.toMatch(/\d/);
   });

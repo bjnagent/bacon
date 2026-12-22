@@ -152,7 +152,7 @@ describe("nightlyLine", () => {
 
 describe("small helpers", () => {
   it("names each stance, and never guesses one before the first read", () => {
-    expect(leanWord("constructive")).toBe("Constructive");
+    expect(leanWord("constructive")).toBe("Positive");
     expect(leanWord("limited-data")).toBe("Limited data");
     expect(leanWord(null)).toBeNull();
     expect(leanWord("something else")).toBeNull();

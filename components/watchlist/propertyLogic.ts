@@ -61,7 +61,7 @@ export function commonQuarter(markets: Pick<Market, "stats">[]): string | null {
 /** Stance as a plain word, from the verdict's head word, falling back to the stored stance. */
 export function outlookStance(o: Pick<Outlook, "verdict" | "stance">): string {
   const head = (o.verdict || "").trim().toLowerCase();
-  if (head.startsWith("buy")) return "Constructive";
+  if (head.startsWith("buy")) return "Positive";
   if (head.startsWith("avoid") || head.startsWith("sell")) return "Cautious";
   if (head.startsWith("hold")) return "Mixed";
   return leanWord(o.stance) ?? "Limited data";

@@ -16,7 +16,7 @@ export const isPending = (r: { id: string }) => r.id.startsWith("tmp-");
 /** The stance as a plain word, or null when the name hasn't been read yet (never a guess). */
 export function leanWord(lean: string | null | undefined): string | null {
   switch (lean) {
-    case "constructive": return "Constructive";
+    case "constructive": return "Positive";
     case "mixed": return "Mixed";
     case "cautious": return "Cautious";
     case "limited-data": return "Limited data";

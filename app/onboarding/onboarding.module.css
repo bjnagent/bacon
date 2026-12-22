@@ -33,8 +33,8 @@
 .addRow { display: flex; gap: 8px; }
 .addRow :global(.ui-btn) { min-height: 52px; flex-shrink: 0; }
 .input { min-height: 52px; font-size: 17px; flex: 1; min-width: 0; }
-.ticker { text-transform: uppercase; }
-.ticker::placeholder { text-transform: none; }
+
+
 .fieldError { color: var(--neg); font-size: 14px; font-weight: 560; margin-top: -8px; }
 
 .groupLabel { font-size: 17px; font-weight: 720; font-stretch: 104%; letter-spacing: -0.008em; margin-top: 8px; margin-bottom: -9px; }

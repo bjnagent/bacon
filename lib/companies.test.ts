@@ -41,7 +41,8 @@ describe("namesLead", () => {
   it("lets Enter open the company someone named, but never takes over a possible ticker", () => {
     expect(lead("nike")).toBe(true);
     expect(lead("ford")).toBe(true);
-    expect(lead("micros")).toBe(true);
+    expect(lead("micro")).toBe(true);
+    expect(lead("googl")).toBe(false);
     expect(lead("tan")).toBe(false);
     expect(lead("NVDA")).toBe(false);
     expect(lead("zzzz")).toBe(false);

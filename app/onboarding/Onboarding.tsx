@@ -5,6 +5,10 @@ import { Check, Plus, X } from "lucide-react";
 import BaconMark from "@/components/BaconMark";
 import { Button, Callout, Switch } from "@/components/ui";
 import { apiFetch } from "@/lib/client/api";
+import { CompanyMatches } from "@/components/CompanyMatches";
+import { useCompanies } from "@/lib/client/companies";
+import { namesLead, type Company } from "@/lib/companies";
+import { shortName, tickerTag } from "@/lib/displayName";
 import { SUGGESTED_THEMES } from "@/lib/lenses";
 import { track } from "@/lib/track";
 import { STARTERS, guessClass, normaliseSymbol, saveEach, type Name } from "./steps";
@@ -19,7 +23,7 @@ type Notice = { tone: "warn" | "neg"; text: string } | null;
 const NAMES = 0, THEMES = 1, DONE = 2;
 
 const STEPS = [
-  { title: "Which names do you follow?", sub: "Bacon re-checks them every night and tells you when something changes." },
+  { title: "Which names do you follow?", sub: "Your brief is written around them, and Bacon follows their news." },
   { title: "Any themes to watch?", sub: "Each night Bacon looks for ideas inside them, as well as across the wider market." },
   { title: "You’re set", sub: "Your first brief is next. After that, a new one is ready every morning." },
 ] as const;
@@ -69,9 +73,16 @@ export default function Onboarding({ next }: { next: string }) {
   const addTicker = (e?: FormEvent) => {
     e?.preventDefault();
     if (!ticker.trim()) return;
+    if (namesLead(companies, ticker)) { addCompany(companies[0]); return; }
     const sym = normaliseSymbol(ticker);
     if (!sym) { setTickerErr("Use the ticker symbol, like AAPL, BRK.B or BTC-USD."); return; }
     if (!names.some((n) => n.sym === sym)) setNames((xs) => [...xs, { sym, cls: guessClass(sym) }]);
+    setTicker("");
+    setTickerErr(null);
+  };
+  const companies = useCompanies(ticker, step === NAMES);
+  const addCompany = (c: Company) => {
+    if (!names.some((n) => n.sym === c.symbol)) setNames((xs) => [...xs, { sym: c.symbol, cls: "Equity / Stock" }]);
     setTicker("");
     setTickerErr(null);
   };
@@ -163,27 +174,29 @@ export default function Onboarding({ next }: { next: string }) {
           {step === NAMES && (
             <div className={s.body}>
               <form className={s.addRow} onSubmit={addTicker} noValidate>
-                <label htmlFor="ob-ticker" className="sr-only">Ticker symbol</label>
+                <label htmlFor="ob-ticker" className="sr-only">Company or ticker</label>
                 <input
-                  id="ob-ticker" className={`ui-input ${s.input} ${s.ticker}`} placeholder="Add a ticker, like AAPL"
-                  value={ticker} onChange={(e) => { setTicker(e.target.value); setTickerErr(null); }} maxLength={20}
-                  autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="done"
+                  id="ob-ticker" className={`ui-input ${s.input}`} placeholder="Company or ticker"
+                  value={ticker} onChange={(e) => { setTicker(e.target.value); setTickerErr(null); }} maxLength={40}
+                  autoComplete="off" autoCapitalize="words" autoCorrect="off" spellCheck={false} enterKeyHint="done"
                   aria-invalid={tickerErr ? true : undefined} aria-describedby={tickerErr ? "ob-ticker-err" : undefined}
                 />
                 <Button type="submit" size="lg" disabled={!ticker.trim()}>Add</Button>
               </form>
               {tickerErr && <p id="ob-ticker-err" className={s.fieldError}>{tickerErr}</p>}
 
+              <CompanyMatches matches={companies} typed={ticker} onPick={addCompany} />
+
               {typedNames.length > 0 && (
                 <div className={s.picks} role="group" aria-label="Names you added">
-                  {typedNames.map((n) => <Pick key={n.sym} on remove label={n.sym} onClick={() => toggleName(n)} />)}
+                  {typedNames.map((n) => <Pick key={n.sym} on remove label={shortName(n.sym, n.cls)} onClick={() => toggleName(n)} />)}
                 </div>
               )}
 
               <h2 className={s.groupLabel}>Or start with a few that many people follow</h2>
               <div className={s.picks} role="group" aria-label="Widely followed names">
                 {STARTERS.map(({ name, ...n }) => (
-                  <Pick key={n.sym} on={names.some((x) => x.sym === n.sym)} label={name} sym={n.sym} onClick={() => toggleName(n)} />
+                  <Pick key={n.sym} on={names.some((x) => x.sym === n.sym)} label={name} sym={tickerTag(n.sym, name)} onClick={() => toggleName(n)} />
                 ))}
               </div>
               <p className={s.aside}>This is a starting list. Nothing on it is a recommendation.</p>

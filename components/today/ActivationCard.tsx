@@ -105,7 +105,7 @@ export default function ActivationCard({
       key: "tracked",
       done: state.tracked,
       label: "Track a name",
-      hint: "Bacon checks it every night and puts it at the top of tomorrow’s brief when something changes.",
+      hint: "Bacon follows its news and brings it into your brief when something changes.",
       cta: state.tracked || !firstIdea ? null : {
         text: `Track ${shortName(firstIdea.sym, firstIdea.cls)}`,
         run: () => { track("action", "checklist-track", firstIdea.sym); onTrack(firstIdea.sym, firstIdea.cls); },

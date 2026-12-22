@@ -39,7 +39,7 @@ describe("formatting", () => {
 
 describe("outlook", () => {
   it("reads the stance from the verdict's head word", () => {
-    expect(outlookStance({ verdict: "Buy — supply is tight", stance: "mixed" })).toBe("Constructive");
+    expect(outlookStance({ verdict: "Buy — supply is tight", stance: "mixed" })).toBe("Positive");
     expect(outlookStance({ verdict: "Avoid for now", stance: "mixed" })).toBe("Cautious");
     expect(outlookStance({ verdict: "Hold", stance: "constructive" })).toBe("Mixed");
     expect(outlookStance({ verdict: "", stance: "cautious" })).toBe("Cautious");

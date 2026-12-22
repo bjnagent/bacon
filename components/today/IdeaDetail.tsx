@@ -7,7 +7,7 @@ import { PriceChart } from "@/components/charts/PriceChart";
 import { formatPrice, type Idea, type MarketClock, type PriceSeries } from "@/lib/marketTypes";
 import { tickerTag } from "@/lib/displayName";
 import { evaluateTrigger } from "@/lib/triggers";
-import { callIt, sinceFlag, standing, triggerView } from "./brief";
+import { callIt, sentence, sinceFlag, standing, triggerView } from "./brief";
 import s from "./Ideas.module.css";
 
 const shortDate = (iso: string) => {
@@ -91,7 +91,7 @@ export default function IdeaDetail({ idea, series, clock, tracked, inert, onOpen
         )}
         {idea.confirm && <Fact label="Confirms it">{idea.confirm}</Fact>}
         {idea.kill && <Fact label="Kills it">{idea.kill}</Fact>}
-        {idea.target && <Fact label="Target">{idea.target}</Fact>}
+        {idea.target && <Fact label="Target">{sentence(idea.target)}</Fact>}
         {idea.horizon && <Fact label="Time frame">{idea.horizon}</Fact>}
         {idea.entry && <Fact label="Entry">{idea.entry}</Fact>}
         {idea.stop && <Fact label="Stop">{idea.stop}</Fact>}
