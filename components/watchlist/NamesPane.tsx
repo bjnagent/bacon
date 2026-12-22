@@ -1,54 +1,97 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Plus, Check, WifiOff, RefreshCw } from "lucide-react";
-import { Section, Button, Chip, Callout, EmptyState, Sheet, toast } from "@/components/ui";
+import { ChevronDown, CircleAlert, MessageCircle, NotebookPen, Plus, RefreshCw, Trash2, WifiOff } from "lucide-react";
+import { Button, Callout, Chip, EmptyState, Sheet, toast } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
+import { useMedia } from "@/components/analyze/useMedia";
 import { apiFetch, ApiError, useApi } from "@/lib/client/api";
+import { refreshSeries, useMarket, useSeries } from "@/lib/client/market";
 import { invalidate } from "@/lib/clientCache";
-import { openPaywall } from "@/lib/client/paywall";
-import { relTime } from "@/lib/lenses";
+import type { DailyBriefResponse } from "@/lib/marketTypes";
 import type { ScoutPickRow, ThemeRow, WatchRow } from "@/lib/types";
-import { NamesList, NamesSkeleton } from "./NamesList";
-import NameSheet from "./NameSheet";
 import AddNameSheet, { useWatchlistCap } from "./AddNameSheet";
-import FreshFinds from "./FreshFinds";
+import { NamesList, TableSkeleton, WIDE } from "./NamesList";
+import NotesSheet from "./NotesSheet";
+import OutOfRefreshes from "./OutOfRefreshes";
+import type { MenuItem } from "./RowMenu";
 import ThemesSection, { type SettingsData } from "./ThemesSection";
-import { useQuotes } from "./useQuotes";
+import WorthALook from "./WorthALook";
 import { useEvent } from "./useEvent";
-import { POPULAR, plural, quoteKey, type NameRow } from "./logic";
+import {
+  checkAllPlan, classFilters, leanWord, nameOf, nightlyLine, oneRefreshHint, plural, POPULAR, priceKey, readSort, sameThing, sortRows, SORTS, writeSort,
+  type NameRow, type SortKey,
+} from "./logic";
 import s from "./Watchlist.module.css";
 
 type Editable = Pick<WatchRow, "thesis" | "conviction" | "note">;
 
+/** The order of the list. A native select, so it is the platform's own picker on a phone. */
+function SortPicker({ value, onChange }: { value: SortKey; onChange: (v: SortKey) => void }) {
+  return (
+    <label className={s.sort}>
+      <span className="sr-only">Sort by</span>
+      <span className={s.sortText} aria-hidden="true">{SORTS.find((o) => o.value === value)?.label}<ChevronDown /></span>
+      <select value={value} onChange={(e) => onChange(e.target.value as SortKey)}>
+        {SORTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
 /**
  * The names half of the Watchlist tab. Membership comes from the shell
- * (app.watchlist — shared with every "Track" button in the app); this pane
+ * (app.watchlist, shared with every "Track" button in the app); this pane
  * layers local edits on top until the next refetch confirms them.
  */
-export default function NamesPane({ addOpen, onAdd, onAddClose, refreshNonce }: {
+export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecked, refreshNonce }: {
+  active: boolean;
   addOpen: boolean;
   onAdd: () => void;
   onAddClose: () => void;
+  /** A name's news was just checked (ISO time), so the page can say so. */
+  onChecked: (at: string) => void;
   refreshNonce: number;
 }) {
   const app = useApp();
   const cap = useWatchlistCap();
+  const wide = useMedia(WIDE);
 
   // Field-level edits (thesis, conviction, note, a fresh update) since the
   // shell last fetched the list. Cleared after a refetch, which then carries them.
   const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>({});
-  const [refreshing, setRefreshing] = useState<Record<string, boolean>>({});
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [checking, setChecking] = useState<Record<string, boolean>>({});
+  const [notesId, setNotesId] = useState<string | null>(null);
 
   const rows: NameRow[] = useMemo(
     () => app.watchlist.map((w) => ({ ...(w as NameRow), ...patches[w.id] })),
     [app.watchlist, patches],
   );
-  const open = openId ? rows.find((r) => r.id === openId) ?? null : null;
+  const notes = notesId ? rows.find((r) => r.id === notesId) ?? null : null;
 
-  const quoteKeys = useMemo(() => rows.map((r) => quoteKey(r.symbol, r.asset_class)).filter((k): k is string => !!k), [rows]);
-  const { quotes, refresh: refreshQuotes } = useQuotes(quoteKeys);
+  // ---- prices, and which names this morning's brief is about --------------------
+  const keys = useMemo(() => app.watchlist.map((w) => priceKey(w.symbol, w.asset_class)), [app.watchlist]);
+  const prices = useSeries(keys);
+  useEffect(() => { if (active) refreshSeries(keys); }, [active, keys]);
+  const priceOf = useCallback((r: NameRow) => prices.get(priceKey(r.symbol, r.asset_class)), [prices]);
+  const clock = useMarket().data?.clock ?? null;
+  const brief = useApi<DailyBriefResponse>("/api/brief", 5 * 60_000).data?.brief;
+  // Compared by instrument, not spelling: the brief files copper as HG=F, a member may track HG.
+  const briefKeys = useMemo(() => new Set((brief?.items ?? []).map((o) => sameThing(o.symbol ?? o.ticker, o.cls))), [brief]);
+  const inBrief = useCallback((r: NameRow) => briefKeys.has(sameThing(r.symbol, r.asset_class)), [briefKeys]);
+
+  // ---- order and filter -----------------------------------------------------------
+  // The list only renders once the names have loaded in the browser, so reading
+  // storage here can't disagree with the server's markup.
+  const [sort, setSort] = useState<SortKey>(readSort);
+  const pickSort = (v: SortKey) => { setSort(v); writeSort(v); };
+  const [picked, setPicked] = useState<string | null>(null);
+  const filters = useMemo(() => classFilters(rows), [rows]);
+  const cls = filters.some((f) => f.value === picked) ? picked : null;
+  const shown = useMemo(
+    () => sortRows(cls ? rows.filter((r) => r.asset_class === cls) : rows, sort, (r) => priceOf(r)?.changePct),
+    [rows, cls, sort, priceOf],
+  );
 
   const themesApi = useApi<{ themes?: ThemeRow[] }>("/api/themes", 60_000);
   const settingsApi = useApi<SettingsData>("/api/settings", 60_000);
@@ -65,9 +108,8 @@ export default function NamesPane({ addOpen, onAdd, onAddClose, refreshNonce }: 
       await refreshWatchlist();
       setPatches({});
     })();
-    void refreshQuotes();
     void refreshPicks();
-  }, [refreshNonce, refreshWatchlist, refreshQuotes, refreshPicks]);
+  }, [refreshNonce, refreshWatchlist, refreshPicks]);
 
   const patchRow = useCallback((id: string, p: Partial<WatchRow>) => {
     setPatches((all) => ({ ...all, [id]: { ...all[id], ...p } }));
@@ -84,15 +126,16 @@ export default function NamesPane({ addOpen, onAdd, onAddClose, refreshNonce }: 
       return true;
     } catch (err) {
       patchRow(row.id, before);
-      toast.error(err instanceof Error ? err.message : "Couldn't save that — try again.");
+      toast.error(err instanceof Error ? err.message : "Couldn’t save that. Try again.");
       return false;
     }
   }, [patchRow]);
 
+  // ---- checking the news: one name, or all of them -----------------------------------
   type Outcome = "ok" | "fail" | "upgrade";
-  const refreshUpdate = useCallback(async (row: NameRow, quiet = false): Promise<Outcome> => {
-    if (refreshing[row.id]) return "fail";
-    setRefreshing((m) => ({ ...m, [row.id]: true }));
+  const check = useCallback(async (row: NameRow, quiet = false): Promise<Outcome> => {
+    if (checking[row.id]) return "fail";
+    setChecking((m) => ({ ...m, [row.id]: true }));
     try {
       const d = await apiFetch<{ update?: { update: string; watch: string; lean: string | null; leanReason: string; last_scan_at: string } }>(
         "/api/track-update", { body: { id: row.id, symbol: row.symbol, assetClass: row.asset_class } },
@@ -102,51 +145,55 @@ export default function NamesPane({ addOpen, onAdd, onAddClose, refreshNonce }: 
         update_text: d.update.update, watch_text: d.update.watch, lean: d.update.lean,
         lean_reason: d.update.leanReason, status: "ok", last_scan_at: d.update.last_scan_at,
       });
+      onChecked(d.update.last_scan_at);
       invalidate("/api/watchlist");
-      if (!quiet) toast(`${row.symbol} is up to date`);
+      if (!quiet) toast(`Checked the news on ${nameOf(row)}`);
       return "ok";
     } catch (err) {
       if (err instanceof ApiError && err.isUpgrade) return "upgrade"; // the paywall is already up
       if (err instanceof ApiError && err.status >= 500) patchRow(row.id, { status: "error" });
-      if (!quiet) toast.error(err instanceof Error ? err.message : "Couldn't refresh that update.");
+      if (!quiet) toast.error(err instanceof Error ? err.message : `Couldn’t check the news on ${nameOf(row)}. Try again.`);
       return "fail";
     } finally {
-      setRefreshing((m) => { const n = { ...m }; delete n[row.id]; return n; });
+      setChecking((m) => { const n = { ...m }; delete n[row.id]; return n; });
       if (!quiet) void app.refreshMe(); // the "refreshes left" count moved (or was refunded)
     }
-  }, [refreshing, patchRow, app]);
+  }, [checking, patchRow, onChecked, app]);
 
-  // "Refresh all": the stalest names first, never more than the refreshes left
-  // — the nightly check already covers everything, so this is a top-up.
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const closeBulk = useEvent(() => setBulkOpen(false));
-  const closeName = useEvent(() => setOpenId(null));
   const left = app.remaining("update");
-  const realRows = rows.filter((r) => !r.id.startsWith("tmp-"));
-  const bulkTargets = [...realRows]
-    .sort((a, b) => (a.last_scan_at ?? "").localeCompare(b.last_scan_at ?? ""))
-    .slice(0, left == null ? realRows.length : left);
-  const anyRefreshing = Object.keys(refreshing).length > 0;
-  const lastChecked = realRows.reduce<string | null>((m, r) => (r.last_scan_at && (!m || r.last_scan_at > m) ? r.last_scan_at : m), null);
+  const all = checkAllPlan(rows, left);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const closeConfirm = useEvent(() => setConfirmAll(false));
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
 
-  const refreshAll = async () => {
-    setBulkOpen(false);
-    const targets = bulkTargets;
+  const checkAll = async () => {
+    setConfirmAll(false);
+    const { targets } = all;
     let ok = 0, failed = 0;
+    setBulk({ done: 0, total: targets.length });
     // Two at a time: quick enough, and gentle on the provider and the daily cap.
     for (let i = 0; i < targets.length; i += 2) {
-      const res = await Promise.all(targets.slice(i, i + 2).map((r) => refreshUpdate(r, true)));
+      const res = await Promise.all(targets.slice(i, i + 2).map((r) => check(r, true)));
       ok += res.filter((x) => x === "ok").length;
       failed += res.filter((x) => x === "fail").length;
+      setBulk({ done: Math.min(i + 2, targets.length), total: targets.length });
       if (res.includes("upgrade")) break;
     }
+    setBulk(null);
     void app.refreshMe();
-    if (ok) toast(`${plural(ok, "name")} refreshed${failed ? ` · ${failed} couldn't be` : ""}`);
-    else if (failed) toast.error("Couldn't refresh those — try again in a minute.");
+    if (ok) toast(`Checked the news on ${plural(ok, "name")}${failed ? `. ${failed} didn’t work and cost nothing.` : ""}`);
+    else if (failed) toast.error("Couldn’t check the news just now. Try again in a minute.");
   };
 
-  // Undo after removal: re-track, then restore what the member had written
-  // once the new row (with its new id) arrives from the server.
+  const checkAllButton = left === 0 && !bulk ? <OutOfRefreshes /> : (
+    <Button size="sm" variant="tonal" className={s.checkAll} icon={<RefreshCw />} loading={!!bulk} disabled={!all.targets.length} onClick={() => setConfirmAll(true)}>
+      {bulk ? `Checking ${Math.min(bulk.done + 1, bulk.total)} of ${bulk.total}` : all.label}
+    </Button>
+  );
+
+  // ---- removing, with undo ---------------------------------------------------------------
+  // Undo re-tracks, then restores what the member had written once the new row
+  // (with its new id) arrives from the server.
   const restoring = useRef<{ symbol: string; fields: Partial<Editable> } | null>(null);
   useEffect(() => {
     const r = restoring.current;
@@ -163,20 +210,18 @@ export default function NamesPane({ addOpen, onAdd, onAddClose, refreshNonce }: 
 
   // The Undo action runs seconds later, after the shell's watchlist (and with
   // it trackSymbol, which skips names it believes are already tracked) has
-  // moved on — so it must call the CURRENT shell API, not the one captured
-  // when the toast was raised.
+  // moved on, so it must call the CURRENT shell API, not the one captured when
+  // the toast was raised.
   const appRef = useRef(app);
   useEffect(() => { appRef.current = app; }, [app]);
 
   const remove = useCallback(async (row: NameRow) => {
-    const ok = await app.untrackSymbol(row.symbol);
-    if (!ok) return;
-    setOpenId(null);
+    if (!(await app.untrackSymbol(row.symbol))) return;
     const fields: Partial<Editable> = {};
     if (row.thesis) fields.thesis = row.thesis;
     if (row.note) fields.note = row.note;
     if (row.conviction) fields.conviction = row.conviction;
-    toast(`${row.symbol} removed`, {
+    toast(`Removed ${nameOf(row)}`, {
       action: {
         label: "Undo",
         run: () => {
@@ -187,101 +232,105 @@ export default function NamesPane({ addOpen, onAdd, onAddClose, refreshNonce }: 
     });
   }, [app]);
 
-  const themeLabels = (themesApi.data?.themes ?? []).map((t) => t.label);
-  const loading = !app.watchlistLoaded;
-  const empty = app.watchlistLoaded && rows.length === 0;
-  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  const ask = (row: NameRow) => app.openChat({
+    kind: "tracked", asset: row.symbol, cls: row.asset_class, thesis: row.thesis || undefined, update: row.update_text || undefined,
+    title: nameOf(row), sub: "On your watchlist",
+    notes: [row.lean_reason && `Latest read: ${leanWord(row.lean) ?? "none"}. ${row.lean_reason}`, row.watch_text && `What to watch: ${row.watch_text}`].filter(Boolean).join("\n") || undefined,
+  });
 
-  const names = loading ? (
-    <NamesSkeleton />
-  ) : empty ? (
-    offline ? (
-      <Callout tone="warn" icon={<WifiOff />}>
-        You&apos;re offline, so your watchlist can&apos;t load right now.
-        <div style={{ marginTop: 8 }}><Button size="sm" onClick={() => void app.refreshWatchlist()}>Try again</Button></div>
-      </Callout>
-    ) : (
-      <div className="ui-card">
-        <EmptyState
-          icon={<Bookmark />}
-          title="Start your watchlist"
-          body="Bacon re-reads every name you track each night and tells you what changed — the lean, the latest development and what to watch next."
-          actions={<Button variant="primary" icon={<Plus />} onClick={onAdd}>Add a name</Button>}
-        />
-        <div className={s.start}>
-          <p className={`t-caption ${s.startLabel}`}>Or start with a popular one</p>
-          <div className={s.startChips}>
-            {POPULAR.map((p) => {
-              const on = app.isTracked(p.symbol);
-              return (
-                <Chip key={p.symbol} pressed={on} icon={on ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />} onClick={() => { if (!on) void app.trackSymbol(p.symbol, p.cls); }}>
-                  {p.symbol}
-                </Chip>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    )
+  const menu = (row: NameRow): MenuItem[] => [
+    { id: "notes", label: "Your notes", hint: "Bacon’s last read, your thesis and position", icon: <NotebookPen />, run: () => setNotesId(row.id) },
+    { id: "check", label: "Check the news now", hint: oneRefreshHint(left), icon: <RefreshCw />, disabled: !!checking[row.id], run: () => void check(row) },
+    { id: "ask", label: `Ask Bacon about ${nameOf(row)}`, icon: <MessageCircle />, run: () => ask(row) },
+    { id: "remove", label: "Remove from watchlist", icon: <Trash2 />, run: () => void remove(row) },
+  ];
+
+  // ---- what the member sees ------------------------------------------------------------------
+  const sweep = settingsApi.data?.settings?.scout_interval_minutes;
+  const nightlyOn = settingsApi.data ? (sweep ?? 0) > 0 : null;
+  const included = app.can("personal_brief");
+  const nightly = nightlyLine(rows.length, included, nightlyOn);
+  const failed = app.watchlistError && rows.length === 0;
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  const anyMarked = shown.some(inBrief);
+
+  const list = !app.watchlistLoaded ? (
+    <TableSkeleton />
+  ) : failed ? (
+    <Callout tone={offline ? "neutral" : "neg"} icon={offline ? <WifiOff /> : <CircleAlert />}>
+      <strong>{offline ? "You’re offline." : "Couldn’t load your watchlist."}</strong> {offline ? "Your names will be here when you’re back." : "Your names are safe. Try again in a moment."}
+      <div className={s.calloutActions}><Button size="sm" onClick={() => void app.refreshWatchlist()}>Try again</Button></div>
+    </Callout>
+  ) : !rows.length ? (
+    <EmptyState
+      title="Track your first name"
+      body="Each one shows up here with its price, its last move and what Bacon makes of the news. Start with one of these, or add any ticker, coin or currency pair."
+      actions={<>
+        {POPULAR.map((p) => <Chip key={p.symbol} icon={<Plus aria-hidden="true" />} onClick={() => void app.trackSymbol(p.symbol, p.cls)}>{nameOf({ symbol: p.symbol, asset_class: p.cls })}</Chip>)}
+        <Chip onClick={onAdd}>Something else</Chip>
+      </>}
+    />
   ) : (
     <div>
-      <div className={s.listBar}>
-        <span className="t-caption">{anyRefreshing ? "Refreshing…" : lastChecked ? `Last checked ${relTime(lastChecked)}` : "Not checked yet"}</span>
-        <Button size="sm" variant="ghost" icon={<RefreshCw />} disabled={anyRefreshing || realRows.length === 0} onClick={() => setBulkOpen(true)}>Refresh all</Button>
+      {filters.length > 0 && (
+        <div className={`hscroll ${s.filters}`} role="group" aria-label="Show">
+          <Chip pressed={!cls} onClick={() => setPicked(null)}>All {rows.length}</Chip>
+          {filters.map((f) => <Chip key={f.value} pressed={cls === f.value} onClick={() => setPicked(f.value)}>{f.label} {f.count}</Chip>)}
+        </div>
+      )}
+      <NamesList
+        rows={shown} get={priceOf} loading={prices.loading} clock={clock} checking={checking} inBrief={inBrief}
+        tonight={included && nightlyOn === true} menu={menu} onOpen={(r) => app.openName(r.symbol, r.asset_class)}
+      />
+      <div className={s.listFoot}>
+        {!wide && checkAllButton}
+        <p>
+          {anyMarked && <><span className={s.key} aria-hidden="true" />In today’s brief. </>}
+          {nightly}{cap.max != null && ` You’re using ${cap.used} of ${plural(cap.max, "name")}.`}
+        </p>
       </div>
-      <NamesList rows={rows} quotes={quotes} refreshing={refreshing} onOpen={setOpenId} />
-      <p className={s.listFoot}>
-        Crypto is live via Coinbase; stocks and ETFs show the last close (delayed). No prices for FX, commodities or rates.
-        {cap.max != null && ` ${cap.used} of ${cap.max} names on your plan.`}
-      </p>
     </div>
   );
 
   return (
     <>
-      <div className={s.layout}>
-        <div className={s.areaNames}><Section>{names}</Section></div>
-        <div className={s.areaFinds}><FreshFinds picksApi={picksApi} settingsApi={settingsApi} themes={themeLabels} /></div>
-        <div className={s.areaThemes}><ThemesSection themesApi={themesApi} settingsApi={settingsApi} /></div>
+      <div className={s.tools}>
+        {rows.length > 1 && <SortPicker value={sort} onChange={pickSort} />}
+        {wide && rows.length > 0 && checkAllButton}
+      </div>
+      <div className={s.body}>
+        {list}
+        <div className={s.lower}>
+          <WorthALook picksApi={picksApi} nightlyOn={nightlyOn} themes={(themesApi.data?.themes ?? []).map((t) => t.label)} />
+          <ThemesSection themesApi={themesApi} settingsApi={settingsApi} />
+        </div>
       </div>
 
-      {open && (
-        <NameSheet
-          key={open.id}
-          row={open}
-          quote={(() => { const k = quoteKey(open.symbol, open.asset_class); return k ? quotes[k] ?? null : null; })()}
-          refreshing={!!refreshing[open.id]}
-          onClose={closeName}
-          onRefresh={() => void refreshUpdate(open)}
-          onSave={(p, what) => save(open, p, what)}
-          onRemove={() => remove(open)}
+      {notes && (
+        <NotesSheet
+          key={notes.id} row={notes} checking={!!checking[notes.id]}
+          onClose={() => setNotesId(null)} onCheck={() => void check(notes)}
+          onSave={(p, what) => save(notes, p, what)} onOpen={() => app.openName(notes.symbol, notes.asset_class)}
         />
       )}
       <AddNameSheet open={addOpen} onClose={onAddClose} />
       <Sheet
-        open={bulkOpen} onClose={closeBulk} title="Refresh every name?"
-        footer={left === 0 ? (
-          <div className={s.confirmActions}>
-            <Button onClick={() => setBulkOpen(false)}>Not now</Button>
-            <Button variant="primary" onClick={() => { setBulkOpen(false); openPaywall({ reason: "limit", meter: "update", plan: app.me?.plan.plan, suggested: "pro", resetsAt: app.me?.plan.resetsAt }); }}>See plans</Button>
+        open={confirmAll} onClose={closeConfirm} title="Check the news now?"
+        footer={
+          <div className={s.pair}>
+            <Button onClick={closeConfirm}>Not now</Button>
+            <Button variant="primary" onClick={() => void checkAll()}>Check {plural(all.targets.length, "name")}</Button>
           </div>
-        ) : (
-          <div className={s.confirmActions}>
-            <Button onClick={() => setBulkOpen(false)}>Cancel</Button>
-            <Button variant="primary" icon={<RefreshCw />} onClick={() => void refreshAll()}>Refresh {plural(bulkTargets.length, "name")}</Button>
-          </div>
-        )}
+        }
       >
-        <div className="stack">
-          <p className="t-callout">Bacon already re-reads every name each night. Refreshing now gets the latest read immediately and uses one refresh per name.</p>
-          {left === 0 ? (
-            <Callout tone="warn">You have no refreshes left this month.</Callout>
-          ) : left != null && bulkTargets.length < realRows.length ? (
-            <Callout>You have {plural(left, "refresh", "refreshes")} left this month, so the {plural(bulkTargets.length, "name")} checked longest ago will be refreshed.</Callout>
-          ) : left != null ? (
-            <p className="t-caption">Uses {bulkTargets.length} of your {left} refreshes left this month.</p>
-          ) : null}
-        </div>
+        <p className={s.confirmText}>
+          {left == null
+            ? `Bacon will look for news on ${plural(all.targets.length, "name")}.`
+            : all.targets.length < rows.length
+              ? `You have ${plural(left, "refresh", "refreshes")} left this month and each name uses one, so this checks the ${plural(all.targets.length, "name")} looked at longest ago.`
+              : `Each name uses one refresh, so this takes ${all.targets.length} of the ${left} you have left this month.`}
+          {" "}{nightly}
+        </p>
       </Sheet>
     </>
   );

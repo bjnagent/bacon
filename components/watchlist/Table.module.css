@@ -1,0 +1,94 @@
+/* The price table: Names and Property share these columns, so a name, a chart,
+   a level, a move and a one-line read sit in the same place on both. Wide
+   screens get the full table; below that each row folds to two lines with the
+   chart between, and nothing ever scrolls sideways. */
+
+.table { border-top: 2px solid var(--rule); }
+
+.row { position: relative; border-bottom: 1px solid var(--border); }
+
+/* ---------- compact (phones, tablets, narrow windows) ---------- */
+.head { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.row {
+  display: grid; align-items: center; column-gap: 12px; row-gap: 1px; min-height: 66px; padding: 9px 0;
+  grid-template-columns: minmax(0, 1fr) auto minmax(72px, auto) 36px;
+  grid-template-areas: "name spark price menu" "read read move menu";
+}
+.row[data-menu="false"] {
+  grid-template-columns: minmax(0, 1fr) auto minmax(108px, auto);
+  grid-template-areas: "name spark price" "read read move";
+}
+.name { grid-area: name; min-width: 0; display: flex; align-items: baseline; gap: 7px; }
+.spark { grid-area: spark; display: flex; justify-content: center; }
+.price { grid-area: price; text-align: right; font-size: 15.5px; font-weight: 660; line-height: 1.35; white-space: nowrap; }
+.move { grid-area: move; text-align: right; font-size: 14px; line-height: 1.4; white-space: nowrap; }
+.read { grid-area: read; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu { grid-area: menu; justify-self: end; margin-right: -9px; }
+
+.sym { min-width: 0; font-size: 16px; font-weight: 700; line-height: 1.35; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; max-width: 100%; }
+.sym[data-long] { flex-shrink: 1; }
+/* The name's button covers its whole row; the menu sits above it. */
+.sym::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-xs); }
+.sym:focus-visible { outline: none; }
+.sym:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sym:disabled { color: var(--text-2); }
+@media (hover: hover) { .row:hover .sym:not(:disabled) { text-decoration: underline; text-decoration-color: var(--yolk); text-decoration-thickness: 2.5px; text-underline-offset: 4px; } }
+.menu { position: relative; z-index: 1; }
+/* An open menu sits above the buttons of the rows below it. */
+.menu:has([aria-expanded="true"]) { z-index: 3; }
+
+.label { min-width: 0; font-size: 13.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.when { font-size: 12.5px; font-weight: 450; color: var(--text-3); font-stretch: 96%; }
+.lean { font-weight: 690; color: var(--text); }
+.lean + .text::before { content: " "; }
+.quiet { color: var(--text-3); font-weight: 450; }
+
+/* A phone has room for one long name or a name and its symbol, not both; a long
+   name takes a second line before it is cut. */
+@media (max-width: 599px) {
+  .sym[data-long] ~ .label:not([data-keep]) { display: none; }
+  .sym[data-long] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+  .table[data-two] .label { white-space: normal; line-height: 1.35; }
+}
+
+/* Yours, and in this morning's brief. */
+.mark { flex-shrink: 0; align-self: center; width: 9px; height: 9px; border-radius: 2.5px; background: var(--yolk); box-shadow: inset 0 0 0 1px rgba(20, 24, 27, 0.18); }
+
+/* Property: names are phrases, so the market sits on its own line everywhere. */
+.table[data-two] .name { flex-wrap: wrap; gap: 0 8px; }
+.table[data-two] .label { flex-basis: 100%; }
+
+.skel { display: inline-block; height: 13px; vertical-align: middle; }
+
+@media (min-width: 600px) and (max-width: 1079px) {
+  .row { column-gap: 22px; }
+}
+
+/* ---------- the full table ---------- */
+@media (min-width: 1080px) {
+  .head, .row, .row[data-menu="false"] {
+    grid-template-columns: minmax(130px, 1fr) 120px 104px 84px minmax(0, 2.5fr) 40px; column-gap: 24px;
+    grid-template-areas: "name spark price move read menu";
+  }
+  .row[data-menu="false"], .table[data-menu="false"] .head { grid-template-columns: minmax(190px, 1.2fr) 120px 116px 92px minmax(0, 2fr); grid-template-areas: "name spark price move read"; }
+  .head {
+    position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;
+    display: grid; align-items: center; min-height: 36px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-3);
+  }
+  .head > :nth-child(3), .head > :nth-child(4) { text-align: right; }
+  .row { min-height: 62px; padding: 8px 0; }
+  .name { flex-wrap: wrap; gap: 0 8px; }
+  .label { flex-basis: 100%; }
+  .spark { justify-content: flex-start; }
+  .price { font-size: 16px; }
+  .price .when { display: block; margin-top: -1px; }
+  .move { font-size: 15px; }
+  .read { padding-left: 10px; }
+  .head > :nth-child(5) { padding-left: 10px; }
+  .lean, .text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lean { font-size: 14.5px; }
+}
+@media (min-width: 1080px) and (max-width: 1219px) {
+  .head, .row { column-gap: 16px; grid-template-columns: minmax(110px, 1fr) 116px 96px 84px minmax(0, 2fr) 40px; }
+  .row[data-menu="false"], .table[data-menu="false"] .head { column-gap: 16px; grid-template-columns: minmax(150px, 1.2fr) 116px 112px 92px minmax(0, 2fr); }
+}

@@ -10,6 +10,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (isResponse(auth)) return auth;
 
   const { error } = await auth.sb.from("properties").delete().eq("id", id);
-  if (error) return fail(500, "Couldn't remove that property — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't remove that property. Try again.", { code: "db_error" });
   return NextResponse.json({ ok: true });
 }

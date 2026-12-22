@@ -73,7 +73,7 @@ const SECTIONS: LegalSection[] = [
       <p>
         Prices, movers, macro series, filings and headlines come from third parties. They may be delayed — closing prices
         are labelled as such — incomplete or wrong, and they aren&apos;t suitable for decisions that need real-time data.
-        Headlines are paraphrased and attributed to their source. Charts are provided by TradingView.
+        Headlines are paraphrased and attributed to their source. Bacon draws its own charts from those closing prices.
       </p>
     ),
   },

@@ -4,8 +4,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { askCheap } from "@/lib/ai";
 import { scoutPrompt, moversScoutPrompt, trackingUpdatePrompt, newsPrompt } from "@/lib/prompts";
 import { parseScout, parseTrackingUpdate, parseNews, type ScoutResult, type NewsResult } from "@/lib/parsers";
-import { MARKET_SOURCE, cleanTicker } from "@/lib/market";
-import { recordCalls, horizonToDays } from "@/lib/calls";
+import { MARKET_SOURCE } from "@/lib/market";
+import { callsFromBrief, recordCalls } from "@/lib/calls";
+import { getLevels, type Level } from "@/lib/levels";
 import { readMarketWide, fetchMarketWide, cacheMarketWide, type MarketWide } from "@/lib/snapshot";
 import { generateBrief, briefToRows, briefToDailyRow, splitVoices } from "@/lib/brief";
 import { sendBriefEmail, emailEnabled } from "@/lib/email";
@@ -16,6 +17,9 @@ import { getForecasts } from "@/lib/forecast";
 import { getForecastMemo, recordForecasts } from "@/lib/forecastRecord";
 import { getCachedSeries } from "@/lib/priceCache";
 import { notifyUser } from "@/lib/push";
+import { dayLabel } from "@/lib/marketClock";
+import { getStanding } from "@/lib/standing";
+import { briefForEmail, pricesForEmail } from "../_lib/briefEmail";
 import {
   briefPushBody, emailFor, entitled, hasFeature, houseUserId, isDue, loadCronAccounts, mapPool, type CronAccount,
 } from "../_lib/accounts";
@@ -53,7 +57,7 @@ interface SettingsRow {
   push_enabled?: boolean | null;
   voices: unknown;
 }
-interface Shared { moverPicks: MoverPick[]; mw: MarketWide; forecastRecord: string }
+interface Shared { moverPicks: MoverPick[]; mw: MarketWide; levels: Level[]; forecastRecord: string }
 type SweepResult = { status: "swept" | "raced"; briefSaved: boolean; emailed: boolean; pushed: boolean };
 
 const cadenceMs = (s: SettingsRow) => ((s.scout_interval_minutes ?? 0) > 0 ? s.scout_interval_minutes! : 1440) * 60_000;
@@ -136,7 +140,7 @@ export async function GET(req: Request) {
     mw = (await readMarketWide(admin)) ?? await (async () => { const b = await fetchMarketWide(); await cacheMarketWide(admin, b); return b; })();
     if (mw.movers.length) {
       // Shared across every swept user → metered as a system cost (no userId).
-      const text = await askCheap(moversScoutPrompt(mw.movers), [{ role: "user", content: "Explain today's top movers and what to verify." }], true, 1400, 6, { route: "sweep:movers" });
+      const text = await askCheap(moversScoutPrompt(mw.movers), [{ role: "user", content: "Explain these movers and what to verify." }], true, 1400, 6, { route: "sweep:movers" });
       moverPicks = parseScout(text).picks.map((p) => {
         const m = mw.movers.find((mv) => (mv.ticker || "").toUpperCase() === (p.ticker || "").toUpperCase());
         return { name: p.name, ticker: p.ticker, cls: p.cls, why: p.why, now: p.now, check: p.check, change_pct: m?.changePct ?? null };
@@ -147,8 +151,11 @@ export async function GET(req: Request) {
   // How the mechanical price bands have actually scored against realised closes.
   // Global, not per-user — a forecast is a statement about a symbol — so it is
   // resolved once per sweep rather than once per swept account.
-  const forecastRecord = await getForecastMemo(admin).catch(() => "");
-  const shared: Shared = { moverPicks, mw, forecastRecord };
+  const [forecastRecord, levels] = await Promise.all([
+    getForecastMemo(admin).catch(() => ""),
+    getLevels(admin).catch(orEmpty("sweep: price levels")),
+  ]);
+  const shared: Shared = { moverPicks, mw, levels, forecastRecord };
 
   // Bounded concurrency + per-user isolation: one user's throw (or slow run)
   // never aborts the sweep or serializes the rest to the 300s ceiling. Users not
@@ -190,7 +197,7 @@ async function claim(admin: SupabaseClient, s: SettingsRow): Promise<boolean> {
 async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccount, shared: Shared): Promise<SweepResult> {
   const userId = s.user_id;
   if (!(await claim(admin, s))) return { status: "raced", briefSaved: false, emailed: false, pushed: false };
-  const { moverPicks, mw, forecastRecord } = shared;
+  const { moverPicks, mw, levels, forecastRecord } = shared;
 
   // Advice mode is an account entitlement keyed by email. The plan lookup
   // already returned it; the per-account fallback only fetches one when an
@@ -199,10 +206,11 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
   const advice = !isHouseAccount(userId) && (adviceEmails().length ? adviceEnabled(await emailFor(admin, acct)) : false);
   const voices = splitVoices(s.voices);
 
-  const [{ data: themes }, { data: items }, { data: cachedNews }] = await Promise.all([
+  const [{ data: themes }, { data: items }, { data: cachedNews }, standing] = await Promise.all([
     admin.from("themes").select("label").eq("user_id", userId),
     admin.from("watchlist").select("id,symbol,asset_class").eq("user_id", userId).order("last_scan_at", { ascending: true, nullsFirst: true }).limit(6),
-    admin.from("news_items").select("headline,source,why").eq("user_id", userId).order("created_at", { ascending: false }).limit(10),
+    admin.from("news_items").select("headline,source,why,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(10),
+    getStanding(admin, userId),
   ]);
   const themeLabels = (themes ?? []).map((t) => t.label as string);
   const tracked = (items ?? []) as { id: string; symbol: string; asset_class: string }[];
@@ -238,11 +246,13 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
   // headlines — decoupling it from the fresh news fetch keeps the sweep's
   // wall-clock at the slowest single call, not the sum.
   const briefP = generateBrief({
-    movers: mw.movers.length ? mw.movers : moverPicks.map((p) => ({ ticker: p.ticker, price: "", changePct: p.change_pct ?? "" })),
+    levels,
+    standing,
+    movers: mw.movers,
     losers: mw.losers,
     mostActive: mw.mostActive,
     sectors: mw.sectors,
-    headlines: (cachedNews ?? []).map((n) => ({ head: n.headline, source: n.source, why: n.why })),
+    headlines: (cachedNews ?? []).map((n) => ({ head: n.headline, source: n.source, why: n.why, date: n.created_at })),
     macro: mw.macro,
     themes: themeLabels,
     tracked: tracked.map((t) => t.symbol),
@@ -259,30 +269,28 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
   const [themeRes, newsRes, trackResults, brief] = await Promise.all([themeScoutP, newsP, Promise.all(trackP), briefP]);
 
   let briefRows: Array<Record<string, unknown>> = [];
-  if (brief) {
+  let dailyRow: (ReturnType<typeof briefToDailyRow> & { brief_date: string }) | null = null;
+  // A reply with no whole idea in it is a failed run, not today's brief: it must
+  // not replace the one the reader has.
+  if (brief?.items.length) {
     briefRows = briefToRows(userId, brief);
     // Calibration: file each actionable call, stamped with the community crowding
     // captured at call time — the same accounting the interactive /api/brief POST
     // does. Additive + idempotent (dedup key).
     try {
-      const crowding = mw.pulse?.crowding ?? {};
-      await recordCalls(admin, userId, brief.items.filter((o) => o.action).map((o) => ({
-        source: "brief" as const,
-        instrument: o.ticker && o.ticker !== "—" ? o.ticker : o.name,
-        action: o.action, targetText: o.target,
-        horizonDays: horizonToDays(o.horizon),
-        crowded: crowding[cleanTicker(o.ticker) ?? ""] ?? null,
-      })));
+      await recordCalls(admin, userId, callsFromBrief(brief.items, mw.pulse?.crowding));
     } catch (e) { swallowed(`sweep: record calls ${userId}`, e); }
-    // Track record: today's brief. Additive — a failure here must not cost the user their feed.
-    const { error: dailyErr } = await admin.from("daily_briefs")
-      .upsert({ ...briefToDailyRow(userId, brief), brief_date: new Date().toISOString().slice(0, 10) }, { onConflict: "user_id,brief_date" });
+    // Today's brief, as the app reads it. A failure here must not cost the user
+    // their feed, but it does hold back delivery (below).
+    const row = { ...briefToDailyRow(userId, brief), brief_date: new Date().toISOString().slice(0, 10) };
+    const { error: dailyErr } = await admin.from("daily_briefs").upsert(row, { onConflict: "user_id,brief_date" });
     if (dailyErr) swallowed(`sweep: daily_briefs ${userId}`, dailyErr);
+    else dailyRow = row;
   }
 
   // Rebuild the signal feeds (opportunities first, then movers + theme picks).
   const picks: ScoutInsert[] = [];
-  for (const p of moverPicks) picks.push({ user_id: userId, name: p.name, symbol: p.ticker, asset_class: "Equity / Stock", why: p.why, now_catalyst: p.now, check_text: p.check, change_pct: p.change_pct, data_source: MARKET_SOURCE, kind: "mover" });
+  for (const p of moverPicks) picks.push({ user_id: userId, name: p.name, symbol: p.ticker, asset_class: "Equity / Stock", why: p.why, now_catalyst: p.now, check_text: p.check, change_pct: p.change_pct, data_source: mw.movers[0]?.source ?? MARKET_SOURCE, kind: "mover" });
   if (themeRes) for (const p of themeRes.picks) picks.push({ user_id: userId, name: p.name, symbol: p.ticker, asset_class: mapClass(p.cls), why: p.why, now_catalyst: p.now, check_text: p.check, change_pct: null, data_source: null, kind: "theme" });
   let briefSaved = false;
   if (picks.length || briefRows.length) {
@@ -290,7 +298,8 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
     // leave the user's fresh-finds feed wiped with nothing to replace it.
     const { error } = await admin.rpc("replace_scout_picks", { p_user: userId, p_kinds: ["opportunity", "brief-intro", "mover", "theme"], p_rows: [...briefRows, ...picks] });
     if (error) swallowed(`sweep: replace_scout_picks ${userId}`, error);
-    else briefSaved = briefRows.length > 0;
+    // Both: Today reads daily_briefs, and falls back to these rows only without one.
+    else briefSaved = briefRows.length > 0 && !!dailyRow;
   }
 
   // Refresh the news feed (paraphrased + attributed in the prompt) — atomically.
@@ -314,11 +323,14 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
   // Delivery — only once the brief is actually in the feed the app reads, so a
   // notification never opens onto yesterday's brief.
   let emailed = false, pushed = false;
-  if (brief && briefSaved && brief.items.length) {
+  if (brief && dailyRow && briefSaved) {
     if (s.brief_email_enabled && hasFeature(acct.plan, "email_brief") && emailEnabled()) {
       try {
         const to = await emailFor(admin, acct);
-        if (to) emailed = await sendBriefEmail(to, brief, new Date().toUTCString().slice(0, 16));
+        if (to) {
+          const daily = await briefForEmail(admin, userId, dailyRow);
+          if (daily.items.length) emailed = await sendBriefEmail(to, daily, dayLabel(dailyRow.brief_date), await pricesForEmail(admin, daily));
+        }
       } catch (e) { swallowed(`sweep: brief email ${userId}`, e); }
     }
     if (s.push_enabled !== false && hasFeature(acct.plan, "push_alerts")) {

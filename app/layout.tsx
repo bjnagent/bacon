@@ -1,30 +1,31 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk } from "next/font/google";
+import { Archivo } from "next/font/google";
 import PwaRegister from "@/components/PwaRegister";
 import "./globals.css";
 
-// The display face, self-hosted by next/font: no third-party request, no
-// render-blocking stylesheet, no layout shift. Body text uses the platform's
-// own UI font (SF Pro on Apple devices), which costs nothing to load.
-const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-grotesk", display: "swap" });
+// One variable family for everything, self-hosted by next/font: no third-party
+// request, no render-blocking stylesheet, no layout shift. The width axis is
+// what earns it the job: headlines run a little wide and figures a little
+// narrow, in tabular numerals, from the same file.
+const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
-  title: { default: "Bacon — your overnight research desk", template: "%s" },
-  description: "Bacon sweeps the market overnight and hands you a short, ranked brief of ideas where independent signals agree — each with the condition that would kill it, and a public record of how its calls aged.",
+  title: { default: "Bacon: wake up to the market, already read", template: "%s" },
+  description: "Every morning, one short page: what mattered overnight, and three to five ideas, each with what would prove it wrong. Bacon keeps score in public.",
   applicationName: "Bacon",
   icons: { apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Bacon" },
   formatDetection: { telephone: false },
-  openGraph: { type: "website", siteName: "Bacon", title: "Bacon — your overnight research desk", description: "A ranked morning brief of ideas where independent signals converge. It never invents a number, and it grades its own calls." },
+  openGraph: { type: "website", siteName: "Bacon", title: "Bacon: wake up to the market, already read", description: "One short page every morning, with three to five ideas and what would prove each one wrong. Bacon keeps score in public." },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F6F4EF" },
-    { media: "(prefers-color-scheme: dark)", color: "#0E0D0B" },
+    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
+    { media: "(prefers-color-scheme: dark)", color: "#0F1417" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -40,7 +41,7 @@ const BOOT = `try{var t=localStorage.getItem("bacon-theme");if(t==="light"||t===
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={grotesk.variable} suppressHydrationWarning>
+    <html lang="en" className={archivo.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: BOOT }} />
       </head>

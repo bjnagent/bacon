@@ -3,6 +3,7 @@
 // kill-condition alerts the nightly watcher writes onto them.
 
 import type { StoredBriefItem } from "@/lib/brief";
+import { shortName } from "@/lib/displayName";
 import type { DayTotals } from "@/lib/scoreboard";
 
 export interface KillAlertItem { ticker?: string; name?: string; why?: string }
@@ -38,7 +39,7 @@ export const isPriced = (r: RoiResult | undefined): r is RoiResult & { value: nu
 /**
  * Seed per-brief pricing from the stored snapshots, so already-priced days
  * show their total immediately and DON'T re-hit the rate-limited price
- * provider just because the brief was opened. "Re-price" still refreshes.
+ * provider just because the brief was opened. "Price again" still refreshes.
  */
 export function seedRoi(briefs: BriefRow[]): Record<string, RoiData> {
   const out: Record<string, RoiData> = {};
@@ -54,9 +55,9 @@ export function seedRoi(briefs: BriefRow[]): Record<string, RoiData> {
   return out;
 }
 
-/** Display name for a brief idea: its ticker when it has a real one. */
+/** What to call a brief's idea in a sentence: "NVDA", "Copper", never "HG=F". */
 export const ideaKey = (k: { ticker?: string; name?: string }) =>
-  (k.ticker && k.ticker !== "—" ? k.ticker : k.name) || "an idea";
+  (k.ticker && k.ticker !== "—" ? shortName(k.ticker) : k.name) || "An idea";
 
 export interface ActiveKill { briefId: string; briefDate: string; at?: string; note?: string; item: KillAlertItem }
 
@@ -71,9 +72,10 @@ export function activeKills(briefs: BriefRow[]): ActiveKill[] {
   return out;
 }
 
-export const VERDICT: Record<string, { label: string; tone: "pos" | "neg" | "info" | "neutral" }> = {
-  "played-out": { label: "Played out", tone: "pos" },
-  developing: { label: "Developing", tone: "info" },
-  faded: { label: "Faded", tone: "neutral" },
-  invalidated: { label: "Invalidated", tone: "neg" },
+/** How a checked idea aged, as a word. Never coloured: red and green are prices. */
+export const VERDICT: Record<string, string> = {
+  "played-out": "Played out",
+  developing: "Still developing",
+  faded: "Faded",
+  invalidated: "Proved wrong",
 };

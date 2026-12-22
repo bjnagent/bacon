@@ -14,7 +14,7 @@ import type { BriefRow } from "./briefModel";
 export const STALE_MS = 10 * 60_000;
 
 const asApiError = (e: unknown) =>
-  e instanceof ApiError ? e : new ApiError(0, { error: "Couldn't load — check your connection.", code: "offline" });
+  e instanceof ApiError ? e : new ApiError(0, { error: "Check your connection.", code: "offline" });
 
 export interface RecordData {
   record: RecordPayload | null;

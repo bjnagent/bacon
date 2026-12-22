@@ -3,7 +3,8 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { haptic } from "@/lib/native";
 
-export type ButtonVariant = "primary" | "secondary" | "tonal" | "ghost" | "danger";
+/** `yolk` is the loudest: at most one per screen, for the one thing to do. */
+export type ButtonVariant = "primary" | "yolk" | "secondary" | "tonal" | "ghost" | "danger";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;

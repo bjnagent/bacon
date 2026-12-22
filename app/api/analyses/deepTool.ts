@@ -57,7 +57,7 @@ export async function runDeepTool(req: Request, spec: DeepToolSpec): Promise<Res
   // No sections back is a failed run, not a thin one: the member keeps the unit.
   if (!result) {
     await g.refund();
-    return fail(502, `${spec.failure} — please try again.`, { code: "upstream_failed" });
+    return fail(502, `${spec.failure}. Try again.`, { code: "upstream_failed" });
   }
 
   const saved = analysisId ? await saveToolResult(sb, analysisId, spec.key, result) : false;

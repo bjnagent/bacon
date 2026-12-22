@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safeNext";
-import BaconMark from "@/components/BaconMark";
+import AuthFrame from "../AuthFrame";
 import ResetForm from "./ResetForm";
 import s from "../login.module.css";
 
@@ -23,18 +22,12 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
   if (!claims?.sub) redirect("/login?error=reset");
 
   return (
-    <main className="center-screen">
-      <div className={s.wrap}>
-        <Link href="/welcome" className={s.brand} aria-label="Bacon home">
-          <BaconMark size={40} />
-          <span>Bacon</span>
-        </Link>
-        <div className={s.head}>
-          <h1>Choose a new password</h1>
-          <p>You&apos;ll stay signed in on this device.</p>
-        </div>
-        <ResetForm email={claims.email ?? ""} next={safeNext(sp.next)} />
+    <AuthFrame>
+      <div className={s.head}>
+        <h1>Choose a new password</h1>
+        <p>You&apos;ll stay signed in on this device.</p>
       </div>
-    </main>
+      <ResetForm email={claims.email ?? ""} next={safeNext(sp.next)} />
+    </AuthFrame>
   );
 }

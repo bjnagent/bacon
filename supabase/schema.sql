@@ -278,6 +278,11 @@ alter table calls add column if not exists call_date date;
 update calls set call_date = (created_at at time zone 'utc')::date where call_date is null;
 alter table calls alter column call_date set default (now() at time zone 'utc')::date;
 create unique index if not exists calls_dedup on calls (user_id, source, instrument, call_date);
+-- What the call was priced on: a provider symbol ("HG=F", "JPY=X", "NVDA"), or
+-- 'void' when it names no single instrument. Null on rows graded before this
+-- column existed; the nightly grading pass prices those once more and fills it in.
+alter table calls add column if not exists graded_symbol text;
+create index if not exists calls_unhealed on calls (created_at) where graded_symbol is null and graded_at is not null;
 alter table calls enable row level security;
 drop policy if exists "own calls" on calls;
 create policy "own calls" on calls for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);

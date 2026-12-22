@@ -1,0 +1,65 @@
+/* Free, Pro and Desk as columns between hairlines. Pro's heading is the one
+   filled cell in the table. */
+.table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 16px; }
+.colLabel { width: 34%; }
+.table :is(th, td) { text-align: left; vertical-align: top; font-weight: 400; padding: 15px 16px; }
+.table :is(th, td):first-child { padding-left: 0; }
+
+.names th { font-size: 21px; font-weight: 760; font-stretch: 107%; letter-spacing: -0.014em; line-height: 1.2; padding: 14px 16px 0; background: var(--bg); }
+.names th[data-pro] { background: var(--yolk); color: var(--on-yolk); border-radius: var(--r-md) var(--r-md) 0 0; }
+.prices td { padding: 6px 16px 18px; border-bottom: 2px solid var(--rule); }
+.prices td[data-pro] {
+  background: var(--yolk); color: var(--on-yolk);
+  --accent: var(--on-yolk); --accent-press: color-mix(in srgb, var(--on-yolk) 86%, var(--yolk)); --text-on-accent: var(--yolk);
+}
+
+.price { display: block; }
+.amount { font-size: 34px; font-weight: 740; font-stretch: 96%; letter-spacing: -0.03em; line-height: 1.15; font-variant-numeric: tabular-nums lining-nums; }
+.per { font-size: var(--fs-md); white-space: nowrap; }
+.note { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.prices td[data-pro] .note { color: inherit; }
+.cta { margin-top: 16px; max-width: 220px; }
+
+.table tbody tr:not(.group) > * { border-bottom: 1px solid var(--border); }
+.table tbody th[scope="row"] { font-weight: 640; line-height: 1.35; }
+.table tbody th[scope="row"] small { display: block; margin-top: 2px; font-size: 14px; font-weight: 400; line-height: 1.42; color: var(--text-3); max-width: 40ch; }
+.table tbody td { font-size: 17px; font-weight: 640; font-variant-numeric: tabular-nums lining-nums; }
+.group th { padding-top: 38px; padding-bottom: 9px; font-size: 18px; font-weight: 740; font-stretch: 105%; letter-spacing: -0.01em; border-bottom: 2px solid var(--rule); }
+
+.yes, .no { display: inline-flex; align-items: center; height: 1.35em; }
+.no { color: var(--text-3); margin-left: -5px; }
+
+/* On the full page the plan names stay in view while the table scrolls, and
+   each group brings its own rule. */
+.table[data-full] .names > * { position: sticky; top: calc(var(--head-h) + var(--safe-top)); z-index: 2; }
+.table[data-full] .names td { background: var(--bg); }
+.table[data-full] .prices td { border-bottom: 0; }
+.table[data-full] .prices td[data-pro] { border-radius: 0 0 var(--r-md) var(--r-md); }
+
+@media (max-width: 899px) { .per { display: block; } .colLabel { width: 31%; } .table :is(th, td) { padding-left: 12px; padding-right: 12px; } }
+
+/* Phones: each row's label runs the full width with the three plans under it,
+   so neither the words nor the prices are squeezed. */
+@media (max-width: 679px) {
+  .table, .table :is(thead, tbody) { display: block; }
+  .table colgroup, .table tr > td:empty { display: none; }
+  .table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .table tbody tr:not(.group) { border-bottom: 1px solid var(--border); padding: 13px 0 12px; }
+  .table tbody tr:not(.group) > * { border-bottom: 0; }
+  .table tbody tr > th { grid-column: 1 / -1; }
+  .table tbody th[scope="row"] { padding: 0 0 5px; }
+  .table tbody td, .names th, .prices td, .table td:first-child { padding-left: 11px; padding-right: 6px; }
+  .table tbody td { padding-top: 0; padding-bottom: 0; font-size: 16.5px; }
+  .names th { font-size: 18px; padding-top: 11px; }
+  .prices td { padding-top: 2px; padding-bottom: 14px; }
+  .table[data-full] .prices td[data-pro] { padding-right: 11px; }
+  .amount { font-size: 25px; }
+  .per { font-size: 13.5px; }
+  .note { font-size: 13px; line-height: 1.35; }
+  .cta { min-height: 44px; margin-top: 12px; padding: 0 4px; border-radius: var(--r-sm); }
+  .table[data-full] .names { position: sticky; top: calc(var(--head-h) + var(--safe-top)); z-index: 2; background: var(--bg); }
+  .table[data-full] .names > * { position: static; }
+  .prices td { display: flex; flex-direction: column; }
+  .prices .cta { margin-top: auto; }
+  .prices .note { padding-bottom: 12px; }
+}

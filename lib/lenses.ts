@@ -28,7 +28,7 @@ export const LENSES: Lens[] = [
 ];
 
 export const ASSET_CLASSES = ["Equity / Stock", "ETF / Fund", "FX / Currency pair", "Crypto", "Commodity", "Bond / Rates"];
-export const SUGGESTED_THEMES = ["AI infrastructure", "Defense & aerospace", "Energy transition", "GLP-1 / biotech", "EM carry (FX)", "Uranium & nuclear", "Semiconductors", "Gold & miners"];
+export const SUGGESTED_THEMES = ["AI infrastructure", "Defense & aerospace", "Energy transition", "Weight-loss drugs & biotech", "Emerging-market currencies", "Uranium & nuclear", "Semiconductors", "Gold & miners"];
 
 export interface Stance {
   label: string;

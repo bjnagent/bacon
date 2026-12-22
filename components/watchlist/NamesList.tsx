@@ -1,74 +1,118 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
-import { Badge, Delta, Skeleton } from "@/components/ui";
+import { asOfLabel, Move, PriceText } from "@/components/ui";
+import { Sparkline } from "@/components/charts/Sparkline";
+import { useMedia } from "@/components/analyze/useMedia";
 import { haptic } from "@/lib/native";
-import { relTime } from "@/lib/lenses";
-import { classShort, formatPrice, leanBadge, quoteKey, quoteLabel, type NameRow, type Quote } from "./logic";
-import s from "./Watchlist.module.css";
+import type { MarketClock, PriceSeries } from "@/lib/marketTypes";
+import RowMenu, { type MenuItem } from "./RowMenu";
+import { isPending, lastMove, leanWord, nameOf, secondLabel, type NameRow } from "./logic";
+import t from "./Table.module.css";
 
-/** The one-line story under a row: the latest read, or why there isn't one. */
-function UpdateLine({ row, refreshing }: { row: NameRow; refreshing: boolean }) {
-  if (refreshing) {
-    return <span className={`${s.update} ${s.isMuted}`}><RefreshCw className={`${s.inlineIcon} ${s.spin}`} aria-hidden="true" />Reading the latest…</span>;
+/** Wide enough for every column; matches Table.module.css. */
+export const WIDE = "(min-width: 1080px)";
+/** About three months of sessions. */
+export const THREE_MONTHS = 64;
+
+/** Bacon's read in one line: the stance as a word, then the latest news, or why there isn't any. */
+function Read({ row, checking, tonight }: { row: NameRow; checking: boolean; tonight: boolean }) {
+  if (checking) return <span className={`${t.text} ${t.quiet}`} role="status">Checking the news</span>;
+  const lean = leanWord(row.lean);
+  if (row.update_text || lean) {
+    return (
+      <>
+        {lean && <span className={t.lean}>{lean}</span>}
+        {row.update_text && <span className={t.text}>{row.update_text}</span>}
+      </>
+    );
   }
-  if (row.status === "error" && !row.update_text) return <span className={`${s.update} ${s.isErr}`}>Last check failed — open to retry.</span>;
-  if (row.update_text) return <span className={s.update}>{row.update_text}</span>;
-  return <span className={`${s.update} ${s.isMuted}`}>{row.id.startsWith("tmp-") ? "Adding…" : "First read lands with tonight's check."}</span>;
+  const why = isPending(row) ? "Adding" : row.status === "error" ? "The last check failed" : tonight ? "First read comes with tonight’s check" : "Not checked yet";
+  return <span className={`${t.text} ${t.quiet}`}>{why}</span>;
 }
 
-export function NameRowItem({ row, quote, refreshing, onOpen }: { row: NameRow; quote: Quote | null; refreshing: boolean; onOpen: () => void }) {
-  const lean = leanBadge(row.lean);
-  const checked = relTime(row.last_scan_at);
-  const pending = row.id.startsWith("tmp-");
-  return (
-    <button
-      type="button" className={s.row} disabled={pending}
-      onClick={() => { haptic("light"); onOpen(); }}
-      aria-label={`${row.symbol}, ${lean.label}${quote ? `, ${quoteLabel(quote).toLowerCase()} ${formatPrice(quote.price)}` : ""}`}
-    >
-      <span className={s.rowHead}>
-        <span className={s.sym}>{row.symbol}</span>
-        <Badge tone={lean.tone}>{lean.label}</Badge>
-      </span>
-      <span className={s.price}>{quote ? formatPrice(quote.price) : null}</span>
-      <span className={s.meta}>{classShort(row.asset_class)} · {checked ? `checked ${checked}` : "not checked yet"}</span>
-      <span className={s.move}>
-        {quote && <><span className={s.src}>{quoteLabel(quote)}</span>{quote.changePct != null && <Delta pct={quote.changePct} />}</>}
-      </span>
-      <UpdateLine row={row} refreshing={refreshing} />
-    </button>
-  );
-}
-
-export function NamesList({ rows, quotes, refreshing, onOpen }: {
+/**
+ * The watchlist as a table: what it is, where it has been, where it is, and
+ * what Bacon makes of it. The whole row opens the name; the rest of what you
+ * can do to it lives behind the button at the end.
+ */
+export function NamesList({ rows, get, loading, clock, checking, inBrief, tonight, menu, onOpen }: {
   rows: NameRow[];
-  quotes: Record<string, Quote>;
-  refreshing: Record<string, boolean>;
-  onOpen: (id: string) => void;
+  get: (row: NameRow) => PriceSeries | null;
+  /** Prices are still on their way: no price yet is not the same as "No price". */
+  loading: boolean;
+  clock: MarketClock | null;
+  /** Ids whose news is being checked right now. */
+  checking: Record<string, boolean>;
+  /** Is it one of the ideas in this morning's brief? */
+  inBrief: (row: NameRow) => boolean;
+  /** The nightly run will cover new names. */
+  tonight: boolean;
+  menu: (row: NameRow) => MenuItem[];
+  onOpen: (row: NameRow) => void;
 }) {
+  const wide = useMedia(WIDE);
   return (
-    // Rows stay direct siblings (no list-item wrappers) so the hairline
-    // separator selector (.row + .row) applies; each row is a real button.
-    <div className={s.list} role="group" aria-label="Tracked names">
-      {rows.map((r) => {
-        const k = quoteKey(r.symbol, r.asset_class);
-        return <NameRowItem key={r.id} row={r} quote={k ? quotes[k] ?? null : null} refreshing={!!refreshing[r.id]} onOpen={() => onOpen(r.id)} />;
+    <div className={t.table} role="table" aria-label="Names you track">
+      <div className={t.head} role="row">
+        <span role="columnheader">Name</span>
+        <span role="columnheader">3 months</span>
+        <span role="columnheader">Price</span>
+        <span role="columnheader">Last session</span>
+        <span role="columnheader">Bacon’s read</span>
+        <span role="columnheader"><span className="sr-only">More</span></span>
+      </div>
+      {rows.map((row) => {
+        const series = get(row);
+        const name = nameOf(row);
+        const label = secondLabel(row.symbol, row.asset_class, series);
+        // The page says once which close these are from; a price from any other day says so itself.
+        const when = series && (series.live || (clock && series.asOf.slice(0, 10) !== clock.lastSession)) ? asOfLabel(series, clock) : null;
+        const move = series ? lastMove(series) : null;
+        return (
+          <div key={row.id} className={t.row} role="row">
+            <div className={t.name} role="cell">
+              <button
+                type="button" className={t.sym} data-long={name.length > 9 || undefined} disabled={isPending(row)}
+                aria-label={`Open ${name}`} onClick={() => { haptic("light"); onOpen(row); }}
+              >
+                {name}
+              </button>
+              {inBrief(row) && <span className={t.mark} title="In today’s brief"><span className="sr-only">In today’s brief</span></span>}
+              {(label || (!wide && when)) && <span className={t.label}>{[label, !wide && when].filter(Boolean).join(" · ")}</span>}
+            </div>
+            <div className={t.spark} role="cell">
+              {series && <Sparkline points={series.points} days={THREE_MONTHS} width={wide ? 116 : 64} height={wide ? 36 : 26} />}
+            </div>
+            <div className={t.price} role="cell">
+              {series
+                ? <><PriceText series={series} />{wide && when && <span className={t.when}>{when}</span>}</>
+                : loading ? <span className={`ui-skel ${t.skel}`} style={{ width: 64 }} aria-hidden="true" /> : <span className={t.quiet}>No price</span>}
+            </div>
+            <div className={t.move} role="cell">
+              {move ? <Move value={move.value} unit={move.unit} /> : loading ? <span className={`ui-skel ${t.skel}`} style={{ width: 44 }} aria-hidden="true" /> : null}
+            </div>
+            <div className={t.read} role="cell"><Read row={row} checking={!!checking[row.id]} tonight={tonight} /></div>
+            <div className={t.menu} role="cell"><RowMenu label={`More for ${name}`} items={menu(row)} disabled={isPending(row)} /></div>
+          </div>
+        );
       })}
     </div>
   );
 }
 
-export function NamesSkeleton({ count = 4 }: { count?: number }) {
+/** Placeholder rows in the table's own layout, so nothing jumps when the names land. */
+export function TableSkeleton({ rows = 5, menu = true }: { rows?: number; menu?: boolean }) {
+  const bar = (width: number | string) => <span className={`ui-skel ${t.skel}`} style={{ width }} />;
   return (
-    <div className={s.list} aria-hidden="true">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className={s.skelRow}>
-          <Skeleton height={18} width="38%" />
-          <Skeleton height={18} />
-          <Skeleton height={12} width="55%" />
-          <Skeleton height={12} width="70%" style={{ justifySelf: "end" }} />
-          <div style={{ gridColumn: "1 / -1" }}><Skeleton height={12} width="88%" /></div>
+    <div className={t.table} data-menu={menu} aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className={t.row} data-menu={menu}>
+          <div className={t.name}>{bar(58)}</div>
+          <div className={t.spark}>{bar(64)}</div>
+          <div className={t.price}>{bar(64)}</div>
+          <div className={t.move}>{bar(44)}</div>
+          <div className={t.read}>{bar(i % 2 ? "62%" : "78%")}</div>
+          {menu && <div className={t.menu} />}
         </div>
       ))}
     </div>

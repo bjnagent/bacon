@@ -56,7 +56,7 @@ export function friendlyAuthError(intent: AuthIntent, err: { message?: string; c
     return { field: "password", message: "That email and password don't match. Try again, or reset your password." };
   }
   if (code === "email_not_confirmed" || msg.includes("email not confirmed")) {
-    return { field: null, message: "Confirm your email first — open the link we sent when you signed up. Or email yourself a sign-in link instead." };
+    return { field: null, message: "Confirm your email first. Open the link we sent when you signed up, or email yourself a sign-in link instead." };
   }
   if (code === "user_already_exists" || code === "email_exists" || msg.includes("already registered")) {
     return { field: "email", message: "There's already an account with that email. Sign in instead." };
@@ -89,7 +89,7 @@ export function linkErrorMessage(reason: string | undefined): string {
   // The PKCE verifier lives in a cookie in the browser that asked for the link,
   // so opening it anywhere else fails — the most common "broken link" by far.
   if (r.includes("verifier") || r.includes("code challenge")) {
-    return "Open the link on the same device and browser you requested it from — or request a new one here.";
+    return "Open the link on the same device and browser you requested it from, or request a new one here.";
   }
   if (r.includes("expired") || r.includes("invalid")) {
     return "That link has expired or was already used. Request a new one below.";

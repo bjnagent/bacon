@@ -33,7 +33,7 @@ export async function GET() {
   }
   if (error) {
     console.error("[settings] read failed", error.message);
-    return fail(500, "Couldn't load your settings — try again.");
+    return fail(500, "Couldn't load your settings. Try again.");
   }
   return NextResponse.json({ settings: normalizeSettings(data as Record<string, unknown> | null) }, { headers: NO_STORE });
 }
@@ -67,7 +67,7 @@ export async function PATCH(req: Request) {
   if (error) {
     console.error("[settings] write failed", error.message);
     if (isMissingColumn(error)) return fail(503, "This setting needs a database update before it can be saved.", { code: "schema_outdated" });
-    return fail(500, "Couldn't save that — try again.");
+    return fail(500, "Couldn't save that. Try again.");
   }
   return NextResponse.json({ ok: true, settings: parsed.patch }, { headers: NO_STORE });
 }

@@ -1,6 +1,6 @@
 // Pure helpers for the Headlines pane.
 
-import { ago, type Tone } from "./brief";
+import { ago } from "./brief";
 
 /** GET /api/news rows (the shape persisted by replace_news). */
 export interface NewsRow {
@@ -52,14 +52,6 @@ export function signalLean(signal: string | undefined | null): Lean | null {
   return null;
 }
 
-export function leanTone(signal: string | undefined | null): Tone {
-  return toneOf(signalLean(signal));
-}
-
-export function toneOf(l: Lean | null): Tone {
-  return l === "constructive" ? "pos" : l === "cautious" ? "neg" : "neutral";
-}
-
 /**
  * The model's own `lean:` line. "neutral" (or anything unrecognised) is null —
  * and null falls back to the tag, so older batches without the field still
@@ -70,7 +62,7 @@ export function explicitLean(v: string | undefined | null): Lean | null {
   return s.startsWith("construct") ? "constructive" : s.startsWith("cautio") ? "cautious" : null;
 }
 
-/** Sentence-case a tag for display ("constructive" → "Constructive", "M&A" stays). */
+/** Sentence-case a tag for display ("earnings" → "Earnings", "M&A" stays). */
 export function tagLabel(signal: string): string {
   const s = signal.trim();
   if (!s || s === "—") return "";
@@ -80,15 +72,15 @@ export function tagLabel(signal: string): string {
 export type NewsFilter = "all" | Lean | `tag:${string}`;
 
 /**
- * The filter chips for a batch: All · Constructive · Cautious, then any
+ * The filter chips for a batch: All, Positive, Negative, then any
  * directionless tags present (Earnings, Macro…), so a batch tagged only by type
  * still has something useful to filter on.
  */
 export function newsFilters(items: Headline[]): { id: NewsFilter; label: string; count: number }[] {
   const out: { id: NewsFilter; label: string; count: number }[] = [
     { id: "all", label: "All", count: items.length },
-    { id: "constructive", label: "Constructive", count: items.filter((n) => n.lean === "constructive").length },
-    { id: "cautious", label: "Cautious", count: items.filter((n) => n.lean === "cautious").length },
+    { id: "constructive", label: "Positive", count: items.filter((n) => n.lean === "constructive").length },
+    { id: "cautious", label: "Negative", count: items.filter((n) => n.lean === "cautious").length },
   ];
   const tags = new Map<string, number>();
   for (const n of items) {

@@ -168,7 +168,7 @@ never falls back to another account.
    (entry / stop / size) is an operator allowlist (`ADVICE_EMAILS`) and is not
    for sale — it would need regulatory licensing.
 3. **News copyright.** Headlines are paraphrased in Bacon's words and attributed.
-4. **TradingView attribution** wherever its charts or links appear.
+4. **TradingView attribution** wherever its links appear. Its charts are not embedded.
 5. **Secrets stay server-side.** AI, service-role, billing and APNs keys never
    reach the browser; neither do the system prompts.
 

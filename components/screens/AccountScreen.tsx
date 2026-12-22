@@ -2,15 +2,14 @@
 
 // The Account tab: who you are, what your plan includes and how much of it is
 // left, the switches that decide what Bacon does overnight, and the exits
-// (sign out, delete). Built like iOS Settings — grouped lists, one job per row.
+// (sign out, delete). Ruled lists, one job per row; two columns on desktop, with
+// what you came to change on the left and the plain exits on the right.
 //
 // /account/<section> deep-links to a group (see components/account/sections).
 
-import { useEffect, useRef, useState } from "react";
-import { FileText, Gauge, KeyRound, LifeBuoy, LogOut, Scale, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { List, PageHeader, Row, toast } from "@/components/ui";
 import { useApp, type MeState } from "@/components/app/AppContext";
-import ProfileHeader from "@/components/account/ProfileHeader";
 import PlanCard, { PlanCardError, PlanCardSkeleton } from "@/components/account/PlanCard";
 import AlertSettings from "@/components/account/AlertSettings";
 import AppearanceSettings from "@/components/account/AppearanceSettings";
@@ -18,6 +17,7 @@ import PasswordSheet from "@/components/account/PasswordSheet";
 import DeleteAccountSheet from "@/components/account/DeleteAccountSheet";
 import { SECTION_ID, resolveAccountSub } from "@/components/account/sections";
 import { pinScroll } from "@/components/account/pinScroll";
+import { planLine } from "@/components/account/plan";
 import { APP_VERSION, LEGAL, SUPPORT_EMAIL, supportMailto } from "@/components/account/constants";
 import { paths } from "@/lib/client/routes";
 import { openPaywall } from "@/lib/client/paywall";
@@ -33,8 +33,13 @@ function validMe(me: MeState | null): MeState | null {
   return me && me.plan && me.limits ? me : null;
 }
 
-function GroupTitle({ children }: { children: string }) {
-  return <h2 className={s.groupTitle}>{children}</h2>;
+function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} className={s.group} aria-label={title}>
+      <h2 className="section-title">{title}</h2>
+      {children}
+    </section>
+  );
 }
 
 export default function AccountScreen({ active }: { active: boolean }) {
@@ -131,76 +136,64 @@ export default function AccountScreen({ active }: { active: boolean }) {
       window.location.assign("/login?signedout=1");
     } catch {
       setSigningOut(false);
-      toast.error("Couldn't sign out — check your connection and try again.");
+      toast.error("Couldn't sign out. Check your connection and try again.");
     }
   };
 
   return (
     <div className="page">
-      <PageHeader title="Account" />
+      <PageHeader title="Account" subtitle={<span className={s.who}><strong title={email}>{email || "Signed in"}</strong>{me ? `, ${planLine(me)}` : ""}</span>} />
 
       <div className={s.layout} ref={layoutRef}>
         <div className={s.grid}>
           <div className={s.col}>
-            <ProfileHeader email={email} me={me} />
-
-            <section id={SECTION_ID.plan} className={s.group}>
-              <div className="ui-list-title t-eyebrow"><GroupTitle>Plan &amp; usage</GroupTitle></div>
+            <section id={SECTION_ID.plan} className={s.anchor} aria-label="Your plan">
               {me
                 ? <PlanCard me={me} refreshMe={refreshMe} />
                 : meTried && !meRetrying ? <PlanCardError onRetry={() => void retryMe()} retrying={meRetrying} /> : <PlanCardSkeleton />}
             </section>
+
+            <Group id={SECTION_ID.alerts} title="Brief and alerts">
+              <AlertSettings voicesOpen={voicesOpen} setVoicesOpen={setVoicesOpen} />
+            </Group>
           </div>
 
           <div className={s.col}>
-            <section id={SECTION_ID.alerts} className={s.group}>
-              <AlertSettings title={<GroupTitle>Brief &amp; alerts</GroupTitle>} voicesOpen={voicesOpen} setVoicesOpen={setVoicesOpen} />
-            </section>
+            <Group id={SECTION_ID.appearance} title="Appearance"><AppearanceSettings /></Group>
 
-            <section id={SECTION_ID.appearance} className={s.group}>
-              <AppearanceSettings title={<GroupTitle>Appearance</GroupTitle>} />
-            </section>
+            <Group id={SECTION_ID.security} title="Security">
+              <List><Row title="Change password" chevron onClick={() => setSheet("password")} /></List>
+            </Group>
 
-            <section id={SECTION_ID.security} className={s.group}>
-              <List title={<GroupTitle>Security</GroupTitle>}>
-                <Row icon={<KeyRound />} title="Change password" chevron onClick={() => setSheet("password")} />
+            <Group id={SECTION_ID.support} title="Help and legal">
+              <List>
+                <Row title="Get help or send feedback" sub={SUPPORT_EMAIL} href={supportMailto()} />
+                <Row title="Terms of service" chevron onClick={() => openLegal(LEGAL.terms)} />
+                <Row title="Privacy policy" chevron onClick={() => openLegal(LEGAL.privacy)} />
+                <Row title="Research disclaimer" chevron onClick={() => openLegal(LEGAL.disclaimer)} />
               </List>
-            </section>
-
-            <section id={SECTION_ID.support} className={s.group}>
-              <List title={<GroupTitle>Support &amp; legal</GroupTitle>}>
-                <Row icon={<LifeBuoy />} title="Help & feedback" sub={SUPPORT_EMAIL} href={supportMailto()} />
-                <Row icon={<FileText />} title="Terms of service" chevron onClick={() => openLegal(LEGAL.terms)} />
-                <Row icon={<ShieldCheck />} title="Privacy policy" chevron onClick={() => openLegal(LEGAL.privacy)} />
-                <Row icon={<Scale />} title="Research disclaimer" chevron onClick={() => openLegal(LEGAL.disclaimer)} />
-              </List>
-            </section>
+            </Group>
 
             {app.isAdmin && (
-              <section id={SECTION_ID.admin} className={s.group}>
-                <List title={<GroupTitle>Admin</GroupTitle>}>
-                  <Row icon={<Gauge />} title="Operator console" sub="Users, plans and usage" href="/admin" />
-                </List>
-              </section>
+              <Group id={SECTION_ID.admin} title="Operator">
+                <List><Row title="Operator console" sub="Users, plans and usage." href="/admin" /></List>
+              </Group>
             )}
 
-            <section id={SECTION_ID.danger} className={s.group} aria-label="Sign out or delete account">
+            <Group id={SECTION_ID.danger} title="Sign out or delete">
               <List>
                 <Row
-                  icon={<LogOut />} title={signingOut ? "Signing out…" : "Sign out"} onClick={() => void signOut()} disabled={signingOut}
+                  title={signingOut ? "Signing out" : "Sign out"} sub="On this device." onClick={() => void signOut()} disabled={signingOut}
                   trailing={signingOut ? <span className="ui-spinner" aria-hidden="true" /> : undefined}
                 />
-                <Row icon={<Trash2 />} title="Delete account" danger onClick={() => setSheet("delete")} />
+                <Row title="Delete account" sub="Erases everything. You'll be asked to confirm." chevron onClick={() => setSheet("delete")} />
               </List>
-            </section>
-
-            <footer className={s.footer}>
-              <span className="t-caption">Bacon {APP_VERSION}</span>
-              <span className="t-caption">Research, not investment advice.</span>
-            </footer>
+            </Group>
           </div>
         </div>
       </div>
+
+      <footer className={s.footer}>Research, not investment advice. Bacon {APP_VERSION}.</footer>
 
       <PasswordSheet open={sheet === "password"} email={email} onClose={() => setSheet(null)} />
       <DeleteAccountSheet

@@ -1,14 +1,14 @@
 /* Model prose in the chat. Comfortable reading measure; lists and tables are
    the shapes the prompt produces most, so they get real spacing. */
 .md {
-  font-size: var(--fs-md);
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 1.53;
   color: var(--text);
   overflow-wrap: anywhere;
   min-width: 0;
 }
 .md > * + * { margin-top: 0.75em; }
-.md strong { font-weight: 600; }
+.md strong { font-weight: 700; }
 .md em { font-style: italic; }
 
 .md ul, .md ol { padding-left: 1.35em; }
@@ -19,7 +19,7 @@
 .md li::marker { color: var(--text-3); }
 .md ol > li::marker { font-variant-numeric: tabular-nums; }
 
-.heading { font-weight: 600; color: var(--text); }
+.heading { font-weight: 720; color: var(--text); }
 .md > .heading:not(:first-child) { margin-top: 1.1em; }
 
 .md code {
@@ -48,20 +48,20 @@
 .md hr { border: 0; height: 1px; background: var(--border); margin: 1.1em 0; }
 
 .md a {
-  color: var(--accent-text);
+  color: var(--text);
   text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  text-decoration-color: var(--yolk);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
+.md a:hover { text-decoration-color: currentColor; }
 
 .table {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  border-top: 2px solid var(--rule);
 }
 .table table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: normal; }
-.table th, .table td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
-.table th { font-weight: 600; color: var(--text-2); background: var(--surface-2); white-space: nowrap; }
-.table tr:last-child td { border-bottom: 0; }
-.table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.table th, .table td { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.table th { font-weight: 600; color: var(--text-3); white-space: nowrap; }
+.table:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

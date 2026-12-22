@@ -30,7 +30,7 @@ export class ApiError extends Error {
 
 function friendly(status: number, text: string): Record<string, unknown> {
   try { const j = JSON.parse(text); if (j && typeof j === "object") return j; } catch { /* not JSON */ }
-  if (status === 504 || /timeout/i.test(text)) return { error: "That took too long — please try again." };
+  if (status === 504 || /timeout/i.test(text)) return { error: "That took too long. Try again." };
   if (status === 401) return { error: "You've been signed out. Sign in again to continue.", code: "unauthenticated" };
   if (status >= 500) return { error: "Something went wrong on our side. Please try again." };
   return { error: `Request failed (${status})` };
@@ -115,7 +115,7 @@ export async function apiStream(
   onChunk(acc);
   // The server appends this marker when the upstream model call fails mid-way.
   const m = acc.match(/\n\n\[error: ([^\]]*)\]\s*$/);
-  if (m) throw new ApiError(502, { error: "The analysis was interrupted — please try again.", detail: m[1] });
+  if (m) throw new ApiError(502, { error: "The analysis was interrupted. Try again.", detail: m[1] });
   return acc;
 }
 
@@ -153,7 +153,7 @@ export function useApi<T>(url: string | null, ttlMs = 30_000): ApiState<T> {
         setError(null);
       }
     } catch {
-      if (live.current) setError(new ApiError(0, { error: "Couldn't load — check your connection.", code: "offline" }));
+      if (live.current) setError(new ApiError(0, { error: "Couldn’t load this. Check your connection.", code: "offline" }));
     } finally {
       if (live.current) setLoading(false);
     }

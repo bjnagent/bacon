@@ -115,7 +115,7 @@ export async function POST(req: Request) {
   const [calibration, instrumentMemo] = await Promise.all([
     getCalibrationMemo(sb),
     // Episodic memory: what we called on THIS name before, and how it aged.
-    getInstrumentMemo(sb, asset),
+    getInstrumentMemo(sb, asset, cls),
   ]);
   const personal = isPersonal(calibration, instrumentMemo);
 
@@ -222,9 +222,10 @@ export async function POST(req: Request) {
       await recordCalls(sb, user.id, [{
         source: "analyze",
         // File the RESOLVED symbol when we have one. Filing the typed name meant
-        // grading later ran cleanTicker("Nike") -> "NIKE", found no series, and
-        // silently never graded the call at all.
+        // grading later looked for a "NIKE" that is listed nowhere, and silently
+        // never graded the call at all.
         instrument: resolved.verified && resolved.symbol ? resolved.symbol : asset,
+        name: asset, cls,
         action: v.action, conviction: v.conviction,
         targetText: v.targetText, horizonDays: 365,
         // Crowding is keyed by whatever ticker the pulse model wrote, so try the

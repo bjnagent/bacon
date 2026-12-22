@@ -1,78 +1,60 @@
-/* Sign-in, sign-up, magic link and password reset.
-   Phones get a chrome-free, native-feeling column; from 560px the form sits
-   on a card. Inputs are 17px (iOS body size): at 16px+ Safari never zooms on
-   focus. */
+/* Sign in, sign up, the emailed link and password reset. One left-aligned
+   column of form; from 960px the yolk field takes the other half. Inputs are
+   17px: at 16px or more Safari never zooms on focus. */
 
-.wrap { width: min(440px, 100%); display: flex; flex-direction: column; gap: var(--s-5); }
+.page { min-height: 100dvh; display: grid; background: var(--bg); }
+@media (min-width: 960px) { .page { grid-template-columns: minmax(480px, 5fr) 7fr; } }
 
+.main {
+  display: flex; flex-direction: column; min-width: 0;
+  padding: calc(14px + var(--safe-top)) calc(var(--gutter) + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+}
 .brand {
-  display: inline-flex; align-items: center; gap: 10px; align-self: center;
-  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xl); letter-spacing: -0.01em;
-  min-height: 44px; padding: 0 var(--s-2); border-radius: var(--r-md);
+  display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; min-height: 44px;
+  font-weight: 780; font-stretch: 112%; font-size: 20px; letter-spacing: -0.02em; border-radius: var(--r-sm);
 }
+.col { width: min(400px, 100%); margin: 28px 0 40px; display: flex; flex-direction: column; gap: 22px; }
+.legal { margin-top: auto; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.legal a { color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
+.legal a:hover { color: var(--text); }
+@media (min-width: 600px) { .main { padding-top: calc(24px + var(--safe-top)); } .main > * { margin-left: auto; margin-right: auto; width: min(400px, 100%); } .brand { align-self: auto; } .col { margin-top: clamp(40px, 11vh, 120px); } }
 
-.head { text-align: center; display: flex; flex-direction: column; gap: 6px; }
-.head h1 { font-family: var(--font-display); font-size: var(--fs-3xl); line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; }
-.head p { color: var(--text-2); font-size: var(--fs-md); }
-
-.card { display: flex; flex-direction: column; gap: var(--s-4); }
-@media (min-width: 560px) {
-  .card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
-    box-shadow: var(--shadow-2); padding: var(--s-6);
-  }
+.aside { display: none; }
+@media (min-width: 960px) {
+  .aside { display: flex; flex-direction: column; justify-content: flex-end; padding: 56px clamp(40px, 5vw, 80px) 64px; position: sticky; top: 0; height: 100dvh; }
 }
+.big { font-weight: 810; font-stretch: 114%; font-size: clamp(48px, 5.9vw, 92px); line-height: 0.97; letter-spacing: -0.035em; text-wrap: balance; }
+.small { margin-top: 24px; font-size: 20px; line-height: 1.4; font-weight: 500; max-width: 32em; text-wrap: pretty; }
 
-/* The sign-in / create-account switch is the first thing a thumb reaches for. */
-.card :global(.ui-seg-btn) { min-height: 40px; font-size: var(--fs-md); }
+.head { display: flex; flex-direction: column; gap: 8px; }
+.head h1 { font-size: 36px; line-height: 1.04; font-weight: 780; font-stretch: 109%; letter-spacing: -0.028em; text-wrap: balance; }
+.head p { color: var(--text-2); font-size: 16.5px; line-height: 1.48; text-wrap: pretty; }
+.head strong { color: var(--text); font-weight: 680; overflow-wrap: anywhere; }
 
-.form { display: flex; flex-direction: column; gap: var(--s-4); }
-
+.form { display: flex; flex-direction: column; gap: 16px; }
 .input { min-height: 52px; font-size: 17px; scroll-margin: 96px 0 160px; }
 
 .labelRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); }
 .textLink {
-  color: var(--accent-text); font-size: var(--fs-sm); font-weight: 600;
-  min-height: 32px; display: inline-flex; align-items: center;
+  color: var(--text); font-size: 15px; font-weight: 650; min-height: 32px; display: inline-flex; align-items: center; align-self: flex-start;
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-decoration-thickness: 2px; text-underline-offset: 4px;
 }
-.textLink:hover { text-decoration: underline; }
-@media (pointer: coarse) { .textLink { min-height: 44px; margin: -6px 0; } }
+.textLink:hover { text-decoration-color: currentColor; }
+.labelRow .textLink { margin: -6px 0; font-size: 14px; align-self: auto; }
+@media (pointer: coarse) { .textLink { min-height: 44px; margin: -6px 0; } .labelRow .textLink { margin: -12px 0; } }
 
 .pw { position: relative; }
 .pw .input { padding-right: 52px; }
 .reveal {
   position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
-  width: 44px; height: 44px; border-radius: var(--r-md);
+  width: 44px; height: 44px; border-radius: var(--r-sm);
   display: inline-flex; align-items: center; justify-content: center; color: var(--text-3);
 }
 .reveal:hover { color: var(--text); }
 .reveal svg { width: 20px; height: 20px; }
 
-.fieldError { color: var(--neg); font-size: var(--fs-sm); line-height: 1.4; }
-
-.or { display: flex; align-items: center; gap: var(--s-3); color: var(--text-3); font-size: var(--fs-sm); }
-.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-
-.trial {
-  display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center;
-  font-size: var(--fs-sm); color: var(--text-2);
-}
-.trial svg { width: 16px; height: 16px; color: var(--accent-text); flex-shrink: 0; }
-
-.back { align-self: center; }
-
-.legal { text-align: center; font-size: var(--fs-xs); color: var(--text-3); line-height: 1.5; }
-.legal a { color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
-.legal a:hover { color: var(--text); }
+.fieldError { color: var(--neg); font-size: 14px; line-height: 1.4; font-weight: 560; }
+.swap { color: var(--text-2); font-size: 15px; }
 
 /* "Check your email" */
-.sent { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s-3); padding: var(--s-2) 0; }
-.sentIcon {
-  width: 56px; height: 56px; border-radius: 18px; display: flex; align-items: center; justify-content: center;
-  background: var(--accent-soft); color: var(--accent-text);
-}
-.sentIcon svg { width: 26px; height: 26px; }
-.sent h2 { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.01em; }
-.sent p { color: var(--text-2); }
-.sent strong { color: var(--text); font-weight: 600; word-break: break-all; }
-.sentActions { display: flex; flex-direction: column; gap: var(--s-2); width: 100%; margin-top: var(--s-2); }
+.sent { display: flex; flex-direction: column; gap: 18px; }

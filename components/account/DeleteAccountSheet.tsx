@@ -46,7 +46,7 @@ function DeleteForm({ appStoreSubscriber }: { appStoreSubscriber: boolean }) {
       window.location.assign("/welcome?deleted=1");
     } catch (error) {
       setBusy(false);
-      setErr(error instanceof Error ? error.message : "Couldn't delete your account — try again.");
+      setErr(error instanceof Error ? error.message : "Couldn't delete your account. Please try again.");
     }
   };
 
@@ -57,12 +57,12 @@ function DeleteForm({ appStoreSubscriber }: { appStoreSubscriber: boolean }) {
         <li>Your watchlist, themes and tracked voices</li>
         <li>Every brief, deep dive and chat</li>
         <li>Your personal track record and settings</li>
-        <li>Your sign-in — this email can sign up again as a new account</li>
+        <li>Your sign-in. This email can sign up again as a new account</li>
       </ul>
       <Callout tone={appStoreSubscriber ? "warn" : "neutral"} icon={<TriangleAlert />}>
         {appStoreSubscriber
-          ? <><strong>Your subscription is billed by Apple.</strong> Deleting your account doesn&apos;t cancel it — cancel in iOS Settings → your name → Subscriptions.</>
-          : <>A subscription bought on the web is cancelled with your account. One bought in the iOS app is billed by Apple — cancel it in iOS Settings → your name → Subscriptions.</>}
+          ? <><strong>Your subscription is billed by Apple.</strong> Deleting your account doesn&apos;t cancel it. Do that in iOS Settings, under your name, then Subscriptions.</>
+          : <>A subscription bought on the web is cancelled with your account. One bought in the iOS app is billed by Apple, so cancel it in iOS Settings, under your name, then Subscriptions.</>}
       </Callout>
       <div className="ui-field">
         <label className="ui-label" htmlFor={`${id}-confirm`}>Type {DELETE_WORD} to confirm</label>

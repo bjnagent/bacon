@@ -1,108 +1,126 @@
-# Bacon design system (v1)
+# Bacon design system (v2)
 
-Bacon should feel like a finished iOS app that also works beautifully on the
-desktop web — not a terminal demo. This guide is the contract every screen
-follows. Tokens and primitives live in `app/globals.css`; React wrappers in
-`components/ui`.
+Bacon is a morning brief about money. It should read like the front page of a
+paper that respects your time: the day in one line, real prices, and a short
+list you can act on. This guide is the contract every screen follows. Tokens and
+primitives live in `app/globals.css`; React wrappers in `components/ui`; charts
+in `components/charts`.
 
-## Voice and copy
+## The five rules
 
-- **Sentence case everywhere.** Buttons, titles, tabs, labels. Never ALL CAPS
-  labels, never monospace for words, no `▸`, `◷`, `===`, "CONN ●", clocks, boot
-  screens, scan lines or graph paper. (Those were the demo costume.)
-- Verbs on buttons: "Run analysis", "Track", "Refresh brief", "Upgrade". Not
-  "RE-SWEEP NOW" or "PIECING IT TOGETHER".
-- Short, calm, specific. One disclaimer per screen, at the bottom, in
-  `t-caption`: "Research, not investment advice." Don't sprinkle hedges.
-- Numbers are facts or labelled estimates. Keep the honesty mechanics (source
-  labels, "delayed close", data-check flags) — restyle them, never remove them.
-- Monospace is for tickers only (`<Ticker>`), and code.
+1. **Red and green belong to prices.** They mean down and up and nothing else:
+   not errors-as-decoration, not buttons, not badges for a verdict, not a "done"
+   tick. (A true error callout may use `--neg`.)
+2. **Yolk marks now.** `--yolk` is the last price on a chart, the tab you're on,
+   the row you're reading, today's headline, a thing you track. If it isn't
+   "now", "yours" or the one thing to do, it isn't yolk. It is a fill, never a
+   text colour on white.
+3. **Numbers lead, with their date.** Anything that names a tradable thing shows
+   its price and move (`useSeries`), and every price says when it is from
+   (`asOfLabel`). Never print "today" next to a figure; label it from its date.
+   Never invent, interpolate or carry forward a number. No price, no figure.
+4. **Ruled, not boxed.** Lists are rows between hairlines under a 2px rule, on
+   the page ground. A card is only for something you can pick up (an open
+   dialog, a plan to choose). No card grids of text, no nested cards, no
+   shadows except on things that float.
+5. **One tap deeper, not one screen longer.** Rows are one or two lines. The
+   detail opens (page, pane or sheet). If a list item needs three lines, cut it.
+
+## Voice
+
+- Plain, short, specific, sentence case. Write for a smart friend who doesn't
+  work in finance. "Kills it: the route reopens."
+- Verbs on buttons, and the button says what happens: "Open FRO", "Track",
+  "Run full analysis". A toast repeats the verb: "Tracking FRO".
+- No all-caps or letter-spaced labels, no "→" on buttons, no em dashes in UI
+  copy, no exclamation marks, no emoji. Middle dots only between short facts of
+  the same kind ("Reuters · 2h ago").
+- Errors say what went wrong and what to do. Empty states say what will be here
+  and offer the one action that fills it.
+- One disclaimer per screen, at the foot, small: "Research, not investment
+  advice."
+
+## Type
+
+One family, Archivo, used across its width axis. `t-num` on every figure
+(tabular, 90% width). Headlines ~107% width, weight 750–780, tracking −0.02em.
+Body 15–16px/1.5; long reading text 16–17.5px, max 62–68ch. Nothing under 12px.
+Sizes: `--fs-xs 12 · sm 13.5 · md 15 · lg 17 · xl 20 · 2xl 25 · 3xl 31 · 4xl 37`.
+Monospace is not used.
+
+## Colour
+
+Ground `--bg`, one quiet fill `--surface-2` ("plate": wells, selected rows,
+tonal buttons), `--surface-3` deeper. Ink `--text --text-2 --text-3`. Lines
+`--border --border-strong --rule`. Brand `--yolk --on-yolk`. Action `--accent`
+(ink on light, yolk on dark) with `--text-on-accent`. Prices `--pos --neg`.
+Charts `--chart-line --chart-cone --chart-grid --chart-mark`. Lens hues
+`--lens-*`. Both themes are defined; never hard-code a colour. Don't put
+`--text-3` on `--surface-3`.
 
 ## Layout
 
-- Every screen: `<div className="page">` → `<PageHeader title subtitle actions/>`
-  → one or more `<Section>`s. Max content width is handled by the shell.
-- Mobile (<900px): the shell provides the blurred top bar (compact title on
-  scroll) and the bottom tab bar. Screens must not add their own fixed bars.
-  Content must clear the tab bar (the shell pads for it).
-- Desktop (≥900px): left sidebar from the shell. Use `grid-2` / `grid-3` for
-  card grids; single column on phones.
-- Spacing on the 4pt grid via tokens (`--s-1` … `--s-12`). Sections are 20–24px
-  apart, cards 12px apart.
-- Touch targets ≥44px on touch devices (`ui-btn`, `ui-row`, `ui-iconbtn` already
-  comply). Inputs are 16px (no iOS zoom on focus).
-
-## Tokens (CSS variables)
-
-Surfaces `--bg --surface --surface-2 --surface-3 --bg-elev` · ink `--text
---text-2 --text-3` · lines `--border --border-strong` · brand `--accent
---accent-text --accent-soft` · semantic `--pos --neg --warn --info` and
-`*-soft` backgrounds · radius `--r-xs … --r-xl --r-pill` · shadow `--shadow-1..3`
-· type `--font-body --font-display --font-mono`, sizes `--fs-xs … --fs-4xl` ·
-lens hues `--lens-<key>` (fundamental, valuation, technical, health, factor,
-macro, signals, risk). Light/dark both defined; **never hard-code a colour**.
+- Screen: `<div className="page">` → `<PageHeader title subtitle actions/>` →
+  `<Section title sub action>`s. The shell owns width, gutters (`--gutter`), the
+  mobile top bar and the tab bar; screens add no fixed bars.
+- A list inside a section starts with `border-top: 2px solid var(--rule)` and
+  rows end in `1px solid var(--border)` (or use `.ruled`, `List`/`Row`).
+- Desktop (≥900px) uses its width: list + reading pane, or two columns of
+  sections. Not one 1100px-wide column of text.
+- Sections 28–34px apart; 4pt grid; touch targets ≥44px on touch; inputs 16px.
 
 ## Primitives (`components/ui`)
 
 | Component | Use |
 |---|---|
-| `Button` (`variant`: primary · secondary · tonal · ghost · danger; `size`: sm · md · lg; `loading`, `icon`, `block`) | One primary per view region. Haptic tap in the iOS app. |
+| `Button` (`primary` ink · `yolk` · `secondary` outline · `tonal` plate · `ghost` · `danger`) | One primary per region; at most one yolk per screen. |
 | `IconButton` (`label` required) | Toolbar actions. |
-| `Card` (`pad`, `flat`) | Content containers. `ui-card--interactive` for tappable cards. |
-| `PageHeader`, `Section` | Screen scaffolding. |
-| `List` + `Row` (`icon`, `title`, `sub`, `value`, `trailing`, `chevron`, `onClick`, `danger`) | iOS grouped lists: settings, menus, simple item lists. |
-| `Switch` | Boolean settings (with a `Row`). |
-| `Segmented` | 2–4 peer views inside a screen (e.g. Brief · Headlines). |
-| `Badge` (`tone`), `Ticker`, `Delta`, `Chip` | Status, symbols, % changes, filters. |
-| `UsageMeter` | "x of y used". |
-| `Callout` (`tone`) | Inline notices / errors with a retry. |
-| `EmptyState` | Every list needs one: icon, title, one-line body, one action. |
-| `Skeleton`, `SkeletonCard` | Loading. Never a bare spinner for content. |
-| `Sheet` (`variant`: dialog · wide · side; `full`) | Modals: bottom sheet on phones, dialog/side panel on desktop. |
-| `toast()`, `toast.error()` | Feedback for mutations (with optional action). |
+| `Move` (`value`, `unit`) | Every signed change. Prints a true minus. |
+| `PriceText` (`series`), `asOfLabel(series, clock)` | A price; when it is from. |
+| `PageHeader`, `Section`, `List`/`Row`, `Switch`, `Segmented` | Scaffolding. |
+| `Badge`, `Chip`, `Ticker` | Sparingly. A verdict is bold text, not a coloured pill. |
+| `Callout`, `EmptyState`, `Skeleton`, `UsageMeter` | States. |
+| `Sheet` (`dialog` · `wide` · `side`, `full`), `toast()` | Overlays, feedback. |
 
-Text helpers: `t-title t-headline t-callout t-caption t-eyebrow t-2 t-3
-t-accent t-pos t-neg t-num t-mono t-clamp-2 t-clamp-3`. Layout helpers: `stack
-stack-sm stack-lg row row-wrap spacer grid-2 grid-3 hscroll`.
+## Charts (`components/charts`)
 
-Feature-specific styling goes in a CSS Module next to the component
-(`components/<feature>/<Name>.module.css`) and uses only tokens.
+- `Sparkline` (`points`, `from`): in rows. Ends in the yolk dot.
+- `PriceChart` (`series`, `marks`, `height`, `range`): history, the yolk dot on
+  the latest price, and the **cone**: where the name usually ends up within a
+  month from its own past swings. It is a yardstick, not a forecast, and the
+  caption says so. Marks are vertical rules (the day an idea was flagged).
+- Other charts: thin ink line or bars on `--chart-grid`, direct labels instead of
+  a legend where possible, yolk only for "now".
 
-## Shell contract (`useApp()` from `components/app/AppContext`)
+## Data
 
-- `navigate(path)` with `paths.*` from `lib/client/routes` — never `<a href>` for
-  in-app moves, never `router.push`.
-- `openAnalyze({ asset, cls, run })`, `openChat(ctx)`, `openSearch()`.
-- `me`, `can(feature)`, `remaining(meter)`, `refreshMe()` — plan and allowance.
-- `watchlist`, `isTracked(sym)`, `trackSymbol(sym, cls)`, `untrackSymbol(sym)`.
-- Screens receive `active` (whether they're on screen). They stay mounted when
-  hidden: don't refetch on every show; do refresh stale data on becoming active
-  if it's older than a few minutes.
+- Prices: `useSeries(symbols)` from `lib/client/market` (batched, cached; returns
+  `get(symbol)`), `useMarket()` for the clock and tape. Ask for a whole screen's
+  symbols once, at the top.
+- Calls go through `apiFetch` / `apiStream` / `useApi`; they throw `ApiError`
+  with a readable `message`; a 402 opens the paywall by itself.
+- Routes use `requireUser()` / `readJson()` / `fail()`; paid work goes through
+  `gate()` and refunds on failure.
 
-## Data + errors
+## Shell contract (`useApp()`)
 
-- Client calls go through `apiFetch` / `apiStream` / `useApi` in
-  `lib/client/api`. They throw `ApiError` with a readable `message`; a 402
-  `upgrade_required` opens the paywall automatically.
-- Server routes use `requireUser()` / `readJson()` / `fail()` from `lib/api`, and
-  answer errors as `{ error, code? }`.
-- Paid work goes through `gate(sb, user, "<route>")` from `lib/entitlements`
-  after validation and before spending; call `refund()` if the work fails.
+- `openName(symbol, cls)`: the page for any name. Free. **Every ticker in the
+  app uses it.** `openAnalyze({ asset, cls, run: true })` spends a deep dive, so
+  only an explicit "Run full analysis" button calls it.
+- `navigate(paths.x())` for in-app moves; `openChat(ctx)`, `openSearch()`; `me`,
+  `can(feature)`, `remaining(meter)`; `watchlist`, `isTracked`, `trackSymbol`,
+  `untrackSymbol`.
+- Screens receive `active` and stay mounted when hidden: refresh stale data on
+  return, don't refetch on every show.
 
-## States every screen handles
+## Every screen handles
 
-Loading (skeletons) · empty (EmptyState with a next step) · error (Callout with
-retry) · offline (`ApiError.code === "offline"`) · locked (plan doesn't include
-it: show what it is + "Upgrade" that calls `openPaywall`) · over allowance.
-
-## Motion and feedback
-
-`ui-enter` on screens (built in to `.page`), sheets slide up on phones. Respect
-`prefers-reduced-motion` (global). Haptics come free with `Button`, `Row`,
-`Switch`, `Segmented` and `toast`.
+Loading (skeleton rows in the real layout) · empty · error with retry · offline ·
+locked (say what it is, one way in) · over allowance · no price available ·
+long names and 6-digit prices · both themes · 360px to 1440px.
 
 ## Accessibility
 
-Every icon-only control has a label. Lists use real buttons. Streaming regions
-get `aria-live="polite"`. Contrast pairs in the tokens clear WCAG AA in both
-themes — don't put `--text-3` on `--surface-3`.
+Labels on icon-only controls; lists of real buttons; `aria-current` on the
+selected row; colour never the only signal (moves carry a sign); visible focus;
+`prefers-reduced-motion` respected globally. Contrast is AA in both themes.

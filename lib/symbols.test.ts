@@ -93,3 +93,16 @@ describe("unverified", () => {
     expect(unverified("")).toEqual({ symbol: null, how: "unresolved", verified: false });
   });
 });
+
+describe("things that aren't company tickers", () => {
+  it("accepts futures and index symbols as they are", () => {
+    expect(candidates("HG=F")).toEqual(["HG=F"]);
+    expect(candidates("^GSPC")).toEqual(["^GSPC"]);
+  });
+  // Extraction read the pair as USD, a leveraged chip fund.
+  it("reads a pair, a commodity or a coin as what it is", () => {
+    expect(unverified("USD/JPY").symbol).toBe("JPY=X");
+    expect(unverified("Copper").symbol).toBe("HG=F");
+    expect(unverified("BTC").symbol).toBe("BTC-USD");
+  });
+});

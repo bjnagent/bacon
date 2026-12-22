@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanTicker, stooqSupports, closeOnOrBefore, computeRoi, movingAveragesFrom, getDailySeries, type DailySeries, type DailyBar } from "./market";
+import { cleanTicker, stooqSupports, closeOnOrBefore, computeRoi, finishedBars, movingAveragesFrom, getDailySeries, type DailySeries, type DailyBar } from "./market";
 
 // Stooq is queried with a hardcoded `.us` market, so a foreign listing there is
 // a request that cannot resolve. Skipping it is purely removing failed work —
@@ -18,6 +18,11 @@ describe("stooqSupports", () => {
   it("skips Stooq for crypto pairs and FX", () => {
     expect(stooqSupports("BTC-USD")).toBe(false);
     expect(stooqSupports("EURUSD=X")).toBe(false);
+  });
+  it("skips Stooq for futures and indices, but not for a dashed share class", () => {
+    expect(stooqSupports("HG=F")).toBe(false);
+    expect(stooqSupports("^GSPC")).toBe(false);
+    expect(stooqSupports("BRK-B")).toBe(true);
   });
 });
 
@@ -48,6 +53,15 @@ describe("cleanTicker", () => {
     expect(cleanTicker("BTC-USD")).toBe("BTC-USD");
     expect(cleanTicker("ETH-USD")).toBe("ETH-USD");
     expect(cleanTicker("EURUSD=X")).toBe("EURUSD=X");
+  });
+
+  // "HG=F" used to come back as "HG", which is Hamilton Insurance.
+  it("keeps futures, indices and dashed share classes whole", () => {
+    expect(cleanTicker("HG=F")).toBe("HG=F");
+    expect(cleanTicker("JPY=X")).toBe("JPY=X");
+    expect(cleanTicker("^GSPC")).toBe("^GSPC");
+    expect(cleanTicker("^TNX")).toBe("^TNX");
+    expect(cleanTicker("BRK-B")).toBe("BRK-B");
   });
 
   it("still takes the first leg out of prose", () => {
@@ -138,7 +152,7 @@ describe("getDailySeries (keyless-first, multi-source)", () => {
 
   it("parses Stooq CSV (keyless) and prices from it — no API key needed", async () => {
     vi.stubGlobal("fetch", mockFetch([["stooq", () => ({ ok: true, text: async () => "Date,Open,High,Low,Close,Volume\n2026-07-01,1,1,1,100,1\n2026-07-08,1,1,1,110,1\n2026-07-09,1,1,1,120,1" })]]));
-    const s = await getDailySeries("STQTST", "2026-07-01");
+    const s = await getDailySeries("STQT", "2026-07-01");
     expect(s?.bars[0].close).toBe(120); // newest-first
     expect(computeRoi(s!, "2026-07-01", 10_000)?.value).toBeCloseTo(12_000, 6);
   });
@@ -148,7 +162,7 @@ describe("getDailySeries (keyless-first, multi-source)", () => {
       ["stooq", () => ({ ok: true, text: async () => "N/A" })],
       ["query1.finance.yahoo", () => ({ ok: true, json: async () => ({ chart: { result: [{ timestamp: [unix("2026-07-01"), unix("2026-07-08"), unix("2026-07-09")], indicators: { quote: [{ close: [100, 110, 132] }] } }] } }) })],
     ]));
-    const s = await getDailySeries("YHOTST", "2026-07-01");
+    const s = await getDailySeries("YHOT", "2026-07-01");
     expect(s?.bars[0].close).toBe(132);
     expect(computeRoi(s!, "2026-07-01", 10_000)?.roiPct).toBeCloseTo(32, 6);
   });
@@ -158,7 +172,44 @@ describe("getDailySeries (keyless-first, multi-source)", () => {
       ["stooq", () => ({ ok: true, text: async () => "N/A" })],
       ["query1.finance.yahoo", () => ({ ok: true, json: async () => ({ chart: { result: [{ timestamp: [unix("2026-07-01"), unix("2026-07-08"), unix("2026-07-09")], indicators: { quote: [{ close: [100, null, 120] }] } }] } }) })],
     ]));
-    const s = await getDailySeries("YHONULL", "2026-07-01");
+    const s = await getDailySeries("YHNL", "2026-07-01");
     expect(s?.bars.map((b) => b.close)).toEqual([120, 100]); // the null bar is gone
+  });
+
+  const chart = (rows: [string, number | null][], meta: Record<string, unknown> = {}) => ({
+    ok: true, json: async () => ({ chart: { result: [{ meta, timestamp: rows.map(([t]) => Math.floor(Date.parse(t) / 1000)), indicators: { quote: [{ close: rows.map(([, c]) => c) }] } }] } }),
+  });
+
+  it("asks only Yahoo for futures, FX, indices and coins, by the provider's symbol", async () => {
+    const f = mockFetch([["query1.finance.yahoo", () => chart([["2026-07-08T04:00:00Z", 154], ["2026-07-09T04:00:00Z", 155]])]]);
+    vi.stubGlobal("fetch", f);
+    vi.stubEnv("ALPHA_VANTAGE_KEY", "k");
+    const s = await getDailySeries("USD/JPY");
+    expect(s?.ticker).toBe("JPY=X");
+    const urls = f.mock.calls.map(([u]) => String(u));
+    expect(urls.every((u) => u.includes("yahoo"))).toBe(true);
+    expect(urls[0]).toContain("JPY%3DX");
+    vi.unstubAllEnvs();
+  });
+
+  it("never prices text that names more than one thing", async () => {
+    const f = mockFetch([]);
+    vi.stubGlobal("fetch", f);
+    expect(await getDailySeries("CIFR / HUT")).toBeNull();
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("dates a bar in the exchange's own time zone", async () => {
+    // Monday's London FX bar opens at 23:00 UTC on Sunday in summer.
+    vi.stubGlobal("fetch", mockFetch([["query1.finance.yahoo", () => chart([["2026-07-05T23:00:00Z", 1.1], ["2026-07-06T23:00:00Z", 1.2]], { exchangeTimezoneName: "Europe/London" })]]));
+    expect((await getDailySeries("EUR/USD"))?.bars.map((b) => b.date)).toEqual(["2026-07-07", "2026-07-06"]);
+  });
+});
+
+describe("finishedBars", () => {
+  it("drops the day still in progress, so an intraday price is never called a close", () => {
+    const bars = [{ date: "2026-12-22", close: 5.4 }, { date: "2026-12-21", close: 5.3 }];
+    expect(finishedBars(bars, "HG=F", new Date("2026-12-22T15:00:00Z"))).toEqual([bars[1]]);
+    expect(finishedBars(bars, "HG=F", new Date("2026-12-22T23:00:00Z"))).toEqual(bars);
   });
 });

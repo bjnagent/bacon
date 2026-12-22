@@ -26,7 +26,7 @@ const serverUrl = (process.env.CAP_SERVER_URL || "https://bacon-flax.vercel.app"
 // Light-mode page background (--bg in app/globals.css). The native layer
 // replaces it with a light/dark dynamic colour (LaunchBackground in the asset
 // catalog) as soon as the web view exists, so dark mode never flashes cream.
-const BG = "#F6F4EF";
+const BG = "#FFFFFF";
 
 /** Native shell version, sent in the user agent. Keep in step with MARKETING_VERSION in Xcode. */
 const SHELL_VERSION = "1.0";

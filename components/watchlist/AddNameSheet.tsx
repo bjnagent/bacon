@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Check, Crown } from "lucide-react";
-import { Sheet, Button, Chip, UsageMeter, Callout } from "@/components/ui";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, Plus } from "lucide-react";
+import { Button, Callout, Chip, Move, PriceText, Sheet, UsageMeter } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
+import { useSeries } from "@/lib/client/market";
 import { openPaywall } from "@/lib/client/paywall";
 import { PLANS, PLAN_ORDER, type PlanId } from "@/lib/plans";
-import { CLASS_OPTIONS, POPULAR, guessClass, plural } from "./logic";
+import { CLASS_OPTIONS, guessClass, lastMove, nameOf, plural, POPULAR, priceKey } from "./logic";
 import { useEvent } from "./useEvent";
 import s from "./Watchlist.module.css";
 
@@ -22,9 +23,27 @@ export function useWatchlistCap() {
   const atCap = max != null && used >= max;
   const upgrade = () => openPaywall({
     reason: "limit", plan, suggested,
-    error: `You're tracking ${used} of ${max ?? used} ${max === 1 ? "name" : "names"} on ${PLANS[plan].name}.`,
+    error: `You’re tracking ${used} of ${max ?? used} ${max === 1 ? "name" : "names"} on ${PLANS[plan].name}.`,
   });
   return { used, max, atCap, plan, upgrade };
+}
+
+/** What the typed symbol will be priced as, so a typo shows before it is tracked. */
+function Preview({ symbol, cls }: { symbol: string; cls: string }) {
+  const want = priceKey(symbol, cls);
+  const [key, setKey] = useState<string | null>(null);
+  // Only a settled entry is looked up, not every keystroke on the way to it.
+  useEffect(() => {
+    const id = setTimeout(() => setKey(want || null), 450);
+    return () => clearTimeout(id);
+  }, [want]);
+  const prices = useSeries([key]);
+  const series = prices.get(key);
+  if (!symbol) return <>Any stock, fund, coin, currency pair or commodity.</>;
+  if (key !== want || (prices.loading && !series)) return <>Looking for a price</>;
+  if (!series) return <>No price found for {nameOf({ symbol, asset_class: cls })}. You can still track it, and Bacon will follow the news.</>;
+  const move = lastMove(series);
+  return <span className={s.preview}><strong>{series.label}</strong><PriceText series={series} /><Move value={move.value} unit={move.unit} /></span>;
 }
 
 export default function AddNameSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -40,7 +59,7 @@ export default function AddNameSheet({ open, onClose }: { open: boolean; onClose
 
   const close = useEvent(() => { setSym(""); setCls(null); onClose(); });
 
-  const submit = async (e?: React.FormEvent) => {
+  const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     if (!clean || busy) return;
     if (already) { close(); return; }
@@ -52,62 +71,61 @@ export default function AddNameSheet({ open, onClose }: { open: boolean; onClose
   };
 
   return (
-    <Sheet open={open} onClose={close} title="Add to watchlist">
-      <form className="stack-lg" onSubmit={submit}>
+    <Sheet open={open} onClose={close} title="Add a name">
+      <form className={s.fields} onSubmit={submit}>
         <div className="ui-field">
           <label className="ui-label" htmlFor="wl-add-sym">Ticker or pair</label>
           <input
             id="wl-add-sym" className="ui-input" autoComplete="off" autoCapitalize="characters" spellCheck={false}
-            enterKeyHint="done" placeholder="e.g. NVDA, BTC, EUR/USD" maxLength={40}
+            enterKeyHint="done" placeholder="NVDA, BTC or EUR/USD" maxLength={40} aria-describedby="wl-add-hint"
             value={sym} onChange={(e) => setSym(e.target.value)}
           />
+          <span className="ui-hint" id="wl-add-hint" aria-live="polite"><Preview symbol={clean} cls={effectiveCls} /></span>
         </div>
 
         <div className="ui-field">
-          <span className="ui-label" id="wl-add-cls">Asset class</span>
-          <div className={s.classPick} role="group" aria-labelledby="wl-add-cls">
+          <span className="ui-label" id="wl-add-cls">What kind of thing is it?</span>
+          <div className={s.chips} role="group" aria-labelledby="wl-add-cls">
             {CLASS_OPTIONS.map((o) => (
               <Chip key={o.value} pressed={effectiveCls === o.value} onClick={() => setCls(o.value)}>{o.label}</Chip>
             ))}
           </div>
         </div>
 
-        {cap.max != null && (
-          <div className={s.usage}>
-            <div className={s.usageRow}><span>{cap.used} of {plural(cap.max, "name")}</span><span>{PLANS[cap.plan].name}</span></div>
-            <UsageMeter used={cap.used} limit={cap.max} />
-          </div>
-        )}
-
         {cap.atCap ? (
-          <Callout tone="accent" icon={<Crown />}>
-            <strong>Your watchlist is full.</strong> You&apos;re tracking {cap.used} of {cap.max} names on {PLANS[cap.plan].name}. Remove one, or upgrade to track more.
-            <div style={{ marginTop: 10 }}><Button size="sm" variant="primary" onClick={cap.upgrade}>Upgrade</Button></div>
+          <Callout tone="accent">
+            <strong>Your watchlist is full.</strong> You’re tracking {cap.used} of {plural(cap.max ?? cap.used, "name")} on {PLANS[cap.plan].name}. Remove one, or move up a plan to track more.
+            <div className={s.calloutActions}><Button size="sm" variant="primary" onClick={cap.upgrade}>See plans</Button></div>
           </Callout>
         ) : (
           <Button type="submit" variant={already ? "secondary" : "primary"} size="lg" block icon={already ? <Check /> : <Plus />} loading={busy} disabled={!clean || already}>
-            {clean ? (already ? "Already on your watchlist" : `Track ${clean}`) : "Track"}
+            {clean ? (already ? "Already on your watchlist" : `Track ${nameOf({ symbol: clean, asset_class: effectiveCls })}`) : "Track"}
           </Button>
         )}
 
-        <div className="stack-sm">
-          <span className="ui-label">Popular</span>
-          <div className={s.chips}>
+        <div className="ui-field">
+          <span className="ui-label" id="wl-add-popular">Often tracked</span>
+          <div className={s.chips} role="group" aria-labelledby="wl-add-popular">
             {POPULAR.map((p) => {
               const on = app.isTracked(p.symbol);
               return (
                 <Chip
-                  key={p.symbol} pressed={on}
-                  icon={on ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
-                  onClick={() => { if (!on && !cap.atCap) void app.trackSymbol(p.symbol, p.cls); else if (!on) cap.upgrade(); }}
+                  key={p.symbol} pressed={on} icon={on ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                  onClick={() => { if (on) return; if (cap.atCap) cap.upgrade(); else void app.trackSymbol(p.symbol, p.cls); }}
                 >
-                  {p.symbol}
+                  {nameOf({ symbol: p.symbol, asset_class: p.cls })}
                 </Chip>
               );
             })}
           </div>
-          <span className="ui-hint">Bacon re-reads every name you track each night and tells you what changed.</span>
         </div>
+
+        {cap.max != null && !cap.atCap && (
+          <div className={s.usage}>
+            <span>{cap.used} of {plural(cap.max, "name")} used on {PLANS[cap.plan].name}</span>
+            <UsageMeter used={cap.used} limit={cap.max} />
+          </div>
+        )}
       </form>
     </Sheet>
   );

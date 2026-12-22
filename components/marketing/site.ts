@@ -8,6 +8,9 @@
 /** Canonical origin for absolute URLs (sitemap, Open Graph). */
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
 
+/** The one thing the public pages ask for. */
+export const SIGN_UP = "/login?mode=signup";
+
 /** Where people reach a human. Also the privacy and legal contact. */
 export const CONTACT_EMAIL = "contact@bacon.app";
 

@@ -98,6 +98,11 @@ describe("toPublicCall", () => {
     expect(toPublicCall({ ...row, graded_at: "2026-07-16T00:00:00.000Z" }).settled).toBe(true);
   });
 
+  it("says what it was priced on, and copes with rows from before that was stored", () => {
+    expect(toPublicCall({ ...row, graded_symbol: "HG=F" }).gradedSymbol).toBe("HG=F");
+    expect(toPublicCall(row).gradedSymbol).toBeNull();
+  });
+
   it("carries no user identity into the public shape", () => {
     const c = toPublicCall(row) as Record<string, unknown>;
     expect(c.user_id).toBeUndefined();

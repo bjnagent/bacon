@@ -24,25 +24,3 @@ export function useMedia(query: string, serverValue = false): boolean {
     () => serverValue,
   );
 }
-
-// The account can pin a theme (<html data-theme>), which beats the system
-// setting — embedded widgets must follow the same rule as the CSS tokens.
-function subscribeTheme(cb: () => void) {
-  if (typeof window === "undefined") return () => {};
-  const mq = hasMatchMedia() ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  mq?.addEventListener("change", cb);
-  const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(cb) : null;
-  mo?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  return () => { mq?.removeEventListener("change", cb); mo?.disconnect(); };
-}
-
-function isDark(): boolean {
-  const pinned = document.documentElement.dataset.theme;
-  if (pinned === "dark") return true;
-  if (pinned === "light") return false;
-  return hasMatchMedia() && window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
-export function useDarkTheme(): boolean {
-  return useSyncExternalStore(subscribeTheme, isDark, () => false);
-}

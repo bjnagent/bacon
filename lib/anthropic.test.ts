@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { thinkingFor, outputCap, MODEL, BULK_MODEL } from "./anthropic";
+import { joinText, thinkingFor, outputCap, MODEL, BULK_MODEL } from "./anthropic";
 
 describe("model defaults", () => {
   it("run on the 5.5 generation unless pinned by env", () => {
@@ -35,4 +35,17 @@ describe("outputCap", () => {
     expect(outputCap("claude-haiku-5-5", 1800)).toBe(2340);
     expect(outputCap("claude-sonnet-5-5", 1800)).toBe(1800);
   });
+});
+
+describe("joinText", () => {
+  const text = (t: string) => ({ type: "text", text: t });
+  // One cited sentence arrives as three text blocks. Joined with newlines, a
+  // fifth of stored signal lists had a break in the middle of a sentence.
+  it("keeps a sentence split by citations on one line", () => {
+    expect(joinText([text("Copper stocks "), text("fell 4% in the week to Dec 18"), text(", per the LME.")])).toBe("Copper stocks fell 4% in the week to Dec 18, per the LME.");
+  });
+  it("breaks where a search ran between two pieces of text", () => {
+    expect(joinText([text("I'll check."), { type: "server_tool_use" }, { type: "web_search_tool_result" }, text("===HEADLINE===\nFreight is tight.")])).toBe("I'll check.\n===HEADLINE===\nFreight is tight.");
+  });
+  it("is empty for a reply with no text", () => { expect(joinText([{ type: "server_tool_use" }])).toBe(""); });
 });

@@ -31,6 +31,9 @@ export interface AppApi {
   route: AppRoute;
   /** Client-side navigation within the app (History API; nothing refetches). */
   navigate: (path: string, opts?: { replace?: boolean }) => void;
+  /** Open a name's page (price, calls, saved analysis). Free, from anywhere. */
+  openName: (symbol: string, assetClass?: string) => void;
+  /** Open it AND run a new analysis, which spends one of the plan's deep dives. */
   openAnalyze: (t: { asset: string; cls?: string; run?: boolean }) => void;
   analyzeRequest: AnalyzeRequest | null;
   openChat: (ctx?: ChatContext | null) => void;
@@ -51,10 +54,10 @@ export interface AppApi {
   /** The last watchlist load failed (so an empty list is not "nothing tracked"). */
   watchlistError: boolean;
   refreshWatchlist: () => Promise<void>;
-  isTracked: (symbol: string) => boolean;
+  isTracked: (symbol: string, assetClass?: string) => boolean;
   /** Add to the watchlist; resolves true on success. Handles toasts + paywall. */
   trackSymbol: (symbol: string, assetClass?: string) => Promise<boolean>;
-  untrackSymbol: (symbol: string) => Promise<boolean>;
+  untrackSymbol: (symbol: string, assetClass?: string) => Promise<boolean>;
 }
 
 export const AppCtx = createContext<AppApi | null>(null);

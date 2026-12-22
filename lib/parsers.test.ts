@@ -226,6 +226,7 @@ class: Equity
 horizon: weeks
 thesis: Unpriced supplier to today's biggest mover.
 signals: ACME +14% today; capacity headline via Reuters; curve steepening
+action: Buy — the supplier has not moved
 confirm: Q3 backlog numbers
 kill: contract loss to rival
 @@OPP@@
@@ -235,6 +236,7 @@ class: Commodity
 horizon: months
 thesis: second-order beneficiary
 signals: macro only
+action: Watch — waits on inventories
 confirm: inventories
 kill: demand rollover
 ===CAVEAT===
@@ -280,6 +282,7 @@ thesis: passive components under the radar
 signals: (1) **Investor theme: MLCC** — directly flagged.
 (2) Book-to-bill at multi-year highs (Reuters).
 (3) Lead times stretching to 20–40 weeks.
+action: Accumulate — lead times are the tell
 confirm: allocation letters from Murata
 kill: hyperscaler capex pause
 @@OPP@@`);
@@ -360,5 +363,61 @@ describe("toPoints", () => {
   it("splits lines and strips bullet markers", () => {
     expect(toPoints("- a\n* b\n• c\n\n  d")).toEqual(["a", "b", "c", "d"]);
     expect(toPoints("")).toEqual([]);
+  });
+});
+
+// The defects measured across 201 stored briefs, each as it was written.
+describe("parseOpportunities on what the model really sends", () => {
+  const opp = (name: string, ticker: string, tail = "confirm: Rates hold above $80,000.\nkill: Rates fall below $55,000.") =>
+    `@@OPP@@\nname: ${name}\nticker: ${ticker}\nclass: Equity\nhorizon: 4-8 weeks\nthesis: Longer routes tie up ships.\nsignals: Rates near $92,000 on Dec 21 | Two directors bought in December\naction: Buy — rates are rising\ntarget: est. $26 over 4-8 weeks\n${tail}`;
+  const HEAD = "===HEADLINE===\nFreight is tight.\n===READ===\nTanker rates rose for a third week.\n";
+  const CAVEAT = "\n===CAVEAT===\nResearch, not advice.";
+
+  it("reads the headline, the read and the items of the current format", () => {
+    const b = parseOpportunities(HEAD + opp("Frontline", "FRO") + "\n" + opp("Cameco", "CCJ") + CAVEAT);
+    expect(b).toMatchObject({ headline: "Freight is tight", read: "Tanker rates rose for a third week.", intro: "Freight is tight.\nTanker rates rose for a third week.", caveat: "Research, not advice.", truncated: false });
+    expect(b.items.map((i) => i.ticker)).toEqual(["FRO", "CCJ"]);
+    expect(b.items[0].signals).toBe("Rates near $92,000 on Dec 21 | Two directors bought in December");
+  });
+
+  it("uses the last draft when the model narrates and starts again", () => {
+    const b = parseOpportunities(`===INTRO===
+Today's signals point to metals as the headline movers.
+
+I'll run a few targeted searches to verify the strongest convergences before committing calls.
+===INTRO===
+Today's signals point to metals. Copper is short of supply.
+${opp("Frontline", "FRO")}${CAVEAT}`);
+    expect(b.intro).toBe("Today's signals point to metals.\nCopper is short of supply.");
+    expect(b.items).toHaveLength(1);
+  });
+
+  it("keeps the first draft's items when the second was cut before it had any", () => {
+    const b = parseOpportunities(HEAD + opp("Frontline", "FRO") + CAVEAT + "\n===HEADLINE===\nFreig");
+    expect(b.items).toHaveLength(1);
+    expect(b.headline).toBe("Freight is tight");
+  });
+
+  it("drops the item the token cap cut off, and says so", () => {
+    for (const tail of ["", "confirm: Rates hold above $80,000.", "confirm: Rates hold.\nkill: the 10-year clo"]) {
+      const b = parseOpportunities(HEAD + opp("Frontline", "FRO") + "\n" + opp("Cameco", "CCJ", tail));
+      expect(b.items.map((i) => i.ticker), tail).toEqual(["FRO"]);
+      expect(b.truncated).toBe(true);
+    }
+    // Finished, but for the caveat: nothing is lost.
+    const whole = parseOpportunities(HEAD + opp("Frontline", "FRO") + "\n" + opp("Cameco", "CCJ"));
+    expect(whole.items).toHaveLength(2);
+    expect(whole.truncated).toBe(false);
+  });
+
+  it("drops blank items and slot-fillers wherever they are", () => {
+    const b = parseOpportunities(`${HEAD}@@OPP@@\nname:\nticker:\n${opp("Negative control: Exxon Mobil", "XOM")}\n${opp("Frontline", "FRO")}${CAVEAT}`);
+    expect(b.items.map((i) => i.name)).toEqual(["Frontline"]);
+  });
+
+  it("joins sentences that citations broke across lines", () => {
+    const b = parseOpportunities(HEAD + opp("Frontline", "FRO").replace("Longer routes tie up ships.", "Longer routes\ntie up ships\n, per Clarksons\n.").replace("Rates near $92,000 on Dec 21", "Rates near\n$92,000\non Dec 21") + CAVEAT);
+    expect(b.items[0].thesis).toBe("Longer routes tie up ships, per Clarksons.");
+    expect(b.items[0].signals).toBe("Rates near $92,000 on Dec 21 | Two directors bought in December");
   });
 });

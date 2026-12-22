@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, badRequest } from "@/lib/api";
+import { getCachedSeries } from "@/lib/priceCache";
 import { getQuotes } from "@/lib/quotes";
 
 // Current prices for a set of symbols. Crypto is real-time; equities are the
@@ -17,6 +18,7 @@ export async function GET(req: Request) {
   // would let anyone spend bacon's rate limits with them.
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
+  const { sb } = auth;
 
   const raw = new URL(req.url).searchParams.get("symbols") ?? "";
   const parts = raw.split(",").map((s) => s.trim()).filter(Boolean);
@@ -25,7 +27,7 @@ export async function GET(req: Request) {
   if (!symbols.length) return badRequest("No valid symbols in the request.");
 
   let quotes: Awaited<ReturnType<typeof getQuotes>> = {};
-  try { quotes = await getQuotes(symbols); } catch { /* no prices beats a 500: cards render without the chip */ }
+  try { quotes = await getQuotes(symbols, (s) => getCachedSeries(sb, s)); } catch { /* no prices beats a 500: cards render without the chip */ }
   // Cache by what the answer contains. A delayed close doesn't change for
   // hours, so a minute is safe; a real-time crypto price labelled "live" must
   // still be live when it's shown, so a response carrying one is held only

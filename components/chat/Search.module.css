@@ -1,4 +1,4 @@
-/* Search (⌘K): the CommandPalette's styles. A full-height sheet on phones, a
+/* Find a name (⌘K): the CommandPalette's styles. A full-height sheet on phones, a
    fixed-height dialog on desktop so it doesn't jump while results filter. */
 
 /* ---- Field (rendered in the Sheet's title slot) --------------------------- */
@@ -8,7 +8,7 @@
   flex: 1; min-width: 0; height: 40px;
   border: 0; outline: none; background: transparent; padding: 0;
   font-size: var(--fs-lg); /* ≥16px: no zoom-on-focus on iOS */
-  font-weight: 400; color: var(--text);
+  font-weight: 520; color: var(--text);
   -webkit-appearance: none; appearance: none;
 }
 .input::placeholder { color: var(--text-3); }
@@ -38,47 +38,44 @@
 .group { display: flex; flex-direction: column; }
 .groupHead {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 var(--s-3) 6px; min-height: 28px;
-  font-size: var(--fs-sm); font-weight: 600; color: var(--text-3);
+  margin: 0 var(--s-3); padding-bottom: 4px; min-height: 30px; border-bottom: 2px solid var(--rule);
+  font-size: var(--fs-sm); font-weight: 620; color: var(--text-3);
 }
-.groupAction { color: var(--accent-text); font-size: var(--fs-sm); font-weight: 600; min-height: 28px; padding: 0 2px; }
+.groupAction { min-height: 28px; padding: 0 2px; color: var(--text); font-size: var(--fs-sm); font-weight: 650; text-decoration: underline; text-decoration-color: var(--yolk); text-decoration-thickness: 2.5px; text-underline-offset: 4px; }
 
 .item {
-  display: flex; align-items: center; gap: var(--s-3); width: 100%; text-align: left;
-  min-height: 48px; padding: 6px var(--s-3); border-radius: var(--r-md);
-  color: var(--text);
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+  min-height: 48px; padding: 6px var(--s-3); color: var(--text);
   transition: background var(--dur-1);
 }
-.item[data-active] { background: var(--surface-2); }
+.item + .item { box-shadow: inset 0 1px 0 var(--border); }
+.item[data-active] { position: relative; background: var(--surface-2); }
+.item[data-active]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--yolk); }
 @media (pointer: coarse) {
-  .item { min-height: 52px; }
+  .item { min-height: 54px; }
   .item:active { background: var(--surface-2); }
 }
 
-.icon {
-  width: 32px; height: 32px; border-radius: var(--r-sm); flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--surface-2); color: var(--text-2);
-}
-.item[data-active] .icon, .item[data-active] :global(.ui-ticker) { background: var(--surface-3); }
-.icon svg { width: 17px; height: 17px; }
-.iconAccent, .item[data-active] .iconAccent { background: var(--accent-soft); color: var(--accent-text); }
+.icon { display: flex; flex-shrink: 0; color: var(--text-2); }
+.icon svg { width: 19px; height: 19px; }
 
 .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.label { font-size: var(--fs-md); font-weight: 500; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sub { font-size: var(--fs-sm); color: var(--text-3); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.label { font-size: var(--fs-md); font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sym { font-size: 15.5px; font-weight: 690; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { font-size: var(--fs-sm); color: var(--text-3); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; min-width: 76px; font-size: 14px; line-height: 1.35; }
+.px > :first-child { font-size: 15px; font-weight: 660; }
 .hint { font-size: var(--fs-sm); color: var(--text-3); flex-shrink: 0; }
-.enter { width: 16px; height: 16px; color: var(--text-3); flex-shrink: 0; }
 
 .empty { padding: var(--s-10) var(--s-4); text-align: center; display: flex; flex-direction: column; gap: 4px; }
-.emptyTitle { font-weight: 600; overflow-wrap: anywhere; }
+.emptyTitle { font-size: var(--fs-lg); font-weight: 700; overflow-wrap: anywhere; }
 .emptyBody { color: var(--text-2); font-size: var(--fs-sm); }
 
 /* ---- Keyboard hints (desktop footer) ------------------------------------- */
 .hints { display: flex; gap: var(--s-4); justify-content: center; font-size: var(--fs-xs); color: var(--text-3); }
 .hints span { display: inline-flex; align-items: center; gap: 4px; }
 .hints kbd {
-  font-family: var(--font-body); font-size: 11px; line-height: 1;
+  font-family: var(--font-body); font-size: 12px; line-height: 1;
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px;
   display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2);

@@ -45,7 +45,7 @@ export function useBriefHistory(briefs: BriefRow[], updateBrief: (id: string, pa
       const data = await apiFetch<RoiData>("/api/brief/roi", { body: { id } });
       setLive((prev) => ({ ...prev, [id]: data }));
     } catch (e) {
-      setPriceError((prev) => ({ ...prev, [id]: e instanceof ApiError ? e.message : "Pricing failed — please try again." }));
+      setPriceError((prev) => ({ ...prev, [id]: e instanceof ApiError ? e.message : "Couldn't price this brief. Please try again." }));
     } finally {
       setPricing(null);
     }
@@ -70,10 +70,10 @@ export function useBriefHistory(briefs: BriefRow[], updateBrief: (id: string, pa
       // Today's brief reads the same rows; drop its cached copy.
       invalidate("/api/brief");
       onReviewed?.();
-      toast("Review saved — see how each idea aged.");
+      toast("Checked. Each idea now says how it aged.");
     } catch (e) {
       // A 402 has already opened the paywall; anything else gets said plainly.
-      if (!(e instanceof ApiError && e.isUpgrade)) toast.error(e instanceof ApiError ? e.message : "The review didn't finish — please try again.");
+      if (!(e instanceof ApiError && e.isUpgrade)) toast.error(e instanceof ApiError ? e.message : "The check didn't finish. Please try again.");
     } finally {
       setReviewing(null);
     }

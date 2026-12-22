@@ -9,7 +9,7 @@
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <scenes>
-        <!--Launch Screen: the Bacon mark centred on the adaptive page colour (LaunchBackground: #F6F4EF light, #0E0D0B dark).
+        <!--Launch Screen: the Bacon mark centred on the adaptive page colour (LaunchBackground: #FFFFFF light, #0F1417 dark).
             The SplashScreen plugin re-uses this storyboard and keeps it up until the web app calls SplashScreen.hide().-->
         <scene sceneID="EHf-IW-A2E">
             <objects>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { money, pct, marketLevel, quarterLabel, outlookStance, toOutlook, todayYmd, validateProperty, type Market } from "./propertyLogic";
+import { commonQuarter, marketLevel, marketName, marketTitle, money, quarterLabel, outlookStance, toOutlook, todayYmd, validateProperty, type Market } from "./propertyLogic";
 
 const market = (over: Partial<Market> = {}): Market => ({
   key: "sg-hdb", label: "Singapore — HDB resale", country: "SG", currency: "SGD", unit: "index", source: "HDB via data.gov.sg",
@@ -8,12 +8,21 @@ const market = (over: Partial<Market> = {}): Market => ({
 });
 
 describe("formatting", () => {
-  it("formats money and signed percentages", () => {
+  it("formats money, and never prints a number it doesn't have", () => {
     expect(money(612000, "SGD")).toBe("SGD 612,000");
-    expect(money(NaN, "SGD")).toBe("—");
-    expect(pct(4.5)).toBe("+4.5%");
-    expect(pct(-1.25, 2)).toBe("−1.25%");
-    expect(pct(null)).toBe("—");
+    expect(money(NaN, "SGD")).toBe("Not available");
+  });
+  it("names a market as a place and what it measures", () => {
+    expect(marketName("Singapore — HDB resale")).toEqual({ place: "Singapore", kind: "HDB resale" });
+    expect(marketTitle("Singapore — private resi.")).toBe("Singapore, private homes");
+    expect(marketTitle("NSW (Sydney) — dwellings")).toBe("NSW (Sydney), dwellings");
+    expect(marketTitle("Singapore")).toBe("Singapore");
+  });
+  it("states one quarter for the page only when every market shares it", () => {
+    const older = market({ stats: { ...market().stats!, latest: { date: "2026-03-31", close: 1 } } });
+    expect(commonQuarter([market(), market({ stats: null })])).toBe("Q2 2026");
+    expect(commonQuarter([market(), older])).toBeNull();
+    expect(commonQuarter([market({ stats: null })])).toBeNull();
   });
   it("shows an index as a level and a price in its currency", () => {
     expect(marketLevel(market())).toBe("182.3");
@@ -30,10 +39,11 @@ describe("formatting", () => {
 
 describe("outlook", () => {
   it("reads the stance from the verdict's head word", () => {
-    expect(outlookStance({ verdict: "Buy — supply is tight", stance: "mixed" }).tone).toBe("pos");
-    expect(outlookStance({ verdict: "Avoid for now", stance: "mixed" }).tone).toBe("neg");
-    expect(outlookStance({ verdict: "Hold", stance: "constructive" }).tone).toBe("warn");
-    expect(outlookStance({ verdict: "", stance: "cautious" }).label).toBe("Cautious");
+    expect(outlookStance({ verdict: "Buy — supply is tight", stance: "mixed" })).toBe("Constructive");
+    expect(outlookStance({ verdict: "Avoid for now", stance: "mixed" })).toBe("Cautious");
+    expect(outlookStance({ verdict: "Hold", stance: "constructive" })).toBe("Mixed");
+    expect(outlookStance({ verdict: "", stance: "cautious" })).toBe("Cautious");
+    expect(outlookStance({ verdict: "", stance: "" })).toBe("Limited data");
   });
   it("parses a streamed outlook once the read exists, and not before", () => {
     expect(toOutlook("===POLICY===\nCooling measures")).toBeNull();

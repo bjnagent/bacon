@@ -40,9 +40,9 @@ describe("signalLean", () => {
 });
 
 describe("newsFilters", () => {
-  it("always offers All · Constructive · Cautious, then any directionless tags present", () => {
+  it("always offers All, Positive and Negative, then any directionless tags present", () => {
     const f = newsFilters([h("constructive"), h("Upgrade"), h("cautious"), h("Earnings"), h("Earnings"), h("Macro")]);
-    expect(f.map((x) => x.label)).toEqual(["All", "Constructive", "Cautious", "Earnings", "Macro"]);
+    expect(f.map((x) => x.label)).toEqual(["All", "Positive", "Negative", "Earnings", "Macro"]);
     expect(f.map((x) => x.count)).toEqual([6, 2, 1, 2, 1]);
   });
 

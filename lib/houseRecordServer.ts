@@ -1,6 +1,8 @@
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { withGradedSymbol } from "@/lib/gradedSymbol";
 import { summarise, toPublicCall, type CallRecord, type HouseSummary, type PublicCall } from "@/lib/houseRecord";
+import { countedCalls, isVoidCall } from "@/lib/recordStats";
 
 // Server-only loader, split from `lib/houseRecord.ts` for the same reason
 // `lib/adminTypes.ts` is split from `lib/admin.ts`: the pure module holds the
@@ -16,6 +18,8 @@ export interface HouseRecord {
 
 const MAX_CALLS = 500;
 const CACHE_SECONDS = 300;
+/** A call this old is no longer news. Younger ones are only counted, never shown. */
+const LIVE_DAYS = 30;
 
 /** Returns `configured: false` when HOUSE_USER_ID is unset — never a fallback account. */
 async function fetchHouseRecord(): Promise<HouseRecord> {
@@ -23,21 +27,24 @@ async function fetchHouseRecord(): Promise<HouseRecord> {
   if (!houseId) return { configured: false, summary: null, calls: [], truncated: false };
 
   try {
-    const { data, error } = await createAdminClient()
+    const { data, error } = await withGradedSymbol<CallRecord[]>((col) => createAdminClient()
       .from("calls")
-      .select("instrument,action,source,conviction,target_text,created_at,horizon_date,actual_pct,bench_pct,direction_hit,graded_at")
+      .select(`instrument,action,source,conviction,target_text,created_at,horizon_date,actual_pct,bench_pct,direction_hit,graded_at${col ? ",graded_symbol" : ""}`)
       .eq("user_id", houseId)
       .order("created_at", { ascending: false })
-      .limit(MAX_CALLS);
+      .limit(MAX_CALLS) as unknown as PromiseLike<{ data: CallRecord[] | null; error: { message: string } | null }>);
     if (error) throw new Error(error.message);
 
-    const all = ((data ?? []) as CallRecord[]).map(toPublicCall);
+    const all = (data ?? []).map(toPublicCall);
+    const { counted, repeats, voids } = countedCalls(all);
+    const liveFrom = new Date(Date.now() - LIVE_DAYS * 86_400_000).toISOString().slice(0, 10);
     return {
       configured: true,
-      // The summary counts every call on record, including ones too new to
-      // price — otherwise "filed" would silently mean "filed and priced".
-      summary: summarise(all),
-      calls: all.filter((c) => c.actualPct != null),
+      // The summary counts every distinct call, including ones too new to price
+      // — otherwise "filed" would silently mean "filed and priced".
+      summary: { ...summarise(counted), repeats: repeats.length, voids: voids.length },
+      // The list keeps the repeats and the voids, so nothing set aside is hidden.
+      calls: all.filter((c) => c.actualPct != null || (isVoidCall(c) && c.calledAt < liveFrom)),
       truncated: all.length === MAX_CALLS,
     };
   } catch {

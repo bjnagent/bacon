@@ -43,10 +43,15 @@ class FakeQuery implements PromiseLike<FakeResult> {
   private single = false;
   private returning = false;
   private counting = false;
+  private conflict = ["user_id"];
   constructor(private db: FakeDb, private table: string) {}
   select() { if (this.op !== "select") this.returning = true; return this; }
   insert(row: Row) { this.op = "insert"; this.payload = row; return this; }
-  upsert(row: Row) { this.op = "upsert"; this.payload = row; return this; }
+  upsert(row: Row, opts?: { onConflict?: string }) {
+    this.op = "upsert"; this.payload = row;
+    if (opts?.onConflict) this.conflict = opts.onConflict.split(",").map((c) => c.trim());
+    return this;
+  }
   update(patch: Row) { this.op = "update"; this.payload = patch; return this; }
   delete(opts?: { count?: string }) { this.op = "delete"; this.counting = !!opts?.count; return this; }
   eq(c: string, v: unknown) { this.filters.push((r) => r[c] === v); return this; }
@@ -81,7 +86,7 @@ class FakeQuery implements PromiseLike<FakeResult> {
         if (this.table === "subscriptions" && !this.db.users.has(String(p.user_id))) {
           return { data: null, error: { code: "23503", message: "insert or update violates foreign key constraint" } };
         }
-        const cur = rows.find((r) => r.user_id === p.user_id);
+        const cur = rows.find((r) => this.conflict.every((c) => r[c] === p[c]));
         if (cur) Object.assign(cur, p); else rows.push({ ...p });
         return { data: null, error: null };
       }

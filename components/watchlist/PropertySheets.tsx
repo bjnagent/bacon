@@ -1,32 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, Telescope, Trash2 } from "lucide-react";
-import { Sheet, Badge, Button, Callout, List, Row, toast } from "@/components/ui";
+import { useState, type FormEvent } from "react";
+import { ChevronDown, CircleAlert, RefreshCw, Trash2 } from "lucide-react";
+import { Button, Callout, Move, Sheet, toast } from "@/components/ui";
+import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
 import { apiFetch, ApiError } from "@/lib/client/api";
 import { invalidate } from "@/lib/clientCache";
-import { METER_LABEL } from "@/lib/plans";
-import { formatDay } from "./logic";
+import OutOfRefreshes from "./OutOfRefreshes";
+import { formatDay, oneRefreshHint } from "./logic";
 import { useEvent } from "./useEvent";
 import {
-  OUTLOOK_DRIVERS, marketLevel, money, outlookStance, pct, quarterLabel, todayYmd, validateProperty,
+  OUTLOOK_DRIVERS, marketLevel, marketTitle, money, outlookStance, quarterLabel, todayYmd, validateProperty,
   type Holding, type Market, type Outlook,
 } from "./propertyLogic";
 import s from "./Watchlist.module.css";
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "pos" | "neg" }) {
-  return (
-    <div className={s.stat}>
-      <div className={s.statLabel}>{label}</div>
-      <div className={`${s.statValue}${tone ? ` t-${tone}` : ""}`}>{value}</div>
-    </div>
-  );
-}
-
-const signTone = (n: number | null | undefined) => (n == null ? undefined : n > 0 ? "pos" : n < 0 ? "neg" : undefined);
-
-/** One market: the real index numbers, then the researched outlook and its checkpoints. */
+/** One market: the official index, then Bacon's outlook and what would prove it wrong. */
 export function OutlookSheet({ market, outlook, savedAt, busy, otherBusy, onRefresh, onClose }: {
   market: Market;
   outlook: Outlook | null;
@@ -38,80 +28,62 @@ export function OutlookSheet({ market, outlook, savedAt, busy, otherBusy, onRefr
 }) {
   const app = useApp();
   const left = app.remaining("update");
-  const stance = outlook ? outlookStance(outlook) : null;
   const st = market.stats;
+  const parts: [string, string | undefined][] = outlook ? [
+    ["Would confirm it", outlook.confirm],
+    ["Would break it", outlook.kill],
+    ...OUTLOOK_DRIVERS.map((d): [string, string | undefined] => [d.label, outlook[d.key]]),
+    ["Drivers", outlook.drivers],
+    ["Next 12 months", outlook.scenarios],
+    ["5 and 10 years", outlook.longrun],
+    ["Rent or buy", outlook.carry],
+  ] : [];
   return (
-    <Sheet open onClose={onClose} title={market.label} variant="side">
-      <div className="stack-lg">
+    <Sheet open onClose={onClose} title={marketTitle(market.label)} variant="side" initialFocus="sheet">
+      <div className={s.sheet}>
         {st ? (
-          <div className="stack-sm">
-            <div className={s.statGrid}>
-              <Stat label={market.unit === "price" ? "Mean price" : "Index"} value={marketLevel(market) ?? "—"} />
-              <Stat label="QoQ" value={pct(st.qoqPct)} tone={signTone(st.qoqPct)} />
-              <Stat label="YoY" value={pct(st.yoyPct)} tone={signTone(st.yoyPct)} />
+          <section aria-label="The index">
+            <div>
+              <p className={s.quote}>
+                <span className="t-num">{marketLevel(market)}</span>
+                <span><Move value={st.yoyPct} /> over a year</span>
+                <span><Move value={st.qoqPct} /> on the quarter</span>
+              </p>
+              <span className={s.fine}>{market.unit === "price" ? "Mean price" : "Index level"} for {quarterLabel(st.latest.date)}, from {market.source}. Published quarterly, so it runs behind.</span>
             </div>
-            <span className="t-caption">{market.source} · {quarterLabel(st.latest.date)} (as of {formatDay(st.latest.date)}) · published quarterly, so it lags</span>
-          </div>
+            <Sparkline points={st.spark} days={st.spark.length} width={300} height={88} />
+          </section>
         ) : (
-          <Callout tone="warn">{market.source} didn&apos;t return data just now, so there are no index levels to show. The outlook says so rather than guess.</Callout>
+          <Callout tone="warn" icon={<CircleAlert />}><strong>No index level right now.</strong> {market.source} didn’t answer, so there is nothing to show here.</Callout>
         )}
 
-        {outlook && stance ? (
-          <>
-            <div className="stack-sm" aria-live="polite">
-              <div className="row-wrap">
-                <Badge tone={stance.tone}>{stance.label}</Badge>
-                {savedAt && <span className="t-caption">Written {savedAt}</span>}
-                {busy && <span className="t-caption">Writing…</span>}
+        <section aria-label="Bacon’s outlook">
+          {outlook ? (
+            <>
+              <div aria-live="polite">
+                <p className={s.standfirst}><strong>{outlookStance(outlook)}.</strong> {outlook.read}</p>
+                {(busy || savedAt) && <span className={s.fine}>{busy ? "Still writing" : `Written ${savedAt}`}</span>}
               </div>
-              {outlook.verdict && <div className={s.verdict}>{outlook.verdict}</div>}
-              <p className={s.blockText}>{outlook.read}</p>
+              <dl className={s.facts}>
+                {outlook.verdict && <><dt>In short</dt><dd>{outlook.verdict}</dd></>}
+                {parts.map(([label, text]) => text ? <div key={label} style={{ display: "contents" }}><dt>{label}</dt><dd>{text}</dd></div> : null)}
+              </dl>
+              {(outlook.scenarios || outlook.longrun) && <p className={s.fine}>The look ahead is an estimate, not a forecast anyone has checked.</p>}
+            </>
+          ) : (
+            <p className={s.sentence} role={busy ? "status" : undefined}>
+              {busy ? "Reading up on policy, rates, supply and rents. This takes about half a minute." : "No outlook yet. Bacon reads up on policy, rates, supply and rents here, then says what it thinks and what would prove it wrong."}
+            </p>
+          )}
+          {left === 0 && !busy ? <OutOfRefreshes /> : (
+            <div className={s.spend}>
+              <Button variant="tonal" icon={<RefreshCw />} loading={busy} disabled={otherBusy} onClick={onRefresh}>
+                {busy ? "Writing" : outlook ? "Write a new outlook" : "Write the outlook"}
+              </Button>
+              <span>{otherBusy ? "Another outlook is being written." : oneRefreshHint(left)}</span>
             </div>
-
-            {(outlook.confirm || outlook.kill) && (
-              <div className={s.ck}>
-                {outlook.confirm && <div className={`${s.ckCard} ${s.isPos}`}><span className={s.ckLabel}>Confirms the view</span><span className={s.ckText}>{outlook.confirm}</span></div>}
-                {outlook.kill && <div className={`${s.ckCard} ${s.isNeg}`}><span className={s.ckLabel}>Kills the view</span><span className={s.ckText}>{outlook.kill}</span></div>}
-              </div>
-            )}
-
-            {OUTLOOK_DRIVERS.some((d) => outlook[d.key]) && (
-              <div className={s.block}>
-                <span className={s.blockLabel}>Drivers</span>
-                <div className={s.drivers}>
-                  {OUTLOOK_DRIVERS.filter((d) => outlook[d.key]).map((d) => (
-                    <div key={d.key} className={s.driver}><span className={s.driverLabel}>{d.label}</span><span className={s.driverText}>{outlook[d.key]}</span></div>
-                  ))}
-                </div>
-              </div>
-            )}
-            {outlook.drivers && <p className={s.blockText}>{outlook.drivers}</p>}
-
-            {outlook.scenarios && (
-              <div className={s.block}><span className={s.blockLabel}>12-month scenarios (estimates)</span><p className={s.blockText}>{outlook.scenarios}</p></div>
-            )}
-            {outlook.longrun && (
-              <div className={s.block}><span className={s.blockLabel}>5- and 10-year view (estimates)</span><p className={s.blockText}>{outlook.longrun}</p></div>
-            )}
-            {outlook.carry && (
-              <div className={s.block}><span className={s.blockLabel}>Rent vs. mortgage</span><p className={s.blockText}>{outlook.carry}</p></div>
-            )}
-          </>
-        ) : (
-          <p className={`${s.blockText} ${s.isMuted}`}>
-            {busy ? "Researching policy, rates, supply, sentiment and rents…" : "No outlook yet. Bacon researches policy, rates, supply, sentiment and rents for this market, then states a view and what would confirm or kill it."}
-          </p>
-        )}
-
-        <div className={s.refreshRow}>
-          <Button variant="tonal" block icon={<Telescope />} loading={busy} disabled={otherBusy} onClick={onRefresh}>
-            {busy ? "Writing the outlook…" : outlook ? "Refresh outlook" : "Get the outlook"}
-          </Button>
-          <span className={s.refreshHint}>
-            {otherBusy ? "Another outlook is being written." : left == null ? "Uses one refresh from your plan." : left === 0 ? "No refreshes left this month — upgrade for more." : `Uses one refresh · ${left} ${left === 1 ? METER_LABEL.update.one : METER_LABEL.update.many} left this month`}
-          </span>
-        </div>
-        <p className="t-caption" style={{ textAlign: "center" }}>Research, not investment advice. Scenarios are estimates.</p>
+          )}
+        </section>
       </div>
     </Sheet>
   );
@@ -129,57 +101,45 @@ export function HoldingSheet({ h, market, onClose, onRemoved }: { h: Holding; ma
     try {
       await apiFetch(`/api/property/${h.id}`, { method: "DELETE" });
       invalidate("/api/property");
-      toast(`${h.label} removed`);
+      toast(`Removed ${h.label}`);
       onRemoved();
     } catch (err) {
       setRemoving(false);
-      toast.error(err instanceof Error ? err.message : "Couldn't remove that — try again.");
+      toast.error(err instanceof Error ? err.message : "Couldn’t remove that. Try again.");
     }
   };
 
   return (
-    <Sheet open onClose={onClose} title={h.label}>
-      <div className="stack-lg">
-        <div className={s.dHead}>
-          <div>
-            <div className={s.dClass}>Index estimate</div>
-            <div className={s.dPriceNum} style={{ marginTop: 4 }}>{v ? money(v.value, ccy) : "Not available"}</div>
+    <Sheet
+      open onClose={onClose} title={h.label} initialFocus="sheet"
+      footer={confirming ? (
+        <div role="group" aria-label={`Remove ${h.label}?`}>
+          <p className={s.confirmText} style={{ marginBottom: 12 }}>Remove {h.label}? You can add it again, but you’ll need the price and date.</p>
+          <div className={s.pair}>
+            <Button onClick={() => setConfirming(false)} disabled={removing}>Keep it</Button>
+            <Button variant="danger" loading={removing} onClick={() => void remove()}>Remove</Button>
           </div>
-          {v && (
-            <div className={s.dPrice}>
-              <div className={`ui-delta ${v.deltaPct > 0 ? "is-up" : v.deltaPct < 0 ? "is-down" : "is-flat"}`} style={{ fontSize: "var(--fs-lg)" }}>{pct(v.deltaPct, 2)}</div>
-              <div className={s.dPriceSub}>since purchase</div>
-            </div>
-          )}
         </div>
-
-        {!v && <Callout tone="warn">The index for this market isn&apos;t available right now, so there is no estimate to show. Nothing is filled in by guesswork.</Callout>}
-
-        <List>
-          <Row title="Market" value={market?.label ?? h.market_key} />
-          <Row title="Bought" value={formatDay(h.purchase_date)} />
-          <Row title="Paid" value={money(Number(h.purchase_price), ccy)} />
-          {v && <Row title="Index basis" value={`${quarterLabel(v.entryDate)} → ${quarterLabel(v.asOfDate)}`} />}
-          {v && v.entryLevel != null && v.asOfLevel != null && <Row title="Index level" value={`${v.entryLevel.toFixed(1)} → ${v.asOfLevel.toFixed(1)}`} />}
-          <Row title="Source" value={market?.source ?? "—"} />
-        </List>
-        {h.notes && <p className={s.blockText}>{h.notes}</p>}
-
-        <p className="t-caption">
-          The estimate scales what you paid by the market index&apos;s move since you bought. It ignores the specific property, renovations, lease decay and transaction costs — a study aid, not an appraisal or advice.
-        </p>
-
-        {confirming ? (
-          <div className={s.confirm} role="alertdialog" aria-label={`Remove ${h.label}?`}>
-            <div className={s.confirmText}>Remove <strong>{h.label}</strong> from your properties?</div>
-            <div className={s.confirmActions}>
-              <Button onClick={() => setConfirming(false)} disabled={removing}>Cancel</Button>
-              <Button variant="danger" loading={removing} onClick={() => void remove()}>Remove</Button>
-            </div>
+      ) : <Button variant="ghost" block icon={<Trash2 />} onClick={() => setConfirming(true)}>Remove this property</Button>}
+    >
+      <div className={s.sheet}>
+        {v ? (
+          <div>
+            <p className={s.quote}><span className="t-num">{money(v.value, ccy)}</span><span><Move value={v.deltaPct} /> since you bought</span></p>
+            <span className={s.fine}>An estimate from the {quarterLabel(v.asOfDate)} index, not an appraisal.</span>
           </div>
         ) : (
-          <Button variant="ghost" block icon={<Trash2 />} className={s.removeBtn} onClick={() => setConfirming(true)}>Remove property</Button>
+          <Callout tone="warn" icon={<CircleAlert />}><strong>No estimate right now.</strong> The index for this market isn’t available, and Bacon doesn’t fill it in.</Callout>
         )}
+        <dl className={s.facts} data-short>
+          <dt>Market</dt><dd>{market ? marketTitle(market.label) : h.market_key}</dd>
+          <dt>You paid</dt><dd>{money(Number(h.purchase_price), ccy)} on {formatDay(h.purchase_date)}</dd>
+          {v && <><dt>Index then</dt><dd>{v.entryLevel != null && `${v.entryLevel.toLocaleString("en-US", { maximumFractionDigits: 1 })} in `}{quarterLabel(v.entryDate)}</dd></>}
+          {v && <><dt>Index now</dt><dd>{v.asOfLevel != null && `${v.asOfLevel.toLocaleString("en-US", { maximumFractionDigits: 1 })} in `}{quarterLabel(v.asOfDate)}</dd></>}
+          {market && <><dt>Source</dt><dd>{market.source}</dd></>}
+          {h.notes && <><dt>Notes</dt><dd>{h.notes}</dd></>}
+        </dl>
+        <p className={s.fine}>The estimate moves what you paid in line with the index. It knows nothing about the home itself, renovations, the lease or the cost of selling.</p>
       </div>
     </Sheet>
   );
@@ -199,7 +159,7 @@ export function AddPropertySheet({ open, markets, onClose, onAdded }: { open: bo
   const set = (k: FieldKey, v: string) => { setForm((f) => ({ ...f, [k]: v })); if (errors[k]) setErrors((e) => ({ ...e, [k]: undefined })); };
   const close = useEvent(() => { setErrors({}); onClose(); });
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (saving) return;
     const errs = validateProperty(form, today);
@@ -209,7 +169,7 @@ export function AddPropertySheet({ open, markets, onClose, onAdded }: { open: bo
     try {
       await apiFetch("/api/property", { body: { ...form, label: form.label.trim(), purchase_price: Number(form.purchase_price.replace(/[,\s]/g, "")) } });
       invalidate("/api/property");
-      toast(`${form.label.trim()} added`);
+      toast(`Added ${form.label.trim()}`);
       setForm({ ...EMPTY_FORM, market_key: form.market_key });
       onAdded();
       close();
@@ -217,7 +177,7 @@ export function AddPropertySheet({ open, markets, onClose, onAdded }: { open: bo
       if (err instanceof ApiError && err.isUpgrade) return; // the paywall is already up
       const field = err instanceof ApiError && typeof err.body.field === "string" ? (err.body.field as FieldKey) : null;
       if (field) setErrors({ [field]: err instanceof Error ? err.message : "Check this field." });
-      else toast.error(err instanceof Error ? err.message : "Couldn't save that property.");
+      else toast.error(err instanceof Error ? err.message : "Couldn’t save that property. Try again.");
     } finally { setSaving(false); }
   };
 
@@ -225,10 +185,10 @@ export function AddPropertySheet({ open, markets, onClose, onAdded }: { open: bo
 
   return (
     <Sheet open={open} onClose={close} title="Add a property">
-      <form className="stack-lg" onSubmit={submit} noValidate>
+      <form className={s.fields} onSubmit={submit} noValidate>
         <div className="ui-field">
           <label className="ui-label" htmlFor="prop-label">Name</label>
-          <input id="prop-label" className="ui-input" placeholder="e.g. Tampines 4-room" maxLength={80} value={form.label}
+          <input id="prop-label" className="ui-input" placeholder="Tampines 4-room" maxLength={80} value={form.label}
             aria-invalid={!!errors.label} aria-describedby={errors.label ? "prop-label-err" : undefined}
             onChange={(e) => set("label", e.target.value)} />
           {err("label")}
@@ -238,17 +198,17 @@ export function AddPropertySheet({ open, markets, onClose, onAdded }: { open: bo
           <div className={s.selectWrap}>
             <select id="prop-market" className="ui-select" value={form.market_key} onChange={(e) => set("market_key", e.target.value)}
               aria-invalid={!!errors.market_key}>
-              {markets.length === 0 && <option value="sg-hdb">Singapore — HDB resale</option>}
-              {markets.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+              {markets.length === 0 && <option value="sg-hdb">Singapore, HDB resale</option>}
+              {markets.map((m) => <option key={m.key} value={m.key}>{marketTitle(m.label)}</option>)}
             </select>
             <ChevronDown aria-hidden="true" />
           </div>
           {err("market_key")}
-          {market && <span className="ui-hint">Valued against {market.source}{market.stats ? "" : " (not available right now)"}.</span>}
+          {market && <span className="ui-hint">Follows {market.source}{market.stats ? "" : ", which isn’t available right now"}.</span>}
         </div>
         <div className={s.formGrid}>
           <div className="ui-field">
-            <label className="ui-label" htmlFor="prop-price">Purchase price</label>
+            <label className="ui-label" htmlFor="prop-price">What you paid</label>
             <div className={s.prefixed}>
               <span className={s.prefix} aria-hidden="true">{market?.currency ?? ""}</span>
               <input id="prop-price" className="ui-input" inputMode="numeric" placeholder="612,000" value={form.purchase_price}
@@ -258,15 +218,15 @@ export function AddPropertySheet({ open, markets, onClose, onAdded }: { open: bo
             {err("purchase_price")}
           </div>
           <div className="ui-field">
-            <label className="ui-label" htmlFor="prop-date">Purchase date</label>
+            <label className="ui-label" htmlFor="prop-date">When you bought it</label>
             <input id="prop-date" className="ui-input" type="date" max={today} value={form.purchase_date}
               aria-invalid={!!errors.purchase_date} aria-describedby={errors.purchase_date ? "prop-purchase_date-err" : undefined}
               onChange={(e) => set("purchase_date", e.target.value)} />
             {err("purchase_date")}
           </div>
         </div>
-        <Button type="submit" variant="primary" size="lg" block loading={saving}>Add property</Button>
-        <p className="t-caption">Bacon estimates its value by scaling what you paid by the market index since then. It&apos;s an estimate, not an appraisal.</p>
+        <Button type="submit" variant="primary" size="lg" block loading={saving}>Add this property</Button>
+        <p className={s.fine}>Bacon scales what you paid by the market’s index since then. It’s an estimate, not an appraisal.</p>
       </form>
     </Sheet>
   );

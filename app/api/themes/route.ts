@@ -10,7 +10,7 @@ export async function GET() {
   if (isResponse(auth)) return auth;
 
   const { data, error } = await auth.sb.from("themes").select("id,label,created_at").order("created_at", { ascending: true }).limit(500);
-  if (error) return fail(500, "Couldn't load your themes — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't load your themes. Try again.", { code: "db_error" });
   return NextResponse.json({ themes: data });
 }
 
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   // duplicates atomically — no check-then-insert race.
   const { data, error } = await sb.from("themes").insert({ user_id: user.id, label }).select("id,label,created_at").single();
   if (isDuplicate(error)) return fail(409, "Already added", { code: "duplicate", duplicate: true });
-  if (error) return fail(500, "Couldn't add that theme — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't add that theme. Try again.", { code: "db_error" });
   return NextResponse.json({ theme: data });
 }
 
@@ -49,6 +49,6 @@ export async function DELETE(req: Request) {
   if (!id) return fail(400, "Missing id", { code: "bad_request" });
 
   const { error } = await auth.sb.from("themes").delete().eq("id", id);
-  if (error) return fail(500, "Couldn't remove that theme — try again.", { code: "db_error" });
+  if (error) return fail(500, "Couldn't remove that theme. Try again.", { code: "db_error" });
   return NextResponse.json({ ok: true });
 }

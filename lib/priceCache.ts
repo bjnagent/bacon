@@ -1,39 +1,109 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "./supabase/admin";
-import { getDailySeries, cleanTicker, type DailySeries, type DailyBar } from "./market";
+import { getDailySeries, finishedBars, type DailySeries, type DailyBar } from "./market";
+import { pricedSymbol } from "./instruments";
+import { lastFinishedBar } from "./marketClock";
+import { mapPool } from "./pool";
+import { swallowed } from "./log";
 
-// Shared, DB-backed price cache in front of the multi-source fetch. A ticker's
-// full daily history is fetched at most ONCE per UTC day — across every user and
-// serverless instance — then served from ticker_series. Historical closes are
-// immutable, so a cached series always covers past flag dates; only "today's
-// close" is the reason to refresh. Net effect: ROI pricing almost never touches
-// an external source, so provider tiers/limits stop mattering.
+// Shared, DB-backed price cache in front of the multi-source fetch: one row per
+// provider symbol, read by every user and serverless instance.
+//
+// A cached series is good until a session has CLOSED that it doesn't contain.
+// It used to be good "until the next UTC day", which failed in both directions:
+// the first request after midnight UTC refetched before anything new existed,
+// and then pinned the previous close through the whole next evening.
+//
+// Prices never go missing because a refetch did. When the providers fail, the
+// bars we already hold are served with their own (older) dates on them, and
+// every screen labels a price from its date.
 //
 // Read via the caller's (authenticated) client; write-through via the service
 // role, since RLS makes ticker_series read-only to normal clients.
 
-const todayUTC = () => new Date().toISOString().slice(0, 10);
+/** A provider that hasn't published the newest close yet is asked again no sooner than this. */
+const RETRY_LAGGING_MS = 20 * 60 * 1000;
+/** After a failed refetch, serve what we hold for this long before trying again. */
+const RETRY_FAILED_MS = 5 * 60 * 1000;
+const failedAt = new Map<string, number>();
 
-export async function getCachedSeries(read: SupabaseClient, rawTicker: string, since?: string): Promise<DailySeries | null> {
-  const ticker = cleanTicker(rawTicker);
-  if (!ticker) return null;
-  const reaches = (bars: DailyBar[]) => bars.length > 0 && (!since || bars[bars.length - 1].date <= since);
+interface Row { ticker: string; bars: DailyBar[]; fetched_at: string }
 
+const valid = (r: Row | null | undefined): DailyBar[] => (r && Array.isArray(r.bars) ? r.bars : []);
+
+/**
+ * Can this cached row answer as it stands? Exported for tests.
+ *
+ * Yes when it holds the newest finished session, or was fetched moments ago (so
+ * asking again wouldn't help). A row that doesn't reach back to `since` is
+ * refetched — unless it was only just fetched, in which case the name simply
+ * has no older history.
+ */
+export function isCurrent(bars: DailyBar[], fetchedAt: string | null | undefined, ticker: string, since?: string, now = new Date()): boolean {
+  if (!bars.length) return false;
+  const age = now.getTime() - Date.parse(String(fetchedAt ?? ""));
+  const justFetched = Number.isFinite(age) && age < RETRY_LAGGING_MS;
+  if (justFetched) return true;
+  const reaches = !since || bars[bars.length - 1].date <= since;
+  return reaches && bars[0].date >= lastFinishedBar(ticker, now);
+}
+
+async function resolveRow(ticker: string, row: Row | null, since?: string): Promise<DailySeries | null> {
+  // Rows written before in-progress bars were filtered can still hold one.
+  const held = finishedBars(valid(row), ticker);
+  if (isCurrent(held, row?.fetched_at, ticker, since)) return { ticker, bars: held };
+  if (held.length && Date.now() - (failedAt.get(ticker) ?? 0) < RETRY_FAILED_MS) return { ticker, bars: held };
+
+  let fresh: DailySeries | null = null;
   try {
-    const { data } = await read.from("ticker_series").select("bars,fetched_at").eq("ticker", ticker).maybeSingle();
-    // Fresh = refreshed today (UTC). ISO date strings compare chronologically.
-    if (data && String(data.fetched_at).slice(0, 10) >= todayUTC()) {
-      const bars = data.bars as DailyBar[];
-      if (Array.isArray(bars) && reaches(bars)) return { ticker, bars };
-    }
-  } catch { /* table missing / unreadable → fall through to a live fetch */ }
-
-  // Miss or stale → fetch multi-source (may throw on a hard rate limit) and write
-  // it through so everyone else today reads it from our own DB.
-  const series = await getDailySeries(ticker, since);
-  if (series && series.bars.length) {
-    try { await createAdminClient().from("ticker_series").upsert({ ticker, bars: series.bars, fetched_at: new Date().toISOString() }); }
-    catch { /* cache write is best-effort */ }
+    fresh = await getDailySeries(ticker, since);
+  } catch (err) {
+    if (!held.length) throw err;
+    swallowed(`prices: refetch ${ticker}, serving ${held[0].date}`, err);
   }
-  return series;
+  // Empty, or a short fallback that is older than what we hold: not an improvement.
+  const worse = !fresh?.bars.length || (held.length > 0 && fresh.bars[0].date <= held[0].date && fresh.bars.length < held.length);
+  if (worse) {
+    failedAt.set(ticker, Date.now());
+    return held.length ? { ticker, bars: held } : null;
+  }
+  failedAt.delete(ticker);
+  try { await createAdminClient().from("ticker_series").upsert({ ticker, bars: fresh!.bars, fetched_at: new Date().toISOString() }); }
+  catch { /* cache write is best-effort */ }
+  return { ticker, bars: fresh!.bars };
+}
+
+/** One series. `raw` may be anything lib/instruments can read; what it can't name is never priced. */
+export async function getCachedSeries(read: SupabaseClient, raw: string, since?: string): Promise<DailySeries | null> {
+  const ticker = pricedSymbol(raw);
+  if (!ticker) return null;
+  let row: Row | null = null;
+  try {
+    const { data } = await read.from("ticker_series").select("ticker,bars,fetched_at").eq("ticker", ticker).maybeSingle();
+    row = data as Row | null;
+  } catch { /* table missing / unreadable → fall through to a live fetch */ }
+  return resolveRow(ticker, row, since);
+}
+
+/**
+ * Many series in one read, then bounded refetches for whatever is out of date.
+ * Independent per symbol: one that fails is absent from the map, never an error
+ * for the rest. Keyed by provider symbol.
+ */
+export async function getCachedSeriesMany(read: SupabaseClient, priced: string[], since?: string): Promise<Map<string, DailySeries>> {
+  const symbols = [...new Set(priced)];
+  const out = new Map<string, DailySeries>();
+  if (!symbols.length) return out;
+  const rows = new Map<string, Row>();
+  try {
+    const { data } = await read.from("ticker_series").select("ticker,bars,fetched_at").in("ticker", symbols);
+    for (const r of (data ?? []) as Row[]) rows.set(r.ticker, r);
+  } catch (err) { swallowed("prices: cache read", err); }
+  await mapPool(symbols, 6, async (s) => {
+    try {
+      const series = await resolveRow(s, rows.get(s) ?? null, since);
+      if (series?.bars.length) out.set(s, series);
+    } catch (err) { swallowed(`prices: ${s}`, err); }
+  });
+  return out;
 }

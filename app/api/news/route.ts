@@ -24,7 +24,7 @@ export async function GET() {
   if (error?.code === "42703") ({ data, error } = await read(NEWS_COLUMNS_LEGACY));
   if (error) {
     swallowed("news: read", error);
-    return fail(500, "Couldn't load headlines — please try again.", { code: "read_failed" });
+    return fail(500, "Couldn't load headlines. Try again.", { code: "read_failed" });
   }
   return NextResponse.json({ items: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
 }
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
       // Nothing usable came back: not worth a unit of the allowance, and the
       // cached batch is left exactly as it was.
       await g.refund();
-      return fail(502, "Couldn't find fresh headlines just now — please try again in a few minutes.", { code: "empty" });
+      return fail(502, "Couldn't find fresh headlines just now. Try again in a few minutes.", { code: "empty" });
     }
     // Atomic replace (delete+insert in one tx) so a failed insert can't leave
     // the user's cached headlines wiped with nothing to replace them.
@@ -78,6 +78,6 @@ export async function POST(req: Request) {
   } catch (err) {
     swallowed("news: refresh", err);
     await g.refund();
-    return fail(502, "Couldn't reach the news sources — please try again.", { code: "upstream_failed" });
+    return fail(502, "Couldn't reach the news sources. Try again.", { code: "upstream_failed" });
   }
 }

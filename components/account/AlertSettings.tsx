@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, type ReactNode } from "react";
-import { AtSign, Bell, CircleAlert, Lock, Mail, RotateCcw, ShieldAlert, Sunrise } from "lucide-react";
-import { Badge, Button, Callout, List, Row, Switch, toast } from "@/components/ui";
+import { Lock } from "lucide-react";
+import { Button, List, Row, Switch, toast } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
 import { apiFetch, ApiError, useApi } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
@@ -19,8 +19,7 @@ function SkeletonRows({ n }: { n: number }) {
   return (
     <>
       {Array.from({ length: n }, (_, i) => (
-        <div key={i} className="ui-row has-icon" aria-hidden="true">
-          <span className="ui-row-icon" />
+        <div key={i} className="ui-row" aria-hidden="true">
           <span className="ui-row-body">
             <span className="ui-skel" style={{ display: "block", height: 14, width: "45%", marginBottom: 6 }} />
             <span className="ui-skel" style={{ display: "block", height: 11, width: "70%" }} />
@@ -31,8 +30,7 @@ function SkeletonRows({ n }: { n: number }) {
   );
 }
 
-export default function AlertSettings({ title, voicesOpen, setVoicesOpen }: {
-  title: ReactNode;
+export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
   voicesOpen: boolean;
   setVoicesOpen: (open: boolean) => void;
 }) {
@@ -64,7 +62,7 @@ export default function AlertSettings({ title, voicesOpen, setVoicesOpen }: {
       if (Object.keys(rollback).length) setData((d) => (d ? { settings: { ...d.settings, ...rollback } } : d));
       // A 402 has already opened the paywall for the right feature; a toast on top would be noise.
       if (!(err instanceof ApiError && err.isUpgrade)) {
-        const msg = err instanceof ApiError && err.code === "offline" ? "You're offline — that change wasn't saved." : `Couldn't save ${what} — try again.`;
+        const msg = err instanceof ApiError && err.code === "offline" ? "You're offline, so that change wasn't saved." : `Couldn't save ${what}. Please try again.`;
         toast.error(msg, { label: "Retry", run: () => void save(patch, what) });
       }
       return false;
@@ -76,18 +74,18 @@ export default function AlertSettings({ title, voicesOpen, setVoicesOpen }: {
     reason: "feature", feature, plan: app.me?.plan?.plan ?? "free", suggested: cheapestPlanWith(feature),
   });
   const lockBadge = (feature: Feature) => (
-    <Badge tone="accent"><span className={s.lock}><Lock aria-hidden="true" />{PLANS[cheapestPlanWith(feature)].name}</span></Badge>
+    <span className={s.lock}><Lock aria-hidden="true" />Part of {PLANS[cheapestPlanWith(feature)].name}</span>
   );
 
   /** A boolean preference row: a switch when the plan includes it, a paywall door when it doesn't. */
-  const toggleRow = (o: { feature?: Feature; icon: ReactNode; title: string; sub: ReactNode; checked: boolean; patch: (v: boolean) => SettingsPatch; what: string; before?: (v: boolean) => Promise<boolean> }) => {
+  const toggleRow = (o: { feature?: Feature; title: string; sub: ReactNode; checked: boolean; patch: (v: boolean) => SettingsPatch; what: string; before?: (v: boolean) => Promise<boolean> }) => {
     if (o.feature && locked(o.feature)) {
       const f = o.feature;
-      return <Row key={o.title} icon={o.icon} title={o.title} sub={o.sub} trailing={lockBadge(f)} onClick={() => unlock(f)} />;
+      return <Row key={o.title} title={o.title} sub={o.sub} trailing={lockBadge(f)} chevron onClick={() => unlock(f)} />;
     }
     return (
       <Row
-        key={o.title} icon={o.icon} title={o.title} sub={o.sub}
+        key={o.title} title={o.title} sub={o.sub}
         trailing={<Switch label={o.title} checked={o.checked} onChange={(v) => void (async () => {
           if (o.before && !(await o.before(v))) return;
           await save(o.patch(v), o.what);
@@ -99,13 +97,9 @@ export default function AlertSettings({ title, voicesOpen, setVoicesOpen }: {
   let body: ReactNode;
   if (!settings && error && !loading) {
     body = (
-      <div style={{ padding: "var(--s-4)" }}>
-        <Callout tone="neg" icon={<CircleAlert />}>
-          <div className="stack-sm">
-            <span>{error.code === "offline" ? "You're offline — your settings will load when you reconnect." : "Couldn't load your settings."}</span>
-            <div><Button size="sm" icon={<RotateCcw />} loading={loading} onClick={() => void refresh()}>Try again</Button></div>
-          </div>
-        </Callout>
+      <div className={s.failed} role="alert">
+        <p>{error.code === "offline" ? "You're offline. Your settings will load when you reconnect." : "Your settings didn't load."}</p>
+        <Button size="sm" loading={loading} onClick={() => void refresh()}>Try again</Button>
       </div>
     );
   } else if (!settings) {
@@ -115,25 +109,25 @@ export default function AlertSettings({ title, voicesOpen, setVoicesOpen }: {
     body = (
       <>
         {toggleRow({
-          feature: "personal_brief", icon: <Sunrise />, title: "Daily personal brief",
-          sub: "Built overnight from your watchlist and themes",
+          feature: "personal_brief", title: "Daily personal brief",
+          sub: "Written overnight from the names and themes you follow.",
           checked: briefOn, patch: (v) => ({ scout_interval_minutes: v ? 1440 : 0 }), what: "the daily brief",
         })}
         {toggleRow({
-          feature: "kill_watch", icon: <ShieldAlert />, title: "Kill-condition watch",
-          sub: "Re-checks each idea's kill condition every day",
+          feature: "kill_watch", title: "Kill-condition watch",
+          sub: "Checks every day whether the thing that would kill an idea has happened.",
           checked: settings.watch_enabled, patch: (v) => ({ watch_enabled: v }), what: "kill-condition watch",
         })}
         {toggleRow({
-          feature: "email_brief", icon: <Mail />, title: "Morning email",
+          feature: "email_brief", title: "Morning email",
           // The email carries the personal brief; without it there is nothing to send.
-          sub: briefOn || locked("personal_brief") ? "Your brief in your inbox each morning" : "Turn on the daily brief to get it by email",
+          sub: briefOn || locked("personal_brief") ? "Your brief in your inbox each morning." : "Turn on the daily brief to get it by email.",
           checked: settings.brief_email_enabled, patch: (v) => ({ brief_email_enabled: v }), what: "morning email",
         })}
         {native
           ? toggleRow({
-            icon: <Bell />, title: "Push notifications",
-            sub: "Your brief, kill-condition alerts and price levels",
+            title: "Push notifications",
+            sub: "Your brief, broken ideas and price levels you set.",
             checked: settings.push_enabled, patch: (v) => ({ push_enabled: v }), what: "notifications",
             // Turning push ON is the moment to ask iOS — never at launch. The
             // preference only means something once the device is registered.
@@ -151,12 +145,12 @@ export default function AlertSettings({ title, voicesOpen, setVoicesOpen }: {
               return false;
             },
           })
-          : <Row icon={<Bell />} title="Notifications" sub="Alerts come by email here, and as push notifications in the iOS app" />}
+          : <Row title="Notifications" sub="Alerts come by email here, and as push notifications in the iOS app." />}
         {locked("personal_brief")
-          ? <Row icon={<AtSign />} title="Tracked voices" sub="X accounts your brief checks for ideas" trailing={lockBadge("personal_brief")} onClick={() => unlock("personal_brief")} />
+          ? <Row title="Tracked voices" sub="People on X whose calls your brief checks." chevron trailing={lockBadge("personal_brief")} onClick={() => unlock("personal_brief")} />
           : (
             <Row
-              icon={<AtSign />} title="Tracked voices" sub="X accounts your brief checks for ideas"
+              title="Tracked voices" sub="People on X whose calls your brief checks."
               value={<span className={s.rowValue}>{voicesPreview(settings.voices)}</span>}
               chevron onClick={() => setVoicesOpen(true)}
             />
@@ -167,7 +161,7 @@ export default function AlertSettings({ title, voicesOpen, setVoicesOpen }: {
 
   return (
     <>
-      <List title={title}>{body}</List>
+      <List>{body}</List>
       <VoicesSheet
         open={voicesOpen && !!settings}
         initial={settings?.voices ?? ""}

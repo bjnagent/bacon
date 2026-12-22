@@ -8,14 +8,14 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Bacon",
     short_name: "Bacon",
-    description: "Your overnight research desk: a short, ranked morning brief of ideas where independent signals agree — each with the condition that would kill it. Research, not advice.",
+    description: "Every morning, one short page: what mattered overnight, and three to five ideas, each with what would prove it wrong. Research, not advice.",
     id: "/",
     start_url: "/",
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",
-    background_color: "#F6F4EF",
-    theme_color: "#F6F4EF",
+    background_color: "#FFFFFF",
+    theme_color: "#FFFFFF",
     categories: ["finance", "productivity", "news"],
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },

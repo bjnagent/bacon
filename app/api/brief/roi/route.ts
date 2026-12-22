@@ -1,23 +1,27 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, badRequest, str } from "@/lib/api";
-import { computeRoi, cleanTicker, type RoiPoint } from "@/lib/market";
-import { getCachedSeries } from "@/lib/priceCache";
-import { resolveInstrument, priceInstrumentRoi, formatLevel, type Instrument } from "@/lib/commodities";
+import { expectedDirection } from "@/lib/callDirection";
+import { isGradeable, resolveInstrument, type ResolvedInstrument } from "@/lib/instruments";
+import { computeRoi, type RoiPoint } from "@/lib/market";
+import { formatPrice } from "@/lib/marketTypes";
+import { getCachedSeriesMany } from "@/lib/priceCache";
 import type { StoredBriefItem } from "@/lib/brief";
 
 export const maxDuration = 60;
 
 // The hypothetical: $10,000 placed at each opportunity's flag-day level, valued
-// at today's. Live (not stored) — "today" moves — and grounded entirely in real
-// prices: US equities via keyless sources (Stooq/Yahoo, Alpha Vantage fallback),
-// commodities/FX via FRED. Skips items with no resolvable instrument.
+// at the latest close. Live (not stored) — "latest" moves — and grounded entirely
+// in real closes, through the same resolver and price cache as grading, so an
+// idea can't show one result here and another on the record. Items that name no
+// single instrument are skipped, with the reason.
 //
-// Not metered: no model is involved, only price lookups (rate-limited at the
-// provider, which is handled below).
+// Not metered: no model is involved, only price lookups.
 const INVESTED = 10_000;
+/** Reaches past a holiday week, so a brief dated on a closed day still finds the close before it. */
+const LOOKBACK_DAYS = 10;
 
-// Commodity/FX rows carry preformatted level strings (e.g. "78.20 $/bbl") so the
-// UI shows the entry→now basis in the instrument's own unit, not dollars.
+// Anything not priced in dollars carries preformatted levels ("155.20"), so the
+// UI shows the entry → now basis in the instrument's own unit.
 type Priced = { name: string; quoteKind?: "commodity" | "fx"; entryQuote?: string; asOfQuote?: string } & RoiPoint;
 type RoiResult = Priced | { name: string; ticker: string; skipped: string };
 
@@ -33,68 +37,32 @@ export async function POST(req: Request) {
 
   const { data: row, error } = await sb.from("daily_briefs").select("id,brief_date,items").eq("id", id).maybeSingle();
   if (error || !row) return fail(404, "Brief not found", { code: "not_found" });
-  const items = (row.items ?? []) as StoredBriefItem[];
-  const since = String(row.brief_date);
+  const items = (Array.isArray(row.items) ? row.items : []) as StoredBriefItem[];
+  const since = String(row.brief_date).slice(0, 10);
 
-  // Resolve each opportunity to a pricing plan first. Commodity/FX takes priority
-  // so a commodity flagged with a ticker-ish symbol isn't mis-priced as an equity.
-  type Plan =
-    | { kind: "fred"; ins: Instrument }
-    | { kind: "equity"; ticker: string }
-    | { kind: "skip"; ticker: string; reason: string };
-  const plans: Plan[] = items.map((o): Plan => {
+  const plans = items.map((o): ResolvedInstrument | { skipped: string } => {
     const ins = resolveInstrument(o.ticker, o.name, o.cls);
-    if (ins) return ins.investable ? { kind: "fred", ins } : { kind: "skip", ticker: ins.label, reason: "FX pair — tracked as a signal; direction-ambiguous to price" };
-    const ticker = cleanTicker(o.ticker);
-    if (!ticker) return { kind: "skip", ticker: o.ticker || "—", reason: "no ticker" };
-    return { kind: "equity", ticker };
+    if (!ins) return { skipped: "Doesn't name one thing that can be priced" };
+    if (!isGradeable(ins)) return { skipped: "A yield, not something you can buy" };
+    // The stake buys the idea. Putting it into something the brief said to avoid would score the opposite of the call.
+    if (expectedDirection(o.action ?? "") === -1) return { skipped: "The call was that it would fall, so nothing is bought" };
+    return ins;
   });
+  const symbols = plans.flatMap((p) => ("priced" in p ? [p.priced] : []));
+  const from = new Date(Date.parse(since) - LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const series = await getCachedSeriesMany(sb, symbols.length ? [...symbols, "SPY"] : [], from);
 
-  // Turn a provider error into a short, friendly reason — the free Alpha Vantage
-  // tier answers a hit limit with a chatty "Thank you for using…" note we don't
-  // want to dump verbatim into the UI.
-  const RATE_LIMIT = "Rate-limited by the market-data provider — try again in a bit";
-  const isRateLimit = (m: string) => /alpha vantage|rate limit|per day|per minute|spreading out|premium|thank you for using|standard api/i.test(m);
-  const skipReason = (err: unknown) => {
-    const m = err instanceof Error ? err.message : "lookup failed";
-    return isRateLimit(m) ? RATE_LIMIT : m.slice(0, 90);
-  };
-
-  const results: RoiResult[] = new Array(items.length);
-
-  // FRED (commodities/FX): generous rate limits → price in parallel.
-  await Promise.all(plans.map(async (plan, i) => {
-    if (plan.kind !== "fred") return;
-    const o = items[i];
-    try {
-      const roi = await priceInstrumentRoi(plan.ins, since, INVESTED);
-      results[i] = roi
-        ? { name: o.name, ...roi, quoteKind: plan.ins.kind, entryQuote: formatLevel(plan.ins, roi.entryClose), asOfQuote: formatLevel(plan.ins, roi.asOfClose) }
-        : { name: o.name, ticker: plan.ins.label, skipped: "no price history" };
-    } catch (err) {
-      results[i] = { name: o.name, ticker: plan.ins.label, skipped: skipReason(err) };
-    }
-  }));
-
-  // Equities: Alpha Vantage is rate-limited (5/min, 25/day) → keep sequential,
-  // and once the limit is hit, stop calling (every extra call just burns budget).
-  let rateLimited = false;
-  for (let i = 0; i < plans.length; i++) {
+  const results = items.map((o, i): RoiResult => {
     const plan = plans[i];
-    if (plan.kind === "skip") { results[i] = { name: items[i].name, ticker: plan.ticker, skipped: plan.reason }; continue; }
-    if (plan.kind !== "equity") continue;
-    const o = items[i];
-    if (rateLimited) { results[i] = { name: o.name, ticker: plan.ticker, skipped: RATE_LIMIT }; continue; }
-    try {
-      const series = await getCachedSeries(sb, plan.ticker, since);
-      const roi = series && computeRoi(series, since, INVESTED);
-      results[i] = roi ? { name: o.name, ...roi } : { name: o.name, ticker: plan.ticker, skipped: "no price history" };
-    } catch (err) {
-      const reason = skipReason(err);
-      if (reason === RATE_LIMIT) rateLimited = true;
-      results[i] = { name: o.name, ticker: plan.ticker, skipped: reason };
-    }
-  }
+    if ("skipped" in plan) return { name: o.name, ticker: o.ticker || "—", skipped: plan.skipped };
+    const s = series.get(plan.priced), roi = s && computeRoi(s, since, INVESTED);
+    if (!roi) return { name: o.name, ticker: plan.label, skipped: "No price history for that day" };
+    const own = plan.unit !== "$" || plan.kind === "commodity";
+    return {
+      name: o.name, ...roi, ticker: plan.label,
+      ...(own ? { quoteKind: plan.kind === "fx" ? "fx" as const : "commodity" as const, entryQuote: formatPrice(roi.entryClose, plan.unit, plan.decimals), asOfQuote: formatPrice(roi.asOfClose, plan.unit, plan.decimals) } : {}),
+    };
+  });
 
   const priced = results.filter((r): r is Priced => "value" in r);
   const totals = priced.length ? {
@@ -109,13 +77,10 @@ export async function POST(req: Request) {
   if (totals) {
     totals.roiPct = (totals.value / totals.invested - 1) * 100;
     // Benchmark the same window against SPY — the honest question is alpha.
-    try {
-      const spySeries = await getCachedSeries(sb, "SPY", since);
-      const spy = spySeries && computeRoi(spySeries, since, INVESTED);
-      if (spy) { totals.spyPct = spy.roiPct; totals.alphaPct = totals.roiPct - spy.roiPct; }
-    } catch { /* benchmark optional */ }
+    const spySeries = series.get("SPY"), spy = spySeries && computeRoi(spySeries, since, INVESTED);
+    if (spy) { totals.spyPct = spy.roiPct; totals.alphaPct = totals.roiPct - spy.roiPct; }
     // Snapshot the day's totals so the all-time scoreboard aggregates without
-    // re-pricing (and re-burning provider rate limits). Best-effort.
+    // re-pricing. Best-effort.
     try { await sb.from("daily_briefs").update({ roi: { ...totals, since, at: new Date().toISOString() } }).eq("id", id); } catch { /* additive */ }
   }
 

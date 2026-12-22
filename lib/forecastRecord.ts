@@ -18,7 +18,8 @@
 // not. Without this ledger, swapping in a learned model is an act of faith.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { closeOnOrBefore, cleanTicker } from "./market";
+import { pricedSymbol } from "./instruments";
+import { closeOnOrBefore, type DailySeries } from "./market";
 import { getCachedSeries } from "./priceCache";
 import { createAdminClient } from "./supabase/admin";
 import { dueDate, type Forecast } from "./forecast";
@@ -194,7 +195,21 @@ export async function recordForecasts(forecasts: Forecast[]): Promise<void> {
 interface DueRow {
   id: string; symbol: string; horizon_days: number;
   base: number; expected: number; lo: number; hi: number;
-  due_date: string;
+  base_date: string; due_date: string;
+}
+
+/**
+ * Was this forecast made on the series we are about to grade it with?
+ *
+ * Symbols used to be cut down to their first ticker-shaped fragment, so a row
+ * filed as "BTC" starts from a $26 trust and one filed as "EUR" from whatever
+ * trades under that. Graded on bitcoin or the euro they would come out thousands
+ * of percent wrong. A split since then does the same thing. Either way its own
+ * starting price is not on this chart, so there is nothing to grade.
+ */
+export function madeOnSeries(row: { base: number; base_date: string }, series: DailySeries): boolean {
+  const then = closeOnOrBefore(series, String(row.base_date).slice(0, 10));
+  return !!then && Math.abs(then.close / Number(row.base) - 1) < 0.1;
 }
 
 /**
@@ -211,7 +226,7 @@ interface DueRow {
 export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: number }> {
   const today = new Date().toISOString().slice(0, 10);
   const { data } = await admin.from("forecasts")
-    .select("id,symbol,horizon_days,base,expected,lo,hi,due_date")
+    .select("id,symbol,horizon_days,base,expected,lo,hi,base_date,due_date")
     .is("graded_at", null).lte("due_date", today)
     .order("due_date", { ascending: true })
     .limit(200);
@@ -222,7 +237,7 @@ export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: n
   // coming due together, and they all price off the same history.
   const bySymbol = new Map<string, DueRow[]>();
   for (const r of rows) {
-    const key = cleanTicker(r.symbol);
+    const key = pricedSymbol(r.symbol);
     if (!key) continue;
     const list = bySymbol.get(key);
     if (list) list.push(r); else bySymbol.set(key, [r]);
@@ -230,7 +245,7 @@ export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: n
 
   let graded = 0;
   const gradeSymbol = async (symbol: string, list: DueRow[]) => {
-    const earliest = list.reduce((m, r) => (r.due_date < m ? r.due_date : m), list[0].due_date);
+    const earliest = list.reduce((m, r) => (r.base_date < m ? r.base_date : m), list[0].base_date);
     const series = await getCachedSeries(admin, symbol, earliest).catch(orNull(`forecast grading: ${symbol}`));
     if (!series?.bars.length) return;
     const latest = series.bars[0].date;   // newest-first
@@ -238,6 +253,12 @@ export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: n
       // The series must have caught up to the horizon, or there is nothing to
       // grade yet — a missing bar is not a result.
       if (latest < r.due_date) continue;
+      if (!madeOnSeries(r, series)) {
+        // Closed without a score, so it can't hold up the queue every night.
+        // scoreForecasts skips rows that carry no error.
+        try { await admin.from("forecasts").update({ graded_at: new Date().toISOString() }).eq("id", r.id); } catch { /* best-effort */ }
+        continue;
+      }
       const bar = closeOnOrBefore(series, r.due_date);
       if (!bar) continue;
       const g = gradeForecast(r, bar.close);

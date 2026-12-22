@@ -70,7 +70,7 @@ describe("parseVoices", () => {
   });
   it("explains what's wrong", () => {
     expect(parseVoices("x".repeat(41)).error).toMatch(/too long/);
-    expect(parseVoices(Array.from({ length: 10 }, (_, i) => `v${i}`).join(",")).error).toBe("Up to 8 voices — remove 2 to save.");
+    expect(parseVoices(Array.from({ length: 10 }, (_, i) => `v${i}`).join(",")).error).toBe("Up to 8 voices. Remove 2 to save.");
   });
 });
 

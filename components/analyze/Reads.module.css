@@ -1,0 +1,44 @@
+/* The eight reads: a list you can scan and one you can read, like Today's ideas. */
+.reads { border-top: 2px solid var(--rule); min-width: 0; }
+.reads[data-split] { display: grid; grid-template-columns: minmax(400px, 5fr) 6fr; }
+
+.row {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 14px;
+  width: 100%; min-height: 64px; padding: 11px 0; text-align: left; border-bottom: 1px solid var(--border);
+  align-content: center;
+}
+.reads[data-split] .row { padding: 11px 16px; }
+.reads[data-split] button.row:hover { background: var(--surface-2); }
+.row[aria-current], .row[data-now] { background: var(--surface-2); }
+.row[aria-current]::before, .row[data-now]::before { content: ""; position: absolute; left: 0; top: 0; bottom: -1px; width: 5px; background: var(--yolk); }
+.reads:not([data-split]) .row[data-now] { margin: 0 calc(-1 * var(--gutter)); padding-left: var(--gutter); padding-right: var(--gutter); width: auto; }
+/* The one being written marks "now"; the one being read stays plate only. */
+.reads[data-running] .row[aria-current]:not([data-now])::before { display: none; }
+
+.name { font-size: 16.5px; font-weight: 690; line-height: 1.3; }
+.stance { font-size: 14.5px; font-weight: 640; white-space: nowrap; }
+.stance[data-quiet] { font-weight: 560; color: var(--text-3); }
+.gist { grid-column: 1 / -1; font-size: 14.5px; line-height: 1.4; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row[data-waiting] .name { color: var(--text-2); font-weight: 620; }
+.row[data-waiting] .gist { color: var(--text-3); }
+.reads[data-split] .gist { -webkit-line-clamp: 1; }
+.chev { display: inline-block; width: 16px; height: 16px; margin-left: 6px; vertical-align: -3px; color: var(--text-3); transition: transform var(--dur-2); }
+.row[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+.item { border-bottom: 1px solid var(--border); }
+.item > .row { border-bottom: 0; }
+.body { padding: 0 0 18px; }
+
+.pane { border-left: 1px solid var(--border); padding: 18px 0 4px 32px; min-width: 0; }
+.pane > div { position: sticky; top: 20px; }
+.title { font-size: 26px; font-weight: 770; font-stretch: 107%; letter-spacing: -0.02em; line-height: 1.15; }
+.about { margin-top: 4px; font-size: 14.5px; color: var(--text-3); }
+.text { font-size: 17px; line-height: 1.52; max-width: 62ch; }
+.pane .text { margin-top: 15px; }
+.text p + p { margin-top: 0.7em; }
+.text strong { font-weight: 720; }
+.verify { margin-top: 16px; padding-top: 11px; border-top: 1px solid var(--border); font-size: 15px; line-height: 1.48; color: var(--text-2); max-width: 70ch; }
+.verify strong { color: var(--text); font-weight: 670; }
+.caret { display: inline-block; width: 8px; height: 17px; margin-left: 3px; vertical-align: -3px; background: var(--yolk); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .caret { animation: none; } }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { Sunrise, Bookmark, ScanSearch, History, CircleUser, Search, MessageCircle, Crown } from "lucide-react";
+import { Sunrise, Bookmark, Search, Target, CircleUser, MessageCircle, ScanSearch } from "lucide-react";
 import BaconMark from "@/components/BaconMark";
 import type { PaletteAction } from "@/components/CommandPalette";
 import PaywallSheet from "@/components/billing/PaywallSheet";
@@ -19,6 +19,8 @@ import { openPaywall } from "@/lib/client/paywall";
 import { cachedJson, invalidate } from "@/lib/clientCache";
 import { deriveContext, type ChatContext } from "@/lib/chatContext";
 import { splitSymCls, mapClass } from "@/lib/lenses";
+import { sameInstrument } from "@/lib/client/tracked";
+import { shortName } from "@/lib/displayName";
 import { track } from "@/lib/track";
 import { haptic, hideSplash } from "@/lib/native";
 import type { Feature, Meter } from "@/lib/plans";
@@ -38,14 +40,14 @@ const TAB_ICON: Record<TabId, React.ComponentType<{ size?: number; strokeWidth?:
   today: Sunrise,
   watchlist: Bookmark,
   analyze: ScanSearch,
-  record: History,
+  record: Target,
   account: CircleUser,
 };
 
 const TAB_TITLE: Record<TabId, string> = {
   today: "Today",
   watchlist: "Watchlist",
-  analyze: "Analyze",
+  analyze: "Look up",
   record: "Track record",
   account: "Account",
 };
@@ -58,16 +60,16 @@ function PlanPill({ me, onUpgrade }: { me: MeState | null; onUpgrade: () => void
     const days = me.trialDaysLeft;
     return (
       <button type="button" className="app-plancard" onClick={onUpgrade}>
-        <Crown size={16} />
-        <span><strong>Pro trial</strong> · {days} day{days === 1 ? "" : "s"} left</span>
+        <strong>{days === 0 ? "Last day of your trial" : `${days} day${days === 1 ? "" : "s"} left on your trial`}</strong>
+        Keep your own brief and alerts
       </button>
     );
   }
   if (plan.plan === "free") {
     return (
       <button type="button" className="app-plancard" onClick={onUpgrade}>
-        <Crown size={16} />
-        <span><strong>Upgrade to Pro</strong> · your own daily brief</span>
+        <strong>Get your own brief</strong>
+        Built around the names you track
       </button>
     );
   }
@@ -144,7 +146,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
     const sp = new URLSearchParams(window.location.search);
     if (sp.get("upgraded")) {
       setTimeout(() => void refreshMe(), 0);
-      toast("You're upgraded — welcome aboard.");
+      toast("You’re upgraded. Your new allowances are ready.");
       sp.delete("upgraded");
       const q = sp.toString();
       window.history.replaceState(null, "", window.location.pathname + (q ? `?${q}` : ""));
@@ -202,11 +204,13 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
       .finally(() => { if (live) setWatchlistLoaded(true); });
     return () => { live = false; };
   }, [applyWatchlist]);
-  const isTracked = useCallback((s: string) => watchlist.some((w) => w.symbol.toUpperCase() === s.trim().toUpperCase()), [watchlist]);
+  // By instrument, not by spelling: someone tracking HG is already tracking the
+  // brief's HG=F, and shouldn't be offered it again.
+  const isTracked = useCallback((s: string, cls?: string) => watchlist.some((w) => sameInstrument(w, s, cls)), [watchlist]);
   const trackSymbol = useCallback(async (symbol: string, assetClass?: string) => {
     const sym = symbol.trim().toUpperCase();
     if (!sym) return false;
-    if (watchlistRef.current.some((w) => w.symbol === sym)) return true;
+    if (watchlistRef.current.some((w) => sameInstrument(w, sym, assetClass))) return true;
     const optimistic: WatchItem = { id: `tmp-${sym}`, symbol: sym, asset_class: mapClass(assetClass) };
     setWatchlist((w) => [...w, optimistic]);
     try {
@@ -215,18 +219,17 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
       invalidate("/api/watchlist");
       invalidate("/api/activation");
       track("action", "track", sym);
-      toast(`${sym} added to your watchlist`, { action: { label: "View", run: () => navigate(paths.watchlist()) } });
+      toast(`${shortName(sym, assetClass)} added to your watchlist`, { action: { label: "View", run: () => navigate(paths.watchlist()) } });
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) return true;
       setWatchlist((w) => w.filter((x) => x.id !== optimistic.id));
-      if (!(err instanceof ApiError && err.isUpgrade)) toast.error(err instanceof Error ? err.message : "Couldn't add that — try again.");
+      if (!(err instanceof ApiError && err.isUpgrade)) toast.error(err instanceof Error ? err.message : "That didn’t save. Try again.");
       return false;
     }
   }, [navigate]);
-  const untrackSymbol = useCallback(async (symbol: string) => {
-    const sym = symbol.trim().toUpperCase();
-    const item = watchlistRef.current.find((w) => w.symbol === sym);
+  const untrackSymbol = useCallback(async (symbol: string, cls?: string) => {
+    const item = watchlistRef.current.find((w) => sameInstrument(w, symbol, cls));
     if (!item) return true;
     setWatchlist((w) => w.filter((x) => x.id !== item.id));
     try {
@@ -235,7 +238,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
       return true;
     } catch {
       setWatchlist((w) => [...w, item]);
-      toast.error("Couldn't remove that — try again.");
+      toast.error("That wasn’t removed. Try again.");
       return false;
     }
   }, []);
@@ -248,6 +251,18 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
     track("action", "analyze", asset.slice(0, 120));
     setAnalyzeRequest({ asset, cls: mapClass(t.cls), run: t.run ?? true, nonce: Date.now() });
     navigate(paths.analyze(asset));
+  }, [navigate]);
+
+  // Every ticker in the app leads to the same place: the name's own page, with
+  // its price, what Bacon has said about it and any saved analysis. Opening it
+  // costs nothing; running a new analysis is a separate, deliberate button.
+  const openName = useCallback((symbol: string, assetClass?: string) => {
+    const asset = symbol.trim();
+    if (!asset) return;
+    track("action", "open-name", asset.slice(0, 80));
+    setAnalyzeRequest({ asset, cls: mapClass(assetClass), run: false, nonce: Date.now() });
+    navigate(paths.analyze(asset));
+    window.scrollTo(0, 0);
   }, [navigate]);
 
   const [chatOpen, setChatOpen] = useState(false);
@@ -287,7 +302,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   useEffect(() => { track("view", route.tab === "today" ? (route.sub === "news" ? "news" : "today") : route.tab === "watchlist" ? (route.sub === "property" ? "property" : "watchlist") : route.tab); }, [route.tab, route.sub]);
 
   const api: AppApi = {
-    route, navigate, openAnalyze, analyzeRequest, openChat, openSearch,
+    route, navigate, openName, openAnalyze, analyzeRequest, openChat, openSearch,
     email, isAdmin, me, refreshMe, can, remaining,
     watchlist, watchlistLoaded, watchlistError, refreshWatchlist, isTracked, trackSymbol, untrackSymbol,
   };
@@ -297,7 +312,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
     { id: "news", label: "Headlines", hint: "Today", run: () => navigate(paths.news()) },
     { id: "watchlist", label: "Watchlist", hint: "Watchlist", run: () => navigate(paths.watchlist()) },
     { id: "property", label: "Property tracker", hint: "Watchlist", run: () => navigate(paths.property()) },
-    { id: "analyze", label: "Analyze a name", hint: "Analyze", run: () => navigate(paths.analyze()) },
+    { id: "analyze", label: "Look up a name", hint: "Look up", run: () => navigate(paths.analyze()) },
     { id: "record", label: "Track record", hint: "Record", run: () => navigate(paths.record()) },
     { id: "discuss", label: "Ask Bacon", hint: "Chat", run: () => openChat() },
     { id: "plans", label: "Plans & pricing", hint: "Account", run: () => openPaywall({ reason: "browse" }) },
@@ -314,35 +329,38 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   return (
     <AppCtx.Provider value={api}>
       <div className="app">
-        <aside className="app-sidebar" aria-label="Primary">
+        <aside className="app-sidebar">
           <Link className="app-brand" href="/" onClick={(e) => { e.preventDefault(); goTab("today"); }}>
-            <BaconMark size={30} />
+            <BaconMark size={34} />
             <span className="app-brand-name">Bacon</span>
           </Link>
-          {TABS.map((t) => {
-            const Icon = TAB_ICON[t.id];
-            return (
-              <button key={t.id} type="button" className="app-navitem" aria-current={tab === t.id ? "page" : undefined} onClick={() => goTab(t.id)}>
-                <Icon size={19} />{t.label}
-              </button>
-            );
-          })}
-          <div style={{ height: 8 }} />
-          <button type="button" className="app-navitem" onClick={openSearch}><Search size={19} />Search<kbd>⌘K</kbd></button>
-          <button type="button" className="app-navitem" onClick={() => openChat()}><MessageCircle size={19} />Ask Bacon</button>
+          <button type="button" className="app-find" onClick={openSearch}><Search aria-hidden="true" />Find a name<kbd>⌘K</kbd></button>
+          <nav aria-label="Primary">
+            {TABS.map((t) => {
+              const Icon = TAB_ICON[t.id];
+              return (
+                <button key={t.id} type="button" className="app-navitem" aria-current={tab === t.id ? "page" : undefined} onClick={() => goTab(t.id)}>
+                  <Icon size={19} />{t.label}
+                </button>
+              );
+            })}
+            <button type="button" className="app-navitem" onClick={() => openChat()}><MessageCircle size={19} />Ask Bacon</button>
+          </nav>
           <div className="app-sidebar-spacer" />
           <PlanPill me={me} onUpgrade={upgrade} />
-          <div className="app-sidebar-foot">Research, not advice. Verify before you act.</div>
+          <div className="app-sidebar-foot">Research, not advice. Check before you act.</div>
         </aside>
 
         <div className="app-main">
           <header className={`app-topbar${scrolled ? " is-scrolled" : ""}`}>
-            <div className="app-topbar-side">
-              {tab === "today" && !scrolled ? <BaconMark size={28} /> : null}
+            {tab === "today" && route.sub !== "news"
+              ? <div className="app-topbar-brand"><BaconMark size={28} />Bacon</div>
+              : null}
+            <div className="app-topbar-title" data-quiet={!scrolled || (tab === "today" && route.sub !== "news") || undefined} aria-hidden={!scrolled}>
+              {tab === "analyze" && route.symbol ? route.symbol : route.sub === "news" ? "Headlines" : tab === "today" ? "" : TAB_TITLE[tab]}
             </div>
-            <div className="app-topbar-title" aria-hidden={!scrolled}>{route.tab === "analyze" && route.symbol ? route.symbol : TAB_TITLE[tab]}</div>
-            <div className="app-topbar-side is-end">
-              <button type="button" className="ui-iconbtn" aria-label="Search" onClick={openSearch}><Search /></button>
+            <div className="app-topbar-side">
+              <button type="button" className="ui-iconbtn" aria-label="Find a name" onClick={openSearch}><Search /></button>
               <button type="button" className="ui-iconbtn" aria-label="Ask Bacon" onClick={() => openChat()}><MessageCircle /></button>
             </div>
           </header>
@@ -362,7 +380,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
             const Icon = TAB_ICON[t.id];
             return (
               <button key={t.id} type="button" className="app-tab" aria-current={tab === t.id ? "page" : undefined} onClick={() => goTab(t.id)}>
-                <Icon size={24} strokeWidth={tab === t.id ? 2.3 : 1.8} />
+                <span className="app-tab-ic"><Icon size={22} strokeWidth={tab === t.id ? 2.2 : 1.8} /></span>
                 <span>{t.label}</span>
               </button>
             );
@@ -373,7 +391,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
           open={searchOpen}
           onClose={() => setSearchOpen(false)}
           actions={paletteActions}
-          onAnalyze={(q) => { const { sym, cls } = splitSymCls(q); openAnalyze({ asset: sym, cls, run: true }); }}
+          onOpenName={(q) => { const { sym, cls } = splitSymCls(q); openName(sym, cls); }}
         />}
         {chatUsed && <ChatSheet open={chatOpen} context={chatContext} onClose={closeChat} />}
         <PaywallSheet />

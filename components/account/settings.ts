@@ -88,7 +88,7 @@ export function parseVoices(raw: string): { voices: string[]; error: string | nu
     // Strip control characters and squeeze runs of whitespace before judging length.
     const v = part.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim();
     if (!v || v === "@") continue;
-    if (v.length > MAX_VOICE_LEN) return { voices: [], error: `“${v.slice(0, 24)}…” is too long — use the X handle, like @elerianm.` };
+    if (v.length > MAX_VOICE_LEN) return { voices: [], error: `“${v.slice(0, 24)}…” is too long. Use the X handle, like @elerianm.` };
     const label = HANDLE.test(v) ? `@${v.replace(/^@/, "")}` : v;
     const key = label.toLowerCase();
     if (seen.has(key)) continue;
@@ -97,7 +97,7 @@ export function parseVoices(raw: string): { voices: string[]; error: string | nu
   }
   if (voices.length > MAX_VOICES) {
     const over = voices.length - MAX_VOICES;
-    return { voices: [], error: `Up to ${MAX_VOICES} voices — remove ${over} to save.` };
+    return { voices: [], error: `Up to ${MAX_VOICES} voices. Remove ${over} to save.` };
   }
   return { voices, error: null };
 }

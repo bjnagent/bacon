@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { gradeForecast, scoreForecasts, buildForecastMemo, forecastToRow, MIN_N, type GradedForecast } from "./forecastRecord";
+import { madeOnSeries, gradeForecast, scoreForecasts, buildForecastMemo, forecastToRow, MIN_N, type GradedForecast } from "./forecastRecord";
 import type { Forecast } from "./forecast";
 
 const band = { base: 100, expected: 105, lo: 90, hi: 120 };
@@ -148,5 +148,18 @@ describe("forecastToRow", () => {
     expect(row.forecast_date).toBe("2026-01-02");
     expect(row.method).toBe("drift");
     expect(row.base_date).toBe("2026-01-01");
+  });
+});
+
+describe("madeOnSeries", () => {
+  const series = { ticker: "BTC-USD", bars: [{ date: "2026-12-18", close: 91000 }, { date: "2026-11-20", close: 88000 }] };
+  it("accepts a forecast that starts on this chart", () => {
+    expect(madeOnSeries({ base: 88000, base_date: "2026-11-20" }, series)).toBe(true);
+    expect(madeOnSeries({ base: 88000, base_date: "2026-11-22" }, series)).toBe(true);   // a weekend
+  });
+  // Filed as "BTC" when that was priced as a $26 trust.
+  it("refuses one made on another instrument, or from before the history", () => {
+    expect(madeOnSeries({ base: 26.1, base_date: "2026-11-20" }, series)).toBe(false);
+    expect(madeOnSeries({ base: 88000, base_date: "2026-10-01" }, series)).toBe(false);
   });
 });

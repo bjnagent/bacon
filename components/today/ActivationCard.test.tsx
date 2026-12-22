@@ -37,7 +37,7 @@ describe("ActivationCard", () => {
     render(<ActivationCard {...p} state={{ swept: false, tracked: false, analyzed: false }} firstIdea={null} />);
     // Step one carries the live button, which is a stronger affordance than the
     // word "Next" — so no step should also be captioned that way.
-    fireEvent.click(screen.getByText("Build brief"));
+    fireEvent.click(screen.getByText("Write my brief"));
     expect(p.onSweep).toHaveBeenCalledTimes(1);
     expect(screen.queryAllByText("Next")).toHaveLength(0);
     expect(screen.getAllByText("After the brief")).toHaveLength(2);

@@ -7,7 +7,6 @@
 
 import { METER_LABEL, PLANS, PLAN_ORDER, type Meter, type PlanId } from "@/lib/plans";
 import type { MeState } from "@/components/app/AppContext";
-import type { Tone } from "@/components/ui/Badge";
 
 export interface DateFmt {
   locale?: string;
@@ -40,21 +39,21 @@ function trialLeft(me: MeState): string {
   return days <= 0 ? "ends today" : `${plural(days, "day", "days")} left`;
 }
 
-/** The pill next to the avatar. */
-export function planBadge(me: MeState): { label: string; tone: Tone } {
+/** The rest of the sentence that starts with the member's email. */
+export function planLine(me: MeState): string {
   const { plan } = me;
   switch (plan.source) {
-    case "operator": return { label: "Operator", tone: "info" };
+    case "operator": return "the operator account";
     // The billing tables couldn't be read, so everyone is waved through. Don't
     // claim a paid plan the member never bought.
-    case "fallback": return { label: "Full access", tone: "neutral" };
-    case "trial": return { label: `Pro trial · ${trialLeft(me)}`, tone: "accent" };
-    case "subscription": return { label: PLANS[plan.plan].name, tone: plan.status === "past_due" ? "warn" : "accent" };
-    default: return { label: "Free", tone: "neutral" };
+    case "fallback": return "with full access";
+    case "trial": return `on a ${PLANS[plan.plan].name} trial, ${trialLeft(me)}`;
+    case "subscription": return `on ${PLANS[plan.plan].name}`;
+    default: return "on the Free plan";
   }
 }
 
-/** Heading of the plan card. */
+/** The plan's name, as the first words under "Your plan". */
 export function planTitle(me: MeState): string {
   const { plan } = me;
   if (plan.source === "operator") return "Operator";
@@ -65,37 +64,46 @@ export function planTitle(me: MeState): string {
 
 export type StatusTone = "neutral" | "warn" | "neg";
 
-/** One line under the plan name: what happens next, and when. */
+/** What happens next, and when. Follows the plan's name. */
 export function planStatus(me: MeState, fmt: DateFmt = {}): { text: string; tone: StatusTone } {
   const { plan } = me;
   switch (plan.source) {
-    // The card body already says "Unmetered"; this line says why.
-    case "operator": return { text: "The account that runs the desk", tone: "neutral" };
-    case "fallback": return { text: "Every feature is available right now", tone: "neutral" };
+    case "operator": return { text: "This account runs the desk, so no monthly limits apply.", tone: "neutral" };
+    case "fallback": return { text: "Every feature is available right now, with no monthly limits.", tone: "neutral" };
     case "trial": {
       const ends = formatDay(plan.trialEndsAt, fmt);
       const days = me.trialDaysLeft ?? 0;
-      if (days <= 0) return { text: "Your trial ends today, then you move to Free", tone: "warn" };
-      return { text: `${plural(days, "day", "days")} left${ends ? ` · ends ${ends}` : ""}, then Free`, tone: days <= 2 ? "warn" : "neutral" };
+      if (days <= 0) return { text: "It ends today, then you move to Free.", tone: "warn" };
+      return { text: ends ? `It ends ${ends}, then you move to Free.` : "When it ends you move to Free.", tone: days <= 2 ? "warn" : "neutral" };
     }
     case "subscription": {
-      if (plan.status === "past_due") return { text: "Payment issue — update your payment method", tone: "neg" };
+      if (plan.status === "past_due") return { text: "Your last payment didn't go through. Update your payment method to keep it.", tone: "neg" };
       const end = formatDay(plan.periodEnd, fmt);
-      const cadence = plan.interval === "year" ? "Yearly" : plan.interval === "month" ? "Monthly" : "";
-      if (plan.cancelAtPeriodEnd) return { text: end ? `Cancels on ${end}` : "Cancels at the end of this period", tone: "warn" };
-      if (end) return { text: [cadence, `Renews ${end}`].filter(Boolean).join(" · "), tone: "neutral" };
-      return { text: cadence ? `${cadence} · active` : "Active", tone: "neutral" };
+      const cadence = plan.interval === "year" ? "yearly" : plan.interval === "month" ? "monthly" : "";
+      const billed = cadence ? `Billed ${cadence}. ` : "";
+      if (plan.cancelAtPeriodEnd) return { text: end ? `Cancelled. You keep it until ${end}.` : "Cancelled. You keep it until this period ends.", tone: "warn" };
+      return { text: end ? `${billed}Renews ${end}.` : `${billed}Active.`, tone: "neutral" };
     }
-    default: return { text: "The daily house brief, plus a monthly allowance", tone: "neutral" };
+    default: return { text: "The shared morning brief, and a little of everything else each month.", tone: "neutral" };
   }
 }
 
+/** What each allowance buys, for someone who has never used it. */
+export const METER_PLAIN: Record<Meter, string> = {
+  analysis: "A full look at one name, ending in a verdict.",
+  deep: "One tool that argues with an idea, like Bull vs Bear.",
+  chat: "Questions you ask Bacon.",
+  sweep: "Your brief, rewritten when you ask.",
+  update: "A fresh read on a name, a theme or the headlines.",
+};
+
 export interface MeterRow {
   meter: Meter;
+  /** "Deep dives" */
+  name: string;
+  help: string;
   used: number;
   limit: number;
-  /** "7 of 30 deep dives" */
-  label: string;
   left: number;
 }
 
@@ -108,8 +116,8 @@ export function meterRows(me: MeState): MeterRow[] {
       const limit = me.limits[m];
       // Usage can briefly overshoot (a refund racing a new request); never print "31 of 30".
       const used = Math.min(limit, Math.max(0, me.plan.usage[m] ?? 0));
-      const lbl = METER_LABEL[m];
-      return { meter: m, used, limit, left: limit - used, label: `${used} of ${limit} ${limit === 1 ? lbl.one : lbl.many}` };
+      const { many } = METER_LABEL[m];
+      return { meter: m, name: many[0].toUpperCase() + many.slice(1), help: METER_PLAIN[m], used, limit, left: limit - used };
     });
 }
 
@@ -164,7 +172,7 @@ export function planActions(me: MeState, native: boolean): PlanActions {
   const provider = plan.provider;
   if (provider === "manual") {
     // Comped or invoiced by hand: there is no portal to send them to.
-    return { ...none, note: `Your plan is managed by the Bacon team — email support to change it.` };
+    return { ...none, note: "The Bacon team manages your plan. Email support to change it." };
   }
   const appStore = provider === "app_store";
   const sameChannel = appStore ? native : !native;
@@ -177,7 +185,7 @@ export function planActions(me: MeState, native: boolean): PlanActions {
     manage: !pastDue && (appStore || !native),
     restore: native && appStore,
     note: sameChannel ? null
-      : appStore ? "You subscribed in the iOS app — change or cancel it from your Apple ID subscriptions."
-        : "You subscribed on the web — manage billing from Bacon in a browser.",
+      : appStore ? "You subscribed in the iOS app. Change or cancel it in your Apple ID subscriptions."
+        : "You subscribed on the web. Open Bacon in a browser to manage billing.",
   };
 }

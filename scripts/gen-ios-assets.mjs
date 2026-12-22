@@ -3,7 +3,7 @@
 //   resources/icon.svg  → AppIcon (one 1024×1024 PNG, opaque — App Store rejects alpha)
 //   resources/mark.svg  → Splash (the mark at 120pt @1x/@2x/@3x, transparent)
 //   + the adaptive colours the launch screen and native chrome use:
-//     LaunchBackground (#F6F4EF light / #0E0D0B dark), AccentColor (#CC3F0E / #FF6B3D)
+//     LaunchBackground (#FFFFFF light / #0F1417 dark), AccentColor (#14181B / #FFCB2E)
 //
 // Run with `npm run ios:assets` after changing the mark (no network, no browser:
 // sharp is already installed as Next.js's image optimizer). Idempotent.
@@ -26,7 +26,7 @@ const iconDir = `${xcassets}/AppIcon.appiconset`;
 resetDir(iconDir);
 const icon = await sharp(readFileSync(`${root}resources/icon.svg`), { density: 72 })
   .resize(1024, 1024)
-  .flatten({ background: "#110E0A" })
+  .flatten({ background: "#FFCB2E" })
   .removeAlpha()
   .png({ compressionLevel: 9 })
   .toBuffer();
@@ -79,7 +79,16 @@ function colorset(name, light, dark) {
   console.log(`${name}.colorset`, light, dark);
 }
 // app/globals.css: --bg and --accent, light and dark.
-colorset("LaunchBackground", "#F6F4EF", "#0E0D0B");
-colorset("AccentColor", "#CC3F0E", "#FF6B3D");
+colorset("LaunchBackground", "#FFFFFF", "#0F1417");
+colorset("AccentColor", "#14181B", "#FFCB2E");
 
 writeFileSync(`${xcassets}/Contents.json`, json({ info: INFO }));
+
+// ---- Web icons ----------------------------------------------------------------
+// The installed web app and the home-screen shortcut, from the same source.
+// Full-bleed squares: every platform applies its own corner mask.
+for (const [file, px] of [["apple-touch-icon.png", 180], ["icon-192.png", 192], ["icon-512.png", 512], ["icon-maskable-512.png", 512]]) {
+  const buf = await sharp(readFileSync(`${root}resources/icon.svg`)).resize(px, px).flatten({ background: "#FFCB2E" }).png({ compressionLevel: 9 }).toBuffer();
+  writeFileSync(`${root}public/icons/${file}`, buf);
+  console.log(file, buf.length, "bytes");
+}

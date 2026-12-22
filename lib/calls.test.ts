@@ -63,6 +63,13 @@ describe("horizonToDays", () => {
     expect(horizonToDays("months")).toBe(180);
     expect(horizonToDays(undefined, 365)).toBe(365);
   });
+  it("takes a stated range at its word, to its far end", () => {
+    expect(horizonToDays("4-8 weeks")).toBe(56);
+    expect(horizonToDays("3–6 months")).toBe(180);
+    expect(horizonToDays("2 to 3 months")).toBe(90);
+    expect(horizonToDays("10 days")).toBe(30);      // grading starts at 30
+    expect(horizonToDays("18-24 months")).toBe(365);
+  });
 });
 
 describe("buildCalibrationMemo", () => {

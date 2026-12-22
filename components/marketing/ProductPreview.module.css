@@ -1,0 +1,29 @@
+/* A page of the product rising out of the yolk field: it shares the page's own
+   ground, so below the field it simply becomes the page. No frame, no shadow. */
+.page { background: var(--bg); color: var(--text); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 20px var(--gutter) 0; margin: 0 calc(-1 * var(--gutter)); }
+
+.tag { font-size: var(--fs-sm); font-weight: 600; color: var(--text-3); }
+.headline { margin-top: 7px; font-size: 23px; font-weight: 760; font-stretch: 106%; letter-spacing: -0.018em; line-height: 1.16; text-wrap: balance; max-width: 26em; }
+.read { margin-top: 9px; font-size: 16px; line-height: 1.5; color: var(--text-2); max-width: 62ch; }
+
+.split { margin-top: 20px; border-top: 2px solid var(--rule); }
+/* The rows carry no price here, so the space for one goes to the words. */
+.list > button { --text-3: var(--text-2); grid-template-columns: minmax(0, 1fr) auto; padding-left: 14px; padding-right: 12px; }
+.list > button > [aria-hidden="true"] { display: none; }
+.list > button:hover { background: var(--surface-2); }
+
+.pane { display: grid; padding-top: 22px; }
+.detail { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.detail[data-on] { visibility: visible; animation: ui-enter var(--dur-3) var(--ease); }
+
+/* Inset from the edges only once there's a real margin of yolk to show. */
+@media (min-width: 1240px) { .page { margin: 0 -34px; padding-left: 34px; padding-right: 34px; } }
+@media (min-width: 900px) {
+  .page { padding-top: 26px; }
+  .tag { font-size: 14px; }
+  .headline { font-size: 30px; }
+  .read { font-size: 16.5px; }
+  .split { margin-top: 26px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .list > button { padding: 17px 18px; min-height: 92px; }
+  .pane { border-left: 1px solid var(--border); padding: 24px 0 0 34px; }
+}

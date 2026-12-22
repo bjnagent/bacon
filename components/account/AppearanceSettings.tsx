@@ -1,7 +1,6 @@
 "use client";
 
-import { useSyncExternalStore, type ReactNode } from "react";
-import { SunMoon } from "lucide-react";
+import { useSyncExternalStore } from "react";
 import { List, Row, Segmented } from "@/components/ui";
 import { applyTheme, readTheme, serverTheme, subscribeTheme, type ThemePref } from "./theme";
 
@@ -11,13 +10,13 @@ const OPTIONS: { value: ThemePref; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-export default function AppearanceSettings({ title }: { title: ReactNode }) {
+export default function AppearanceSettings() {
   const pref = useSyncExternalStore(subscribeTheme, readTheme, serverTheme);
   return (
-    <List title={title} footer="Saved on this device. System follows your phone or computer.">
+    <List>
       <Row
-        icon={<SunMoon />}
         title="Theme"
+        sub="Saved on this device. System follows your phone or computer."
         trailing={<Segmented<ThemePref> label="Theme" value={pref} onChange={applyTheme} options={OPTIONS} />}
       />
     </List>

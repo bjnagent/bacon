@@ -7,14 +7,23 @@
 // not learning.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { computeRoi, cleanTicker } from "./market";
+import { actionHead, expectedDirection } from "./callDirection";
+import { withGradedSymbol } from "./gradedSymbol";
+import { isGradeable, needsClass, resolveInstrument } from "./instruments";
+import { cleanTicker, closeOnOrBefore, type DailyBar, type DailySeries } from "./market";
 import { getCachedSeries } from "./priceCache";
 import { getPropertySeries } from "./property";
-import { orNull } from "@/lib/log";
+import { callKey, countedCalls, repeatTracker, RUN_GAP_DAYS, VOID } from "./recordStats";
+import { orNull, swallowed } from "@/lib/log";
+
+export { actionHead, expectedDirection };
 
 export interface NewCall {
   source: "brief" | "analyze" | "property";
   instrument: string;
+  /** Company or asset name and class, when known: "HG" is copper or an insurer depending on them. */
+  name?: string | null;
+  cls?: string | null;
   action: string;        // free text; first word is the action
   conviction?: number | null;
   targetText?: string;
@@ -23,30 +32,6 @@ export interface NewCall {
 }
 
 // ---------- pure helpers (unit-tested) ----------
-
-// First word of the action line, normalized. "Buy — catalyst tonight" → "buy".
-export function actionHead(action: string): string {
-  return (action || "").trim().split(/[\s·—-]+/)[0].toLowerCase();
-}
-
-const BULLISH = new Set(["buy", "accumulate", "proceed"]);
-const BEARISH = new Set(["sell", "avoid"]);
-
-// Direction expectation for grading; null = not a directional call (watch/hold).
-export function expectedDirection(action: string): 1 | -1 | null {
-  const head = actionHead(action);
-  if (BULLISH.has(head)) return 1;
-  if (BEARISH.has(head)) return -1;
-  // "stay" is ambiguous on the head alone: "stay away/out" is bearish, but
-  // "stay long / invested / the course" is BULLISH — grading it as bearish
-  // inverted the result. Disambiguate on the full phrase; ambiguous → null.
-  if (head === "stay") {
-    const a = (action || "").toLowerCase();
-    if (/\bstay\s+(away|out|clear)\b/.test(a)) return -1;
-    if (/\bstay\s+(long|invested|the\s+course|in)\b/.test(a)) return 1;
-  }
-  return null;
-}
 
 // Pull the base-case number out of a free-text target line.
 // "base $160" / "$160 base est." → {base:160, kind:'price'}; "base +12%" → pct.
@@ -89,114 +74,312 @@ export function parseVerdictCall(verdict: string | undefined): { action: string;
 }
 
 export const HORIZON_DAYS: Record<string, number> = { days: 30, weeks: 90, months: 180 };
+const UNIT_DAYS = { day: 1, week: 7, month: 30 } as const;
+/**
+ * How long a call gets. A stated range is taken at its word, to its far end:
+ * "4-8 weeks" is judged at 8 weeks, over the same stretch as its target. Never
+ * under 30 days, when grading starts. Without a number, a round figure per unit.
+ */
 export function horizonToDays(h: string | undefined, fallback = 180): number {
   const key = (h || "").toLowerCase();
+  const stated = key.match(/(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?\s*(day|week|month)/);
+  if (stated) return Math.min(365, Math.max(30, Number(stated[2] ?? stated[1]) * UNIT_DAYS[stated[3] as keyof typeof UNIT_DAYS]));
   for (const k of Object.keys(HORIZON_DAYS)) if (key.includes(k)) return HORIZON_DAYS[k];
   return fallback;
 }
 
 // ---------- recording ----------
 
+/**
+ * What a call will be priced on: a provider symbol, the market's own key for
+ * property, or VOID when the text names no single thing. Decided when the call
+ * is filed, while its name and class are still at hand.
+ */
+export function gradedSymbolFor(c: Pick<NewCall, "source" | "instrument" | "name" | "cls">): string {
+  if (c.source === "property") return c.instrument;
+  const ins = resolveInstrument(c.instrument, c.name, c.cls);
+  return ins && isGradeable(ins) ? ins.priced : VOID;
+}
+
+export interface RecentCall { source: string; instrument: string; action: string; graded_symbol?: string | null; call_date: string }
+
+/**
+ * Which of these calls to file. A pure rule, so it can be tested without a database.
+ *
+ * One idea is one call: a call that repeats one made in the last fortnight (same
+ * instrument however it is spelled, same direction) is not filed again. Two
+ * things always are: a change of direction, and a second pass at a call already
+ * filed today, which replaces it, because the better-informed call is the one
+ * to grade.
+ */
+export function callsToFile(calls: NewCall[], recent: RecentCall[], today: string): (NewCall & { symbol: string })[] {
+  const rowId = (c: { source: string; instrument: string }) => `${c.source}|${c.instrument}`;
+  const filedToday = new Set(recent.filter((r) => r.call_date >= today).map(rowId));
+  const isRepeat = repeatTracker();
+  for (const r of [...recent].sort((a, b) => (a.call_date < b.call_date ? -1 : 1))) isRepeat(callKey({ ...r, gradedSymbol: r.graded_symbol }), r.action, r.call_date);
+
+  const out: (NewCall & { symbol: string })[] = [], batch = new Set<string>();
+  for (const call of calls) {
+    if (!call.instrument || !actionHead(call.action)) continue;
+    const c = { ...call, instrument: call.instrument.slice(0, 60), symbol: gradedSymbolFor(call) };
+    const key = callKey({ ...c, gradedSymbol: c.symbol });
+    // One brief naming the same thing twice. Two rows with one key would also fail the whole upsert.
+    if (batch.has(key)) continue;
+    batch.add(key);
+    if (!isRepeat(key, c.action, today) || filedToday.has(rowId(c))) out.push(c);
+  }
+  return out;
+}
+
 export async function recordCalls(sb: SupabaseClient, userId: string, calls: NewCall[]): Promise<void> {
+  if (!calls.length) return;
   const callDate = new Date().toISOString().slice(0, 10); // UTC day — the dedup key
-  const rows = calls
-    .filter((c) => c.instrument && actionHead(c.action))
-    .map((c) => {
+  // Calibration is additive: nothing here may block the caller.
+  try {
+    const since = new Date(Date.now() - RUN_GAP_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const recent = await withGradedSymbol<RecentCall[]>((col) => sb.from("calls")
+      .select(`source,instrument,action,call_date${col ? ",graded_symbol" : ""}`)
+      .eq("user_id", userId).gte("call_date", since)
+      .order("call_date", { ascending: false }).limit(300) as unknown as PromiseLike<{ data: RecentCall[] | null; error: null }>);
+    // Unreadable history means filing a possible repeat, which the record folds away anyway.
+    if (recent.error) swallowed("calls: recent history", recent.error);
+
+    const filing = callsToFile(calls, recent.data ?? [], callDate).map((c) => {
       const t = parseTargets(c.targetText);
-      return {
-        user_id: userId, source: c.source, instrument: c.instrument.slice(0, 60),
+      const row = {
+        user_id: userId, source: c.source, instrument: c.instrument,
         action: actionHead(c.action), conviction: c.conviction ?? null,
         target_text: (c.targetText || "").slice(0, 300), target_base: t?.base ?? null, target_kind: t?.kind ?? null,
         horizon_date: new Date(Date.now() + c.horizonDays * 86_400_000).toISOString().slice(0, 10),
         crowded: c.crowded ?? null,
         call_date: callDate,
       };
+      return { row, symbol: c.symbol };
     });
-  if (!rows.length) return;
-  // Upsert on the (user_id, source, instrument, call_date) dedup key. Default
-  // merge (NOT ignoreDuplicates) so a same-day RE-record — the user refines the
-  // call from "watch" to "buy, base $200" — UPDATES the row instead of being
-  // dropped; the later, better-informed call is the one the loop should grade.
-  // Additive: never blocks the caller.
-  try { await sb.from("calls").upsert(rows, { onConflict: "user_id,source,instrument,call_date" }); }
-  catch { /* calibration is additive, never blocking */ }
+    if (!filing.length) return;
+    // Upsert on the (user_id, source, instrument, call_date) dedup key. Default
+    // merge (NOT ignoreDuplicates) so a same-day RE-record — the user refines the
+    // call from "watch" to "buy, base $200" — UPDATES the row instead of being
+    // dropped; the later, better-informed call is the one the loop should grade.
+    const { error } = await withGradedSymbol<null>((col) => sb.from("calls")
+      .upsert(filing.map(({ row, symbol }) => (col ? { ...row, graded_symbol: symbol } : row)), { onConflict: "user_id,source,instrument,call_date" }));
+    if (error) swallowed("calls: record", error);
+  } catch (err) { swallowed("calls: record", err); }
+}
+
+/** A brief's ideas as calls to file. `crowding` is keyed by ticker, as the community pulse writes it. */
+export function callsFromBrief(items: { name: string; ticker: string; cls: string; action: string; target: string; horizon: string }[], crowding: Record<string, string> = {}): NewCall[] {
+  return items.filter((o) => o.action).map((o) => ({
+    source: "brief" as const,
+    instrument: o.ticker && o.ticker !== "—" ? o.ticker : o.name,
+    name: o.name, cls: o.cls,
+    action: o.action, targetText: o.target,
+    horizonDays: horizonToDays(o.horizon),
+    crowded: crowding[resolveInstrument(o.ticker, o.name, o.cls)?.label.toUpperCase() ?? ""] ?? null,
+  }));
 }
 
 // ---------- grading (deterministic; runs in the daily cron) ----------
 
 interface CallRow {
-  id: string; source: string; instrument: string; action: string;
-  target_base: number | null; target_kind: string | null;
-  horizon_date: string; created_at: string;
+  id: string; user_id: string; source: string; instrument: string; action: string;
+  target_base: number | string | null; target_kind: string | null;
+  horizon_date: string; created_at: string; graded_symbol?: string | null;
 }
 
-async function actualPct(admin: SupabaseClient, row: CallRow): Promise<{ pct: number; latest: number } | null> {
-  const since = String(row.created_at).slice(0, 10);
-  if (row.source === "property") {
-    const series = await getPropertySeries(admin, row.instrument).catch(orNull(`grading: property series ${row.instrument}`));
-    const roi = series && computeRoi(series, since, 1);
-    return roi ? { pct: roi.roiPct, latest: roi.asOfClose } : null;
-  }
-  const ticker = cleanTicker(row.instrument);
-  if (!ticker) return null;
-  const series = await getCachedSeries(admin, ticker, since).catch(orNull(`grading: price series ${ticker}`));
-  const roi = series && computeRoi(series, since, 1);
-  return roi ? { pct: roi.roiPct, latest: roi.asOfClose } : null;
+/** First priced this many days after it is made. */
+const GRADE_AFTER_DAYS = 30;
+/** Wait this long past the end date for the closing price to be published, then use the last one there is. */
+const SETTLE_GRACE_DAYS = 10;
+/** A listing with no price this long after the end date never will have one. */
+const GIVE_UP_DAYS = 60;
+const OPEN_BATCH = 300, HEAL_BATCH = 150, POOL = 6;
+/** Stop starting new symbols after this. The rest are picked up tomorrow. */
+const BUDGET_MS = 100_000;
+
+const plusDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+
+export interface CallWindow { entry: DailyBar; exit: DailyBar; final: boolean }
+
+/**
+ * The two closes a call is judged on, or null when the history doesn't hold them.
+ *
+ * Once the end date has passed the exit is the close ON it. It used to be the
+ * latest close on whatever day the job ran, so a call's result depended on when
+ * it was graded: re-pricing an old call would have given it months of extra time.
+ */
+export function callWindow(series: DailySeries, calledOn: string, endsOn: string, today: string): CallWindow | null {
+  const entry = closeOnOrBefore(series, calledOn), latest = series.bars[0];
+  if (!entry || !latest || !(entry.close > 0)) return null;
+  const over = today >= endsOn;
+  const exit = over ? closeOnOrBefore(series, endsOn) : latest;
+  // Nothing newer than the entry is not a 0% move, it is no result yet.
+  if (!exit || exit.date <= entry.date) return null;
+  return { entry, exit, final: over && (latest.date >= endsOn || today > plusDays(endsOn, SETTLE_GRACE_DAYS)) };
 }
 
-// Grade every call ≥30 days old: interim direction/actual each run, final
-// (target error + graded_at) once the horizon lapses. Ordered by horizon so the
-// closest-to-final calls are prioritized (with only a bounded batch per run, an
-// unordered scan could starve the backlog and never finalize some calls). SPY
-// benches equity/commodity windows; property calls are left un-benched (S&P 500
-// vs a housing index is meaningless). Rows are priced with bounded concurrency.
-export async function gradeCalls(admin: SupabaseClient): Promise<{ graded: number; finalized: number }> {
-  const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const { data } = await admin.from("calls")
-    .select("id,source,instrument,action,target_base,target_kind,horizon_date,created_at")
-    .is("graded_at", null).lte("created_at", cutoff)
-    .order("horizon_date", { ascending: true }).order("created_at", { ascending: true })
-    .limit(120);
-  const rows = (data ?? []) as CallRow[];
-  if (!rows.length) return { graded: 0, finalized: 0 };
+const pctMove = (a: number, b: number) => (b / a - 1) * 100;
 
-  const today = new Date().toISOString().slice(0, 10);
-  // Resolve the SPY benchmark series ONCE (covering the oldest call) and price
-  // each window off it, instead of a getCachedSeries('SPY') round-trip per row.
-  const earliest = rows.reduce((m, r) => (String(r.created_at) < m ? String(r.created_at) : m), String(rows[0].created_at)).slice(0, 10);
-  const spySeries = await getCachedSeries(admin, "SPY", earliest).catch(orNull("grading: SPY benchmark series"));
+/** Percent the outcome landed from the stated base case. */
+function targetError(row: CallRow, actualPct: number, exitClose: number): number | null {
+  const base = row.target_base == null ? NaN : Number(row.target_base);
+  if (!Number.isFinite(base)) return null;
+  if (row.target_kind === "pct") return actualPct - base;
+  const ratio = exitClose / base;
+  // "$13,500 a tonne" against a price per pound is a difference of units, not a bad target.
+  return ratio > 0.2 && ratio < 5 ? (ratio - 1) * 100 : null;
+}
 
-  let graded = 0, finalized = 0;
-  const gradeOne = async (row: CallRow) => {
-    try {
-      const actual = await actualPct(admin, row);
-      if (!actual) return;
-      const since = String(row.created_at).slice(0, 10);
-      const spy = row.source === "property" || !spySeries ? null : computeRoi(spySeries, since, 1);
-      const dir = expectedDirection(row.action);
-      const patch: Record<string, unknown> = {
-        actual_pct: actual.pct,
-        bench_pct: spy?.roiPct ?? null,
-        direction_hit: dir == null ? null : (dir === 1 ? actual.pct > 0 : actual.pct < 0),
-      };
-      if (today >= row.horizon_date) {
-        if (row.target_base != null) {
-          patch.target_err_pct = row.target_kind === "pct"
-            ? actual.pct - row.target_base
-            : ((actual.latest - row.target_base) / row.target_base) * 100;
-        }
-        patch.graded_at = new Date().toISOString();
-        finalized++;
+const UNGRADED = { actual_pct: null, bench_pct: null, direction_hit: null, target_err_pct: null, graded_at: null };
+
+/**
+ * For old rows filed as bare letters that mean two things ("HG" is copper and an
+ * insurer), what the same day's brief or analysis said it was.
+ */
+async function classHints(admin: SupabaseClient, rows: CallRow[]): Promise<Map<string, { name?: string; cls?: string }>> {
+  const out = new Map<string, { name?: string; cls?: string }>();
+  const unclear = rows.filter((r) => !r.graded_symbol && r.source !== "property" && needsClass(r.instrument));
+  if (!unclear.length) return out;
+  const users = [...new Set(unclear.map((r) => r.user_id))], days = [...new Set(unclear.map((r) => String(r.created_at).slice(0, 10)))];
+  const same = (a: unknown, b: string) => String(a ?? "").trim().toUpperCase() === b.trim().toUpperCase();
+  try {
+    const { data: briefs } = await admin.from("daily_briefs").select("user_id,brief_date,items").in("user_id", users).in("brief_date", days);
+    for (const r of unclear) {
+      const brief = (briefs ?? []).find((b) => b.user_id === r.user_id && String(b.brief_date) === String(r.created_at).slice(0, 10));
+      const item = (Array.isArray(brief?.items) ? brief.items as { name?: string; ticker?: string; cls?: string }[] : []).find((o) => same(o.ticker, r.instrument));
+      if (item) out.set(r.id, { name: item.name, cls: item.cls });
+    }
+    const analysed = unclear.filter((r) => r.source === "analyze" && !out.has(r.id));
+    if (analysed.length) {
+      const { data } = await admin.from("analyses").select("user_id,symbol,asset_class").in("user_id", users).in("symbol", [...new Set(analysed.map((r) => r.instrument.toUpperCase()))]);
+      for (const r of analysed) {
+        const a = (data ?? []).find((x) => x.user_id === r.user_id && same(x.symbol, r.instrument));
+        if (a) out.set(r.id, { cls: a.asset_class });
       }
-      await admin.from("calls").update(patch).eq("id", row.id);
-      graded++;
-    } catch { /* per-call best-effort */ }
-  };
-  const POOL = 6;
-  for (let i = 0; i < rows.length; i += POOL) {
-    await Promise.all(rows.slice(i, i + POOL).map(gradeOne));
+    }
+  } catch (err) { swallowed("grading: class hints", err); }
+  return out;
+}
+
+/** The symbol to price a row on. Letters that could mean two things, with nothing to say which, are void: a coin toss is not a grade. */
+function symbolOf(row: CallRow, hint: { name?: string; cls?: string } | undefined): string {
+  if (row.graded_symbol) return row.graded_symbol;
+  if (row.source !== "property" && !hint && needsClass(row.instrument)) return VOID;
+  return gradedSymbolFor({ source: row.source as NewCall["source"], instrument: row.instrument, name: hint?.name, cls: hint?.cls });
+}
+
+export interface GradeCounts {
+  graded: number;
+  finalized: number;
+  /** Rows graded on the wrong instrument (or before we recorded which), priced again on their own dates. */
+  healed: number;
+  voided: number;
+}
+
+/**
+ * Grade every call at least 30 days old: a running result until its end date,
+ * then a final one from the close on that date. SPY is measured between the same
+ * two days. Property is left without a benchmark (the S&P 500 against a housing
+ * index is meaningless); FX, commodities and coins keep it, because "would the
+ * money have done better in the index" is the question for all of them.
+ *
+ * It also repairs the past. Calls used to be priced on the first ticker-shaped
+ * fragment of their text, and rows from that time have no graded_symbol. Each is
+ * priced once more on what it really named, over its own dates. One that names
+ * no single thing is void: no result, never counted, never tried again.
+ *
+ * Bounded per run by rows and by time; whatever is left is first in line tomorrow.
+ */
+export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()): Promise<GradeCounts> {
+  const started = Date.now();
+  const counts: GradeCounts = { graded: 0, finalized: 0, healed: 0, voided: 0 };
+  const today = now.toISOString().slice(0, 10), cutoff = new Date(now.getTime() - GRADE_AFTER_DAYS * 86_400_000).toISOString();
+  const COLUMNS = "id,user_id,source,instrument,action,target_base,target_kind,horizon_date,created_at";
+  type Rows = PromiseLike<{ data: CallRow[] | null; error: { code?: string; message?: string } | null }>;
+
+  // Closest to its end date first, so a bounded batch can't starve a call of its final grade.
+  const open = await withGradedSymbol<CallRow[]>((col) => {
+    const q = admin.from("calls").select(col ? `${COLUMNS},graded_symbol` : COLUMNS).is("graded_at", null).lte("created_at", cutoff);
+    return (col ? q.or(`graded_symbol.is.null,graded_symbol.neq.${VOID}`) : q)
+      .order("horizon_date", { ascending: true }).order("created_at", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows;
+  });
+  if (open.error) swallowed("grading: open calls", open.error);
+  const hasColumn = open.hasColumn;
+  let old: CallRow[] = [];
+  // Without the column a repaired row can't be marked as repaired, so it would be redone every night.
+  if (hasColumn) {
+    const { data, error } = await (admin.from("calls").select(`${COLUMNS},graded_symbol`)
+      .is("graded_symbol", null).not("graded_at", "is", null).not("actual_pct", "is", null).neq("source", "property")
+      .order("created_at", { ascending: true }).limit(HEAL_BATCH) as unknown as Rows);
+    if (error) swallowed("grading: old calls", error);
+    old = data ?? [];
   }
-  return { graded, finalized };
+  const settledBefore = new Set(old.map((r) => r.id));
+  const rows = [...(open.data ?? []), ...old];
+  if (!rows.length) return counts;
+
+  const save = async (row: CallRow, patch: Record<string, unknown>): Promise<boolean> => {
+    const { error } = await admin.from("calls").update(patch).eq("id", row.id);
+    if (error) swallowed(`grading: save ${row.instrument}`, error);
+    return !error;
+  };
+
+  const hints = await classHints(admin, rows);
+  const bySymbol = new Map<string, CallRow[]>(), voids: CallRow[] = [];
+  for (const row of rows) {
+    const symbol = symbolOf(row, hints.get(row.id));
+    if (symbol === VOID) { voids.push(row); continue; }
+    const key = row.source === "property" ? `property:${symbol}` : symbol;
+    bySymbol.set(key, [...(bySymbol.get(key) ?? []), row]);
+  }
+  if (hasColumn) for (const row of voids) if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++;
+
+  const calledOn = (r: CallRow) => String(r.created_at).slice(0, 10);
+  const oldest = (list: CallRow[]) => list.reduce((d, r) => (calledOn(r) < d ? calledOn(r) : d), calledOn(list[0]));
+  const spy = await getCachedSeries(admin, "SPY", oldest(rows)).catch(orNull("grading: SPY benchmark series"));
+
+  // Giving up on a call is only fair on a night when prices are coming through,
+  // and only for a listing: copper and the yen don't stop trading.
+  const pricesWork = !!spy && spy.bars[0]?.date >= plusDays(today, -5);
+  const isShare = (symbol: string) => ["equity", "etf"].includes(resolveInstrument(symbol)?.kind ?? "");
+
+  const gradeSymbol = async (key: string, list: CallRow[]) => {
+    const property = list[0].source === "property", symbol = property ? key.slice("property:".length) : key;
+    const series = await (property ? getPropertySeries(admin, symbol) : getCachedSeries(admin, symbol, oldest(list))).catch(orNull(`grading: price series ${symbol}`));
+    for (const row of list) {
+      const mark = hasColumn ? { graded_symbol: symbol } : {};
+      const w = series && callWindow(series, calledOn(row), row.horizon_date, today);
+      if (!w) {
+        if (settledBefore.has(row.id)) {
+          // Can't be priced again tonight. Priced on the right symbol before: that
+          // grade stands. On the wrong one: a wrong number can't stay on the record,
+          // so the call goes back to waiting.
+          await save(row, cleanTicker(row.instrument) === symbol ? mark : { ...UNGRADED, ...mark });
+        } else if (hasColumn && pricesWork && isShare(symbol) && today > plusDays(row.horizon_date, GIVE_UP_DAYS)) {
+          if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++;
+        }
+        continue;
+      }
+      if (settledBefore.has(row.id) && !w.final) continue;
+      const from = !property && spy ? closeOnOrBefore(spy, w.entry.date) : null, to = from && spy ? closeOnOrBefore(spy, w.exit.date) : null;
+      const actual = pctMove(w.entry.close, w.exit.close), dir = expectedDirection(row.action);
+      const ok = await save(row, {
+        ...mark,
+        actual_pct: actual,
+        bench_pct: from && to ? pctMove(from.close, to.close) : null,
+        direction_hit: dir == null ? null : (dir === 1 ? actual > 0 : actual < 0),
+        ...(w.final ? { target_err_pct: targetError(row, actual, w.exit.close), graded_at: now.toISOString() } : {}),
+      });
+      if (!ok) continue;
+      if (settledBefore.has(row.id)) counts.healed++;
+      else { counts.graded++; if (w.final) counts.finalized++; }
+    }
+  };
+  const groups = [...bySymbol.entries()];
+  for (let i = 0; i < groups.length && Date.now() - started < BUDGET_MS; i += POOL) {
+    await Promise.all(groups.slice(i, i + POOL).map(([key, list]) => gradeSymbol(key, list).catch((err) => swallowed(`grading: ${key}`, err))));
+  }
+  return counts;
 }
 
 // ---------- the calibration memo (pure aggregation; unit-tested) ----------
@@ -241,14 +424,21 @@ export function buildCalibrationMemo(calls: GradedCall[]): string {
   return lines.join(" ");
 }
 
+/** Stored rows in the shape lib/recordStats collapses. */
+const asFiled = <T extends { instrument: string; action: string; source: string; created_at: string; graded_symbol?: string | null }>(r: T) =>
+  ({ ...r, calledAt: String(r.created_at).slice(0, 10), gradedSymbol: r.graded_symbol });
+
 // Fetch + build, for prompt injection. Empty string until enough history exists.
+// One idea is one lesson: fourteen filings of the same yen call used to weigh
+// fourteen times in what the desk was told about itself.
 export async function getCalibrationMemo(sb: SupabaseClient): Promise<string> {
   try {
-    const { data } = await sb.from("calls")
-      .select("action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct")
+    type Row = GradedCall & { instrument: string; created_at: string; graded_symbol?: string | null };
+    const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
+      .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,created_at${col ? ",graded_symbol" : ""}`)
       .not("actual_pct", "is", null)
-      .order("created_at", { ascending: false }).limit(200);
-    return buildCalibrationMemo((data ?? []) as GradedCall[]);
+      .order("created_at", { ascending: false }).limit(400) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
+    return buildCalibrationMemo(countedCalls((data ?? []).map(asFiled)).counted);
   } catch { return ""; }
 }
 
@@ -308,21 +498,24 @@ export function buildInstrumentMemo(instrument: string, calls: PastCall[]): stri
 }
 
 // Strip anything that could break the PostgREST or() filter, then match the
-// stored instrument case-insensitively (analyze stores the raw asset string,
-// the brief stores a ticker — so try both the raw text and the cleaned ticker).
-const sanitizeInstrument = (s: string) => s.replace(/[^A-Za-z0-9./\- ]/g, "").trim().slice(0, 60);
+// stored instrument case-insensitively (analyze stores the raw asset string, the
+// brief a ticker), and what it was priced on, which catches other spellings.
+const sanitizeInstrument = (s: string) => s.replace(/[^A-Za-z0-9./=^\- ]/g, "").trim().slice(0, 60);
 
-export async function getInstrumentMemo(sb: SupabaseClient, rawInstrument: string): Promise<string> {
+export async function getInstrumentMemo(sb: SupabaseClient, rawInstrument: string, cls?: string | null): Promise<string> {
   try {
     const raw = sanitizeInstrument(rawInstrument || "");
     if (!raw) return "";
-    const tick = cleanTicker(raw);
-    const candidates = [...new Set([raw.toUpperCase(), (tick ?? "").toUpperCase()].filter(Boolean))];
-    const { data } = await sb.from("calls")
-      .select("action,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at")
-      .or(candidates.map((c) => `instrument.ilike.${c}`).join(","))
+    const ins = resolveInstrument(raw, null, cls);
+    const spellings = [...new Set([raw.toUpperCase(), ins?.priced, ins?.label.toUpperCase()].filter((s): s is string => !!s).map(sanitizeInstrument))];
+    type Row = PastCall & { instrument: string; source: string; graded_symbol?: string | null };
+    const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
+      .select(`instrument,source,action,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at${col ? ",graded_symbol" : ""}`)
+      .or([...spellings.map((c) => `instrument.ilike."${c}"`), ...(col && ins ? [`graded_symbol.eq."${ins.priced}"`] : [])].join(","))
       .order("created_at", { ascending: false })
-      .limit(MAX_RECALLED + 3);
-    return buildInstrumentMemo(candidates[0], (data ?? []) as PastCall[]);
+      .limit(40) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
+    // "HG" the insurer and "HG" the copper future share letters, not a history.
+    const mine = (data ?? []).filter((r) => !r.graded_symbol || !ins || r.graded_symbol === ins.priced);
+    return buildInstrumentMemo(raw, countedCalls(mine.map(asFiled)).counted);
   } catch { return ""; }
 }
