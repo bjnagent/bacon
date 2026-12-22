@@ -251,7 +251,7 @@ describe("push copy", () => {
 
   it("never puts a provider code on a phone: copper is Copper, not HG=F", () => {
     expect(briefPushBody({ items: [item("Copper", "HG=F")] })).toBe("Copper — today's one idea.");
-    expect(killPushMessage([{ ticker: "HG=F", name: "Copper" }]).body).toBe("Copper — re-check the thesis before relying on it.");
+    expect(killPushMessage([{ ticker: "HG=F", name: "Copper" }]).title).toBe("Copper looks wrong now");
   });
 
   it("doesn't repeat a ticker that is the name", () => {
@@ -260,10 +260,10 @@ describe("push copy", () => {
 
   it("kill alerts: one names it, several list up to three", () => {
     expect(killPushMessage([{ ticker: "CCJ", name: "Cameco" }])).toEqual({
-      title: "A kill condition may have triggered", body: "CCJ — re-check the thesis before relying on it.",
+      title: "CCJ looks wrong now", body: "What would prove the idea wrong may have happened. Look again before relying on it.",
     });
     const many = killPushMessage([{ ticker: "A" }, { ticker: "—", name: "Copper" }, { ticker: "C" }, { ticker: "D" }]);
-    expect(many.title).toBe("4 kill conditions may have triggered");
-    expect(many.body).toBe("A, Copper, C and 1 more — re-check before relying on them.");
+    expect(many.title).toBe("4 ideas look wrong now");
+    expect(many.body).toBe("A, Copper, C and 1 more. Look again before relying on them.");
   });
 });

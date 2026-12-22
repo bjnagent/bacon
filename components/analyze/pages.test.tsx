@@ -72,7 +72,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); h.paywall.mockReset(); });
 
-const runButton = () => screen.findByRole("button", { name: "Run full analysis" });
+const runButton = () => screen.findByRole("button", { name: "Get the report" });
 
 describe("a name's page", () => {
   it("shows the price, what Bacon says and its past calls without running anything", async () => {
@@ -80,7 +80,7 @@ describe("a name's page", () => {
     render(<AnalyzeScreen active />);
     expect(await screen.findByRole("heading", { level: 1, name: /Frontline/ })).toBeTruthy();
     expect(await screen.findByText("$22.90")).toBeTruthy();
-    expect(screen.getByText("Accumulate.").parentElement?.textContent).toContain("Ships are going the long way round.");
+    expect(screen.getByText("Accumulate").closest("section")?.textContent).toContain("Ships are going the long way round.");
     const table = await screen.findByRole("table");
     expect(table.textContent).toContain("+11.1%");
     expect(within(table).getByText("Right")).toBeTruthy();
@@ -105,7 +105,7 @@ describe("a name's page", () => {
     expect(document.body.textContent).not.toMatch(/\$\d|\d%/);
   });
 
-  it("runs once, when asked, for the cost on the button's label", async () => {
+  it("runs once, when asked, from the button", async () => {
     const app = setApp("FRO");
     render(<AnalyzeScreen active />);
     fireEvent.click(await runButton());
@@ -118,7 +118,7 @@ describe("a name's page", () => {
     setApp("FRO");
     render(<AnalyzeScreen active />);
     await runButton();
-    expect(screen.getByText("Uses 1 of your 7 left this month")).toBeTruthy();
+    expect(screen.getByText("7 left this month")).toBeTruthy();
   });
 
   it("over the allowance, leads to an upgrade and still lets a free shared one open", async () => {
@@ -157,7 +157,7 @@ describe("a name's page", () => {
 
   it("leads to the plans when the server refuses a run", async () => {
     setApp("FRO");
-    analyze = () => json({ error: "You've used all 25 full analyses this month.", code: "upgrade_required", reason: "limit", meter: "analysis" }, 402);
+    analyze = () => json({ error: "You've used all 25 full reports this month.", code: "upgrade_required", reason: "limit", meter: "analysis" }, 402);
     render(<AnalyzeScreen active />);
     fireEvent.click(await runButton());
     fireEvent.click(await screen.findByRole("button", { name: "See plans" }));
@@ -187,7 +187,7 @@ describe("a name's page", () => {
 });
 
 describe("look up", () => {
-  const field = () => screen.getByRole("combobox", { name: /Look up any stock/ });
+  const field = () => screen.getByRole("combobox", { name: /Company, ticker, coin/ });
 
   it("opens what's typed on Enter, for free", async () => {
     const app = setApp(null);

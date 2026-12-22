@@ -14,7 +14,7 @@ const stack: symbol[] = [];
  * the backdrop close it; focus moves in on open and back out on close; the page
  * behind stops scrolling while it is up.
  */
-export function Sheet({ open, onClose, title, children, footer, variant = "dialog", full, labelledBy, initialFocus = "first" }: {
+export function Sheet({ open, onClose, title, children, footer, variant = "dialog", full, labelledBy, label, initialFocus = "first" }: {
   open: boolean;
   onClose: () => void;
   title?: ReactNode;
@@ -23,6 +23,8 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
   variant?: "dialog" | "wide" | "side";
   full?: boolean;
   labelledBy?: string;
+  /** The dialog's name, when the title is controls rather than words. */
+  label?: string;
   /**
    * What gets focus on open. "first" (default) focuses the first field;
    * "sheet" focuses the sheet itself, so on iPhone the keyboard doesn't cover
@@ -82,7 +84,7 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
   return createPortal(
     <>
       <div className="ui-backdrop" onClick={onClose} aria-hidden="true" />
-      <div ref={ref} className={cls} role="dialog" aria-modal="true" aria-labelledby={labelledBy} aria-label={!labelledBy && typeof title === "string" ? title : undefined} tabIndex={-1}>
+      <div ref={ref} className={cls} role="dialog" aria-modal="true" aria-labelledby={labelledBy} aria-label={label ?? (!labelledBy && typeof title === "string" ? title : undefined)} tabIndex={-1}>
         <div className="ui-sheet-grabber" aria-hidden="true" />
         {title !== undefined && (
           <div className="ui-sheet-head">

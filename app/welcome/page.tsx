@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MoonStar, Trophy, Waypoints } from "lucide-react";
 import { Suspense } from "react";
 import { ClosingLine, MarketingShell } from "@/components/marketing/SiteChrome";
 import { AgedBrief } from "@/components/marketing/AgedBrief";
 import { Faq, type FaqEntry } from "@/components/marketing/Faq";
-import { PlanTable } from "@/components/marketing/PlanTable";
+import { PlanCards } from "@/components/marketing/PlanTable";
 import { ProductPreview } from "@/components/marketing/ProductPreview";
 import { APP_STORE_URL, SIGN_UP } from "@/components/marketing/site";
 import InstallGuide from "@/components/InstallGuide";
@@ -45,7 +46,7 @@ const FAQ: FaqEntry[] = [
     a: (
       <>
         <p>
-          No. Bacon shows you where separate signals agree, what would confirm an idea and what would kill it. The decision
+          No. Bacon shows you where separate signals agree, what would prove an idea right and what would prove it wrong. The decision
           is yours. It doesn&apos;t know your finances, your goals or how much risk suits you, it isn&apos;t a broker or a
           licensed adviser, and like any analysis it can be wrong.
         </p>
@@ -160,26 +161,20 @@ export default function WelcomePage() {
           <h2 id="how-title" className={m.h2}>How it works</h2>
           <div className={s.how}>
             <div>
-              <h3>It reads overnight</h3>
-              <p>
-                The day&apos;s biggest movers, company filings, insider buying, interest rates, commodities and the
-                headlines, plus the names and themes you follow.
-              </p>
+              <MoonStar aria-hidden="true" />
+              <h3>It reads while you sleep</h3>
+              <p>Big movers, company filings, insider buying, interest rates, commodities, headlines, and everything you follow.</p>
             </div>
             <div>
-              <h3>It writes only where separate signals agree</h3>
-              <p>
-                One signal on its own doesn&apos;t make the page. Every idea that does says what would confirm it and what
-                would kill it, so you know when to let it go.
-              </p>
+              <Waypoints aria-hidden="true" />
+              <h3>It picks only what adds up</h3>
+              <p>An idea makes the page when separate signals agree. Each one tells you what would prove it wrong.</p>
             </div>
             <div>
-              <h3>It grades itself against the S&amp;P 500</h3>
+              <Trophy aria-hidden="true" />
+              <h3>It keeps score in public</h3>
               <div>
-                <p>
-                  Thirty days after each call, Bacon prices it against the same money in the index and publishes the result.
-                  The misses stay up. <Link href="/record" className={m.link}>Open the record</Link>
-                </p>
+                <p>Every call is checked against the S&amp;P 500 after 30 days. The misses stay up. <Link href="/record" className={m.link}>See the record</Link></p>
                 <Suspense fallback={null}>
                   <Score />
                 </Suspense>
@@ -198,7 +193,7 @@ export default function WelcomePage() {
               <Link href="/pricing" className={m.link}>Compare everything</Link>
             </p>
           </div>
-          <PlanTable />
+          <PlanCards />
         </div>
       </section>
 

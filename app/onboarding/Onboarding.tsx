@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Plus, X } from "lucide-react";
 import BaconMark from "@/components/BaconMark";
-import { Button, Callout, Switch } from "@/components/ui";
+import { AssetTile, Button, Callout, Switch } from "@/components/ui";
 import { apiFetch } from "@/lib/client/api";
 import { CompanyMatches } from "@/components/CompanyMatches";
 import { useCompanies } from "@/lib/client/companies";
 import { namesLead, type Company } from "@/lib/companies";
-import { shortName, tickerTag } from "@/lib/displayName";
+import { shortName } from "@/lib/displayName";
 import { SUGGESTED_THEMES } from "@/lib/lenses";
 import { track } from "@/lib/track";
 import { STARTERS, guessClass, normaliseSymbol, saveEach, type Name } from "./steps";
@@ -23,8 +23,8 @@ type Notice = { tone: "warn" | "neg"; text: string } | null;
 const NAMES = 0, THEMES = 1, DONE = 2;
 
 const STEPS = [
-  { title: "Which names do you follow?", sub: "Your brief is written around them, and Bacon follows their news." },
-  { title: "Any themes to watch?", sub: "Each night Bacon looks for ideas inside them, as well as across the wider market." },
+  { title: "What do you want to follow?", sub: "Your morning brief is written around these. You can change them any time." },
+  { title: "Any big ideas you care about?", sub: "Bacon looks for opportunities inside them every night." },
   { title: "You’re set", sub: "Your first brief is next. After that, a new one is ready every morning." },
 ] as const;
 
@@ -189,14 +189,14 @@ export default function Onboarding({ next }: { next: string }) {
 
               {typedNames.length > 0 && (
                 <div className={s.picks} role="group" aria-label="Names you added">
-                  {typedNames.map((n) => <Pick key={n.sym} on remove label={shortName(n.sym, n.cls)} onClick={() => toggleName(n)} />)}
+                  {typedNames.map((n) => <Pick key={n.sym} on remove label={shortName(n.sym, n.cls)} name={n} onClick={() => toggleName(n)} />)}
                 </div>
               )}
 
-              <h2 className={s.groupLabel}>Or start with a few that many people follow</h2>
+              <h2 className={s.groupLabel}>Popular</h2>
               <div className={s.picks} role="group" aria-label="Widely followed names">
                 {STARTERS.map(({ name, ...n }) => (
-                  <Pick key={n.sym} on={names.some((x) => x.sym === n.sym)} label={name} sym={tickerTag(n.sym, name)} onClick={() => toggleName(n)} />
+                  <Pick key={n.sym} on={names.some((x) => x.sym === n.sym)} label={name} name={n} onClick={() => toggleName(n)} />
                 ))}
               </div>
               <p className={s.aside}>This is a starting list. Nothing on it is a recommendation.</p>
@@ -257,12 +257,13 @@ export default function Onboarding({ next }: { next: string }) {
   );
 }
 
-/** One thing to follow: a ruled row that switches on and off. */
-function Pick({ on, label, sym, remove, onClick }: { on: boolean; label: string; sym?: string; remove?: boolean; onClick: () => void }) {
+/** One thing to follow: a tile that switches on and off. */
+function Pick({ on, label, name, remove, onClick }: { on: boolean; label: string; name?: Name; remove?: boolean; onClick: () => void }) {
   const Icon = remove ? X : on ? Check : Plus;
   return (
     <button type="button" className={s.pick} aria-pressed={on} onClick={onClick}>
-      <span className={s.pickName}>{label}{sym && <> <span className="ui-ticker">{sym}</span></>}</span>
+      {name && <AssetTile symbol={name.sym} cls={name.cls} name={label} size={42} />}
+      <span className={s.pickName}>{label}</span>
       <Icon aria-hidden="true" />
     </button>
   );

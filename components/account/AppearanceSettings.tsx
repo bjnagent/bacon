@@ -15,6 +15,7 @@ export default function AppearanceSettings() {
   return (
     <List>
       <Row
+        stack
         title="Theme"
         sub="Saved on this device. System follows your phone or computer."
         trailing={<Segmented<ThemePref> label="Theme" value={pref} onChange={applyTheme} options={OPTIONS} />}

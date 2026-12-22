@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
-  actOn, ago, biggestSinceFlag, briefSymbols, countsLine, hasTicker, ideaChatContext, sinceFlag, sinceLabel, standing, triggerView,
+  actOn, ago, briefSymbols, countsLine, fullStop, gist, hasTicker, marketLine, standout, ideaChatContext, sinceFlag, sinceLabel, standing, triggerView,
 } from "./brief";
-import type { Idea, PriceSeries } from "@/lib/marketTypes";
+import type { Idea, PriceSeries, TapeItem } from "@/lib/marketTypes";
 
 const idea = (over: Partial<Idea> = {}): Idea => ({
   id: "1", name: "Cameco", symbol: "CCJ", ticker: "CCJ", cls: "Equity / Stock", horizon: "12 months", verb: "Accumulate", hook: "utilities are signing again",
@@ -64,13 +64,36 @@ describe("what changed", () => {
     expect(sinceLabel("2026-12-11", now)).toBe("the Dec 11 brief");
     expect(sinceLabel("nonsense", now)).toBe("the last brief");
   });
+});
 
-  it("finds the standing idea that moved most, in either direction, ignoring new ones", () => {
-    const up = idea({ id: "u", symbol: "U" }), down = idea({ id: "d", symbol: "D" }), fresh = idea({ id: "n", symbol: "N", status: "new" });
-    const at = (end: number) => series([["2026-12-17", 100], ["2026-12-21", end]]);
-    const get = (x: string | null) => (x === "U" ? at(105) : x === "D" ? at(88) : x === "N" ? at(300) : null);
-    expect(biggestSinceFlag([up, down, fresh], get)!.idea.id).toBe("d");
-    expect(biggestSinceFlag([fresh], get)).toBeNull();
+describe("the market in one line", () => {
+  // Ten quiet days, then today: `usual` is the ordinary day's move in percent.
+  const tape = (label: string, change: number | null, usual: number, over: Partial<TapeItem> = {}): TapeItem => ({
+    key: label.toLowerCase(), label, symbol: label === "S&P 500" ? "^GSPC" : label, change, changeUnit: "%",
+    spark: Array.from({ length: 12 }, (_, i) => 100 * (1 + (i % 2 ? usual / 100 : 0))), ...over,
+  } as TapeItem);
+
+  it("leads with what moved most for itself, then says what stocks did", () => {
+    expect(marketLine([tape("S&P 500", 0.2, 0.5), tape("Brent", 3.7, 1), tape("Bitcoin", 4, 3)])).toBe("Brent jumped 3.7%. Stocks barely moved.");
+    expect(marketLine([tape("S&P 500", -1.2, 1), tape("Gold", -2.9, 0.8)])).toBe("Gold dropped 2.9%. Stocks fell 1.2%.");
+  });
+  it("is only about stocks when nothing else stands out, and silent without them", () => {
+    expect(marketLine([tape("S&P 500", 0.6, 0.5), tape("Gold", 0.3, 0.8)])).toBe("Stocks rose 0.6%.");
+    expect(marketLine([tape("Brent", 3.7, 1)])).toBeNull();
+    expect(marketLine([tape("S&P 500", null, 0.5)])).toBeNull();
+  });
+  it("never leads with the fear gauge, which always moves more than anything", () => {
+    expect(standout([tape("VIX", 12, 1), tape("Brent", 2, 1)])?.label).toBe("Brent");
+  });
+});
+
+describe("the line on a card", () => {
+  it("is a whole sentence: capital first, full stop last", () => {
+    expect(gist({ hook: "utilities are signing contracts again", thesis: "T." })).toBe("Utilities are signing contracts again.");
+    expect(gist({ hook: "too short", thesis: "Ships take the long way round. Rates follow." })).toBe("Ships take the long way round.");
+    expect(fullStop("is it over?")).toBe("Is it over?");
+    expect(fullStop("they said “enough.”")).toBe("They said “enough.”");
+    expect(fullStop("  ")).toBe("");
   });
 });
 

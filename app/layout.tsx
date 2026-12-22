@@ -1,13 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo } from "next/font/google";
+import { Figtree, Gabarito } from "next/font/google";
 import PwaRegister from "@/components/PwaRegister";
 import "./globals.css";
 
-// One variable family for everything, self-hosted by next/font: no third-party
-// request, no render-blocking stylesheet, no layout shift. The width axis is
-// what earns it the job: headlines run a little wide and figures a little
-// narrow, in tabular numerals, from the same file.
-const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
+// Both are variable and self-hosted by next/font: no third-party request, no
+// render-blocking stylesheet, no layout shift. Gabarito is the round, friendly
+// voice of every headline and name; Figtree is the quiet one for reading and
+// for figures.
+const gabarito = Gabarito({ subsets: ["latin"], variable: "--font-gabarito", display: "swap" });
+const figtree = Figtree({ subsets: ["latin"], variable: "--font-figtree", display: "swap" });
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
@@ -24,8 +25,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
-    { media: "(prefers-color-scheme: dark)", color: "#0F1417" },
+    { media: "(prefers-color-scheme: light)", color: "#F2F4F5" },
+    { media: "(prefers-color-scheme: dark)", color: "#0C1114" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -41,7 +42,7 @@ const BOOT = `try{var t=localStorage.getItem("bacon-theme");if(t==="light"||t===
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={archivo.variable} suppressHydrationWarning>
+    <html lang="en" className={`${gabarito.variable} ${figtree.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: BOOT }} />
       </head>

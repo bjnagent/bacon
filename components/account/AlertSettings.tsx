@@ -114,9 +114,9 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
           checked: briefOn, patch: (v) => ({ scout_interval_minutes: v ? 1440 : 0 }), what: "the daily brief",
         })}
         {toggleRow({
-          feature: "kill_watch", title: "Kill-condition watch",
-          sub: "Checks every day whether the thing that would kill an idea has happened.",
-          checked: settings.watch_enabled, patch: (v) => ({ watch_enabled: v }), what: "kill-condition watch",
+          feature: "kill_watch", title: "Alerts when an idea breaks",
+          sub: "Each idea says what would prove it wrong. Bacon checks for that every day.",
+          checked: settings.watch_enabled, patch: (v) => ({ watch_enabled: v }), what: "idea alerts",
         })}
         {toggleRow({
           feature: "email_brief", title: "Morning email",
@@ -147,10 +147,10 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
           })
           : <Row title="Notifications" sub="Alerts come by email here, and as push notifications in the iOS app." />}
         {locked("personal_brief")
-          ? <Row title="Tracked voices" sub="People on X whose calls your brief checks." chevron trailing={lockBadge("personal_brief")} onClick={() => unlock("personal_brief")} />
+          ? <Row title="Voices you follow" sub="People on X whose calls your brief checks." chevron trailing={lockBadge("personal_brief")} onClick={() => unlock("personal_brief")} />
           : (
             <Row
-              title="Tracked voices" sub="People on X whose calls your brief checks."
+              title="Voices you follow" sub="People on X whose calls your brief checks."
               value={<span className={s.rowValue}>{voicesPreview(settings.voices)}</span>}
               chevron onClick={() => setVoicesOpen(true)}
             />

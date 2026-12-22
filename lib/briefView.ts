@@ -74,8 +74,12 @@ interface Parsed extends Omit<Idea, "id" | "status" | "firstFlagged" | "run" | "
 /** What makes two ideas "the same one": the instrument, or failing that the name. */
 const keyOf = (symbol: string | null, name: string): string => (symbol ? symbol : `name:${nameKey(name)}`);
 
+/** "market — no current price was in the provided signals" → "market": what follows is the desk's note to itself. */
+const ownNotesOff = (s: string): string => s.replace(/\s*[—–;-]\s+(?:no (?:current|live) price\b|[^—–;]*\b(?:provided signals|signals above|before execution|execution basis)\b).*$/i, "").trim();
+
 function toIdea(it: StoredItem & { confirm?: string; kill?: string }, levels: boolean): Parsed {
-  const ins = resolveInstrument(it.ticker, it.name, it.cls);
+  // "Crude oil long via tanker-risk premium" with no ticker is still crude oil.
+  const ins = resolveInstrument(it.ticker, it.name, it.cls) ?? (/commod|crypto|fx|currenc/i.test(str(it.cls)) ? resolveInstrument(null, shortName(it.name), it.cls) : null);
   const checks = splitChecks(it.checks);
   const { verb, hook } = splitAction(it.action);
   const name = shortName(it.name, ins);
@@ -87,7 +91,7 @@ function toIdea(it: StoredItem & { confirm?: string; kill?: string }, levels: bo
     verb, hook, thesis: stripNarration(oneLine(str(it.thesis))), signals: splitSignals(it.signals),
     target: oneLine(str(it.target)),
     confirm: oneLine(it.confirm ?? checks.confirm), kill: oneLine(it.kill ?? checks.kill),
-    ...(levels && it.entry ? { entry: oneLine(it.entry) } : {}),
+    ...(levels && it.entry ? { entry: ownNotesOff(oneLine(it.entry)) } : {}),
     ...(levels && it.stop ? { stop: oneLine(it.stop) } : {}),
     ...(levels && it.size ? { size: oneLine(it.size) } : {}),
   };

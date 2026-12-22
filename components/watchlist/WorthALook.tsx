@@ -1,14 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, CircleAlert, Plus, Search } from "lucide-react";
-import { Button, Callout, Move, PriceText, Section, Sheet } from "@/components/ui";
-import { Sparkline } from "@/components/charts/Sparkline";
+import { Bookmark, CircleAlert, Search } from "lucide-react";
+import { AssetTile, Button, Callout, IconButton, Move, PriceText, Section, Sheet } from "@/components/ui";
+import { PriceChart } from "@/components/charts/PriceChart";
 import { useApp } from "@/components/app/AppContext";
 import { apiFetch, ApiError, type ApiState } from "@/lib/client/api";
 import { useSeries } from "@/lib/client/market";
 import { openPaywall } from "@/lib/client/paywall";
 import { paths } from "@/lib/client/routes";
+import { companyName } from "@/lib/companies";
 import { tickerTag } from "@/lib/displayName";
 import { mapClass } from "@/lib/lenses";
 import type { PriceSeries } from "@/lib/marketTypes";
@@ -40,8 +41,10 @@ interface Pick {
 function toPick(key: string, name: string, ticker: string, cls: string, why: string, now: string, check: string, moved: Pick["moved"] = null): Pick {
   const symbol = pickSymbol(ticker, name);
   const kind = mapClass(cls);
-  const title = nameOf({ symbol, asset_class: kind });
-  const label = name && name.toLowerCase() !== title.toLowerCase() && name !== symbol ? name : tickerTag(symbol, title) || null;
+  // The desk writes the name out ("Cameco Corporation"); people say "Cameco".
+  const said = name.trim() && name.trim().toUpperCase() !== symbol ? companyName(name.trim(), symbol) : "";
+  const title = nameOf({ symbol, asset_class: kind, name: said.length <= 40 ? said : "" });
+  const label = tickerTag(symbol, title) || null;
   return { key, symbol, title, label, cls: kind, why, now, check, moved };
 }
 
@@ -50,33 +53,29 @@ function fromRow(p: ScoutPickRow): Pick {
   return toPick(p.id, p.name, p.symbol, p.asset_class, p.why, p.now_catalyst, p.check_text, pct == null ? null : { pct, source: p.data_source });
 }
 
-function TrackButton({ pick, size }: { pick: Pick; size?: "sm" }) {
+function FollowButton({ pick, small }: { pick: Pick; small?: boolean }) {
   const app = useApp();
-  const tracked = app.isTracked(pick.symbol, pick.cls);
-  return (
-    <Button
-      size={size} variant={tracked ? "ghost" : "secondary"} icon={tracked ? <Check /> : <Plus />} disabled={tracked}
-      aria-label={tracked ? `Tracking ${pick.title}` : `Track ${pick.title}`} onClick={() => void app.trackSymbol(pick.symbol, pick.cls)}
-    >
-      <span>{tracked ? "Tracking" : "Track"}</span>
-    </Button>
-  );
+  const on = app.isTracked(pick.symbol, pick.cls);
+  const toggle = () => void (on ? app.untrackSymbol(pick.symbol, pick.cls) : app.trackSymbol(pick.symbol, pick.cls));
+  const label = `${on ? "Following" : "Follow"} ${pick.title}`;
+  if (small) return <IconButton label={label} aria-pressed={on} active={on} onClick={toggle}><Bookmark /></IconButton>;
+  return <Button variant="tonal" icon={<Bookmark fill={on ? "var(--yolk)" : "none"} />} aria-pressed={on} onClick={toggle}>{on ? "Following" : "Follow"}</Button>;
 }
 
 function PickRow({ pick, series, loading, onOpen }: { pick: Pick; series: PriceSeries | null; loading: boolean; onOpen: () => void }) {
   const move = series && lastMove(series);
   return (
     <div className={s.pick}>
+      <div className={s.pickTile}><AssetTile symbol={pick.symbol} cls={pick.cls} name={pick.title} size={42} /></div>
       <div className={s.pickName}>
         <button type="button" className={s.pickSym} onClick={onOpen} aria-label={`Why ${pick.title} is here`}>{pick.title}</button>
         {pick.label && <span className={s.pickLabel}>{pick.label}</span>}
       </div>
       <p className={s.pickWhy}>{pick.why}</p>
-      <div className={s.pickSpark}>{series && <Sparkline points={series.points} width={68} height={30} />}</div>
       <div className={s.pickPrice}>
         {series ? <><PriceText series={series} /><Move value={move!.value} unit={move!.unit} /></> : !loading && <span className="t-3">No price</span>}
       </div>
-      <div className={s.pickTrack}><TrackButton pick={pick} size="sm" /></div>
+      <div className={s.pickTrack}><FollowButton pick={pick} small /></div>
     </div>
   );
 }
@@ -89,13 +88,14 @@ function PickSheet({ pick, series, onClose }: { pick: Pick; series: PriceSeries 
       open onClose={onClose} title={pick.label ? `${pick.title}, ${pick.label}` : pick.title} initialFocus="sheet"
       footer={
         <div className={s.pair}>
-          <TrackButton pick={pick} />
-          <Button variant="primary" onClick={() => { onClose(); app.openName(pick.symbol, pick.cls); }}>Open {pick.title}</Button>
+          <FollowButton pick={pick} />
+          <Button variant="primary" onClick={() => { onClose(); app.openName(pick.symbol, pick.cls); }}>See more</Button>
         </div>
       }
     >
       <div className={s.sheet}>
-        {series && <p className={s.quote}><PriceText series={series} /><Move value={move!.value} unit={move!.unit} /><span>last session</span></p>}
+        {series && <p className={s.quote}><PriceText series={series} /><Move value={move!.value} unit={move!.unit} /></p>}
+        {series && <PriceChart series={series} height={190} />}
         <dl className={s.facts}>
           <dt>Why it’s here</dt>
           <dd>
@@ -160,7 +160,7 @@ export default function WorthALook({ picksApi, nightlyOn, themes }: {
   const failed = !!picksApi.error && !picksApi.data;
 
   return (
-    <Section title="Worth a look" sub={found ? "What Bacon just found, then last night’s" : picks.length ? "Big movers and names for your themes, from the nightly run" : undefined}>
+    <Section title="Worth a look" sub={found ? "What Bacon just found, then last night’s" : picks.length ? "Big movers, and names that fit your themes" : undefined}>
       {loading ? (
         <div className={s.picks} aria-hidden="true">
           {[0, 1, 2].map((i) => <div key={i} className={s.pick}><div className={s.pickName}><span className={`ui-skel ${s.bar}`} style={{ width: 90 }} /></div><p className={s.pickWhy}><span className={`ui-skel ${s.bar}`} style={{ width: "72%" }} /></p></div>)}
@@ -194,7 +194,7 @@ export default function WorthALook({ picksApi, nightlyOn, themes }: {
       {included && !failed && (left === 0 ? <OutOfRefreshes /> : (
         <div className={s.spend}>
           <Button size="sm" variant="tonal" icon={<Search />} loading={looking} onClick={() => void look()}>
-            {looking ? "Looking" : `${themes.length ? "Find names for my themes" : "Find names now"} (uses 1 refresh)`}
+            {looking ? "Looking" : "Find more"}
           </Button>
           {looking && <span role="status">Searching {themes.length ? `across ${plural(themes.length, "theme")}` : "the market"}. This takes about half a minute.</span>}
         </div>

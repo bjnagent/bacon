@@ -19,6 +19,12 @@ export function toPath(pts: Pt[]): string {
   return pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
 }
 
+/** Which way a run of prices went, end against start. */
+export function trend(values: number[]): "up" | "down" | "flat" {
+  const a = values[0], b = values[values.length - 1];
+  return a === undefined || a === b ? "flat" : b > a ? "up" : "down";
+}
+
 /** Two to four round price levels inside [lo, hi]. */
 export function niceTicks(lo: number, hi: number, target = 3): number[] {
   if (!(hi > lo)) return [];

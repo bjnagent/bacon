@@ -5,7 +5,6 @@ import { toast } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
 import { apiStream, ApiError, useApi } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
-import { invalidate } from "@/lib/clientCache";
 import { previewBrief } from "@/lib/briefView";
 import { track } from "@/lib/track";
 import type { DailyBrief, DailyBriefResponse } from "@/lib/marketTypes";
@@ -57,7 +56,6 @@ export function useBrief(active: boolean) {
       if (!(last as DailyBrief | null)?.items.length) {
         throw new Error("No ideas came back this time and nothing was saved. Try again in a few minutes.");
       }
-      invalidate("/api/activation");
       await refresh();
       void app.refreshMe();
       toast("Your brief is ready");

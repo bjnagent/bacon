@@ -1,38 +1,39 @@
-/* A past brief as ruled rows, each with its move drawn on one shared scale.
+/* A past brief as one card, each with its move drawn on one shared scale.
    The S&P 500 is a single line down the whole table. */
 .about { display: flex; flex-direction: column; gap: 14px; }
 .about p { color: var(--text-2); font-size: 16px; line-height: 1.5; max-width: 46ch; }
 .about a { color: var(--text); }
 
-.brief { min-width: 0; }
-.headline { font-size: 23px; font-weight: 750; font-stretch: 106%; letter-spacing: -0.016em; line-height: 1.18; text-wrap: balance; }
+.brief { min-width: 0; padding: 24px 20px; border-radius: 28px; background: var(--surface); }
+@media (min-width: 900px) { .brief { padding: 32px; } }
+.headline { font-size: 26px; font-weight: 750; letter-spacing: -0.016em; line-height: 1.18; text-wrap: balance; }
 .read { margin-top: 9px; color: var(--text-2); font-size: 16px; line-height: 1.5; max-width: 64ch; }
 
 .table { margin-top: 20px; }
 .head, .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 250px) 104px 18px; column-gap: 20px; }
-.head { align-items: end; border-bottom: 2px solid var(--rule); font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; }
+.head { align-items: end; border-bottom: 1px solid var(--border-strong); font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; }
 .window { padding-bottom: 8px; }
 .scale { position: relative; height: 32px; }
 .benchLabel { position: absolute; bottom: 0; padding-bottom: 8px; white-space: nowrap; line-height: 1.5; }
 .benchLabel[data-side="left"] { padding-right: 7px; border-right: 1.5px solid var(--text); }
 .benchLabel[data-side="right"] { padding-left: 7px; border-left: 1.5px solid var(--text); }
 
-.idea { border-bottom: 1px solid var(--border); }
+.idea + .idea { border-top: 1px solid var(--border); }
 .row { list-style: none; cursor: pointer; align-items: stretch; min-height: 74px; transition: background var(--dur-1); }
 .row::-webkit-details-marker { display: none; }
-.row:hover { background: var(--surface-2); }
+@media (hover: hover) { .row:hover .name { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; } }
 .what { padding: 13px 0; min-width: 0; align-self: center; }
-.name { display: block; font-size: 16.5px; font-weight: 690; line-height: 1.28; overflow-wrap: anywhere; }
+.name { display: block; font-family: var(--font-display); font-size: 18px; font-weight: 700; line-height: 1.28; overflow-wrap: anywhere; }
 .tick { margin-left: 7px; white-space: nowrap; }
-.call { display: block; margin-top: 2px; font-size: 14px; line-height: 1.38; color: var(--text-2); }
+.call { display: block; margin-top: 2px; font-size: 15px; line-height: 1.38; color: var(--text-2); }
 .call strong { color: var(--text); font-weight: 680; }
 
 .track { position: relative; display: block; }
 .track i { position: absolute; display: block; }
 .zero { top: 0; bottom: 0; width: 1px; background: var(--border-strong); }
 .bar { top: 50%; height: 14px; margin-top: -7px; min-width: 2px; }
-.bar[data-dir="up"] { background: var(--pos); border-radius: 0 2px 2px 0; }
-.bar[data-dir="down"] { background: var(--neg); border-radius: 2px 0 0 2px; }
+.bar[data-dir="up"] { background: var(--chart-up); border-radius: 0 5px 5px 0; }
+.bar[data-dir="down"] { background: var(--chart-down); border-radius: 5px 0 0 5px; }
 .bench { top: 0; bottom: -1px; width: 1.5px; margin-left: -0.75px; background: var(--text); }
 
 .result { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; font-size: 13.5px; line-height: 1.4; text-align: right; }

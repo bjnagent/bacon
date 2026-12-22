@@ -13,7 +13,7 @@
 /* Sized to its own line: three short lines on a phone, and from 760px two, the
    first exactly as wide as the page. */
 .h1 {
-  font-weight: 810; font-stretch: 116%; letter-spacing: -0.035em; line-height: 0.96;
+  font-weight: 850; letter-spacing: -0.03em; line-height: 0.98;
   font-size: clamp(38px, 11.7vw, 68px); text-wrap: balance;
 }
 .h1 span { white-space: nowrap; }
@@ -38,22 +38,19 @@
   .product { margin-top: -210px; }
 }
 
-/* ---------- How it works: three statements, ruled ---------- */
-.how { margin-top: 24px; border-top: 2px solid var(--rule); }
-.how > div { display: grid; gap: 8px; padding: 22px 0 24px; border-bottom: 1px solid var(--border); }
-.how h3 { font-size: 23px; font-weight: 740; font-stretch: 106%; letter-spacing: -0.016em; line-height: 1.18; text-wrap: balance; }
-.how p { color: var(--text-2); font-size: 16.5px; line-height: 1.5; max-width: 60ch; }
+/* ---------- How it works: three cards ---------- */
+.how { display: grid; gap: 14px; margin-top: 24px; }
+.how > div { padding: 24px 24px 26px; border-radius: 28px; background: var(--surface); }
+.how svg { width: 52px; height: 52px; padding: 13px; margin-bottom: 18px; border-radius: 17px; background: var(--yolk); color: var(--on-yolk); }
+.how h3 { font-size: 25px; font-weight: 750; letter-spacing: -0.012em; line-height: 1.12; text-wrap: balance; }
+.how p { margin-top: 9px; color: var(--text-2); font-size: 17px; line-height: 1.45; }
 .how a { color: var(--text); }
-@media (min-width: 900px) {
-  .how { margin-top: 34px; }
-  .how > div { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: 56px; padding: 34px 0 38px; }
-  .how h3 { font-size: 34px; letter-spacing: -0.02em; line-height: 1.1; max-width: 15em; }
-}
+@media (min-width: 900px) { .how { margin-top: 36px; gap: 20px; grid-template-columns: repeat(3, minmax(0, 1fr)); } .how > div { padding: 30px 30px 34px; } .how h3 { font-size: 28px; } }
 
 .score { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin-top: 22px; }
 .score div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .score dt { font-size: 14px; color: var(--text-2); }
-.score dd { font-size: 27px; font-weight: 730; font-stretch: 94%; letter-spacing: -0.02em; line-height: 1.25; font-variant-numeric: tabular-nums lining-nums; }
+.score dd { font-family: var(--font-display); font-size: 27px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.25; font-variant-numeric: tabular-nums lining-nums; }
 
 /* ---------- Plans ---------- */
 .plansHead { display: grid; gap: 10px 56px; margin-bottom: 24px; }

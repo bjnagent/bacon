@@ -59,7 +59,7 @@ function Row({ idea, brief, at }: { idea: AgedIdea; brief: Aged; at: (v: number)
       </summary>
       <div className={s.more}>
         {idea.thesis && <p>{idea.thesis}</p>}
-        {idea.kill && <p><strong>Kills it:</strong> {idea.kill}</p>}
+        {idea.kill && <p><strong>Wrong if:</strong> {idea.kill}</p>}
       </div>
     </details>
   );

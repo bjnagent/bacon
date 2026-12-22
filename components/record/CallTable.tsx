@@ -1,5 +1,6 @@
+import { AssetTile } from "@/components/ui/AssetTile";
 import { Move } from "@/components/ui/Price";
-import { actionLabel, fmtDay, nameOf, pricedFrom, resultText, type GradableCall, type ScoredCall } from "./recordModel";
+import { actionLabel, fmtDay, nameOf, pricedFrom, pricedOn, resultText, type GradableCall, type ScoredCall } from "./recordModel";
 import s from "./CallTable.module.css";
 
 // The calls as a table: what was said, when, what the price did, what the
@@ -33,10 +34,11 @@ export function CallTable<T extends GradableCall>({ rows, keyOf, today, label, o
       <tbody role="rowgroup">
         {rows.map((x, i) => {
           const c = x.call, key = keyOf(c, i);
-          const { name, ticker } = nameOf(c);
+          const { name, ticker, cls } = nameOf(c);
           return (
             <tr role="row" key={key} className={s.row} data-alone={c.benchPct == null || undefined}>
               <th role="rowheader" scope="row" className={s.name}>
+                <span className={s.tile}><AssetTile symbol={pricedOn(c) ?? c.instrument} cls={cls} name={name} size={38} /></span>
                 {onOpen
                   ? <button type="button" className={s.open} aria-haspopup="dialog" onClick={() => onOpen(key)}>{name}</button>
                   : name}
@@ -46,7 +48,7 @@ export function CallTable<T extends GradableCall>({ rows, keyOf, today, label, o
               <td role="cell" className={`${s.date} t-num`}>{fmtDay(c.calledAt)}</td>
               <td role="cell" className={s.move}>{c.actualPct != null ? <Move value={c.actualPct} /> : <Unpriced x={x} today={today} />}</td>
               <td role="cell" className={s.bench}>{c.benchPct != null ? <><span className={s.benchLabel} aria-hidden="true">S&amp;P 500 </span><Move value={c.benchPct} /></> : <span className={s.none}>–</span>}</td>
-              <td role="cell" className={s.result} data-outcome={x.outcome}><span className={s.word}>{resultText(x, today)}</span></td>
+              <td role="cell" className={s.result} data-outcome={x.outcome}><Result text={resultText(x, today)} /></td>
             </tr>
           );
         })}
@@ -55,10 +57,16 @@ export function CallTable<T extends GradableCall>({ rows, keyOf, today, label, o
   );
 }
 
+/** "Open until Jan 14": on a phone, beside the market's move, there is only room for "Open". */
+function Result({ text }: { text: string }) {
+  const m = text.match(/^(Open|Repeat) (.+)$/);
+  return <span className={s.word}>{m ? <>{m[1]}<span className={s.until}> {m[2]}</span></> : text}</span>;
+}
+
 /** Too new to have a price: say when it gets one rather than leave a hole. */
 function Unpriced({ x, today }: { x: ScoredCall; today: string }) {
   const from = pricedFrom(x.call);
-  if (x.outcome === "open" && from > today) return <span className={s.soon}>from {fmtDay(from)}</span>;
+  if (x.outcome === "open" && from > today) return <span className={s.soon}>due {fmtDay(from)}</span>;
   return <span className={s.none}><span aria-hidden="true">–</span><span className="sr-only">Not priced</span></span>;
 }
 

@@ -1,24 +1,23 @@
 /* The eight reads: a list you can scan and one you can read, like Today's ideas. */
-.reads { border-top: 2px solid var(--rule); min-width: 0; }
+.reads { min-width: 0; border-radius: var(--r-xl); background: var(--surface); overflow: clip; }
 .reads[data-split] { display: grid; grid-template-columns: minmax(400px, 5fr) 6fr; }
 
 .row {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 14px;
-  width: 100%; min-height: 64px; padding: 11px 0; text-align: left; border-bottom: 1px solid var(--border);
+  width: 100%; min-height: 68px; padding: 13px var(--pad); text-align: left; border-bottom: 1px solid var(--border);
   align-content: center;
 }
-.reads[data-split] .row { padding: 11px 16px; }
+.reads[data-split] .row { padding: 13px 22px; }
+.reads > :last-child, .reads[data-split] > :first-child > .row:last-child { border-bottom: 0; }
 .reads[data-split] button.row:hover { background: var(--surface-2); }
 .row[aria-current], .row[data-now] { background: var(--surface-2); }
-.row[aria-current]::before, .row[data-now]::before { content: ""; position: absolute; left: 0; top: 0; bottom: -1px; width: 5px; background: var(--yolk); }
-.reads:not([data-split]) .row[data-now] { margin: 0 calc(-1 * var(--gutter)); padding-left: var(--gutter); padding-right: var(--gutter); width: auto; }
-/* The one being written marks "now"; the one being read stays plate only. */
-.reads[data-running] .row[aria-current]:not([data-now])::before { display: none; }
+/* The one being written right now. */
+.row[data-now] .stance::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: var(--yolk); box-shadow: 0 0 0 1.5px var(--text); }
 
-.name { font-size: 16.5px; font-weight: 690; line-height: 1.3; }
+.name { font-family: var(--font-display); font-size: 18px; font-weight: 700; line-height: 1.3; }
 .stance { font-size: 14.5px; font-weight: 640; white-space: nowrap; }
 .stance[data-quiet] { font-weight: 560; color: var(--text-3); }
-.gist { grid-column: 1 / -1; font-size: 14.5px; line-height: 1.4; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gist { grid-column: 1 / -1; font-size: 15px; line-height: 1.4; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .row[data-waiting] .name { color: var(--text-2); font-weight: 620; }
 .row[data-waiting] .gist { color: var(--text-3); }
 .reads[data-split] .gist { -webkit-line-clamp: 1; }
@@ -27,11 +26,11 @@
 
 .item { border-bottom: 1px solid var(--border); }
 .item > .row { border-bottom: 0; }
-.body { padding: 0 0 18px; }
+.body { padding: 0 var(--pad) 20px; }
 
-.pane { border-left: 1px solid var(--border); padding: 18px 0 4px 32px; min-width: 0; }
+.pane { border-left: 1px solid var(--border); padding: 26px 30px 24px; min-width: 0; }
 .pane > div { position: sticky; top: 20px; }
-.title { font-size: 26px; font-weight: 770; font-stretch: 107%; letter-spacing: -0.02em; line-height: 1.15; }
+.title { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .about { margin-top: 4px; font-size: 14.5px; color: var(--text-3); }
 .text { font-size: 17px; line-height: 1.52; max-width: 62ch; }
 .pane .text { margin-top: 15px; }

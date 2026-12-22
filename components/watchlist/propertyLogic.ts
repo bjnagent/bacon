@@ -39,11 +39,16 @@ export function quarterLabel(ymd: string): string {
   return `Q${Math.ceil(Number(m[2]) / 3)} ${m[1]}`;
 }
 
-/** "Singapore — HDB resale" → the place, then what it measures. A label without the dash is all place. */
+/**
+ * "Singapore — HDB resale" → the place, then what it measures. "VIC (Melbourne)"
+ * goes by its city, with the state in the small print. A label without the dash
+ * is all place.
+ */
 export function marketName(label: string): { place: string; kind: string | null } {
   const [place, ...rest] = label.split(/\s+[—–-]\s+/);
   const kind = rest.join(", ").replace(/\bresi\.$/, "homes").trim();
-  return { place: place.trim(), kind: kind || null };
+  const city = place.trim().match(/^([A-Z]{2,3}) \((.+)\)$/);
+  return city ? { place: city[2], kind: [city[1], kind].filter(Boolean).join(" ") } : { place: place.trim(), kind: kind || null };
 }
 
 /** The same, on one line: "Singapore, HDB resale". */

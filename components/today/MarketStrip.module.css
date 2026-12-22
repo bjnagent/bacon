@@ -1,0 +1,24 @@
+.wrap { min-width: 0; }
+.strip { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); scroll-padding: 0 var(--gutter); scroll-snap-type: x proximity; }
+.strip::-webkit-scrollbar { display: none; }
+
+.card { flex: 1 0 134px; display: flex; flex-direction: column; padding: 13px 15px 12px; border-radius: 18px; background: var(--surface); text-align: left; scroll-snap-align: start; white-space: nowrap; }
+button.card { transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2); }
+@media (hover: hover) { button.card:hover { box-shadow: var(--shadow-1); } }
+button.card:active { transform: scale(0.97); }
+.label { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.label em { font-style: normal; color: var(--text-3); }
+.value { font-size: 18px; font-weight: 700; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14.5px; }
+.when { margin-top: 10px; font-size: 13.5px; color: var(--text-3); }
+
+.skelA { display: block; width: 58px; height: 12px; margin: 4px 0 8px; }
+.skelB { display: block; width: 84px; height: 34px; }
+
+/* All of them fit side by side once the page is at its full width. */
+@media (min-width: 1240px) { .card { flex: 1 1 0; min-width: 0; padding-inline: 13px; } .strip { gap: 9px; } .foot { gap: 5px; } }
+@media (max-width: 899px) {
+  .wrap { position: relative; margin-top: -58px; }
+  .card { flex: 0 0 132px; box-shadow: var(--shadow-1); }
+  .strip { padding-bottom: 20px; margin-bottom: -14px; }
+}

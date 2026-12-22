@@ -72,7 +72,7 @@ describe("CommandPalette", () => {
     companies.list = [{ symbol: "NKE", name: "Nike" }];
     const { onOpenName } = mount();
     type("nike");
-    expect(screen.getAllByRole("option")[0].textContent).toBe("NikeNKE");
+    expect(screen.getAllByRole("option")[0].textContent).toMatch(/NikeNKE$/);
     key("Enter");
     expect(onOpenName).toHaveBeenCalledWith("NKE");
   });
@@ -129,7 +129,7 @@ describe("CommandPalette", () => {
     expect(screen.getByRole("option", { name: /^Copper/ })).toBeTruthy();
     type("copper");
     expect(screen.getAllByRole("option")).toHaveLength(1);
-    expect(screen.getByRole("option").textContent).toContain("On your watchlist");
+    expect(screen.getByRole("option").textContent).toContain("You follow this");
     key("Enter");
     expect(onOpenName).toHaveBeenCalledWith("HG=F commodity");
   });
@@ -145,7 +145,7 @@ describe("CommandPalette", () => {
     type("nvda");
     const opts = screen.getAllByRole("option");
     expect(opts).toHaveLength(1);
-    expect(opts[0].textContent).toContain("On your watchlist");
+    expect(opts[0].textContent).toContain("You follow this");
   });
 
   it("says so when nothing matches", () => {

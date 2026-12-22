@@ -54,8 +54,8 @@ async function send(to: string, mail: Email): Promise<boolean> {
 // Inline styles and tables because that is what mail clients keep. The palette
 // is app/globals.css, light; these are the only copies outside the app.
 
-const C = { ink: "#14181B", ink2: "#4A545A", ink3: "#66727A", line: "#DFE4E7", plate: "#EFF2F3", yolk: "#FFCB2E", pos: "#0A7A4C", neg: "#C92A27" };
-const FONT = "font-family:Archivo,'Helvetica Neue',Helvetica,Arial,sans-serif";
+const C = { ink: "#15191C", ink2: "#475157", ink3: "#5E6A71", line: "#E5E9EB", plate: "#F2F4F5", yolk: "#FFCB2E", pos: "#08774D", neg: "#C62B28" };
+const FONT = "font-family:Figtree,-apple-system,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif";
 const p = (style: string, html: string) => `<p style="margin:0;${FONT};${style}">${html}</p>`;
 const link = (href: string, label: string) => `<a href="${esc(href)}" style="color:${C.ink3};text-decoration:underline">${label}</a>`;
 
@@ -111,7 +111,7 @@ function changesLine(brief: DailyBrief): string {
   const c = brief.changes;
   if (!c) return "";
   const parts: string[] = [];
-  for (const k of c.killed.slice(0, 2)) parts.push(`${shortName(k.symbol ?? k.ticker)} hit its kill condition.`);
+  for (const k of c.killed.slice(0, 2)) parts.push(`${shortName(k.symbol ?? k.ticker)} looks wrong now.`);
   const n = [c.newCount ? plural(c.newCount, "new idea") : "", c.standingCount ? `${c.standingCount} still standing` : ""].filter(Boolean).join(", ");
   if (n) parts.push(`${n}.`);
   if (c.dropped.length) parts.push(`Dropped ${c.dropped.slice(0, 3).map((d) => d.name || d.ticker).join(", ")}.`);
@@ -132,7 +132,7 @@ export function briefEmail(brief: DailyBrief, dateLabel: string, prices: PriceMa
       </td>${price}</tr>
       <tr><td colspan="2" style="padding:5px 0 16px;border-bottom:1px solid ${C.line}">
       ${p(`font-size:15px;line-height:1.5;color:${C.ink}`, `${o.verb ? `<strong>${esc(o.verb)}.</strong> ` : ""}${esc(o.thesis)}`)}
-      ${o.kill ? p(`margin-top:6px;font-size:14px;line-height:1.5;color:${C.ink2}`, `Kills it: ${esc(o.kill)}`) : ""}
+      ${o.kill ? p(`margin-top:6px;font-size:14px;line-height:1.5;color:${C.ink2}`, `Wrong if: ${esc(o.kill)}`) : ""}
       </td></tr>`;
   }).join("");
 
@@ -149,7 +149,7 @@ export function briefEmail(brief: DailyBrief, dateLabel: string, prices: PriceMa
       const q = quoteOf(o, prices);
       return [
         `${o.name || o.ticker}${tickerTag(o.ticker, o.name) ? ` (${tickerTag(o.ticker, o.name)})` : ""}${q ? `, ${q.price}, ${q.move}${q.since ? " since flagged" : ""}` : ""}`,
-        `${o.verb ? `${o.verb}. ` : ""}${o.thesis}`, o.kill ? `Kills it: ${o.kill}` : "", "",
+        `${o.verb ? `${o.verb}. ` : ""}${o.thesis}`, o.kill ? `Wrong if: ${o.kill}` : "", "",
       ];
     }),
     site ? `Open today's brief: ${site}/` : "", "Research, not investment advice.", site ? `Change or stop these emails: ${site}/account` : "",
@@ -171,7 +171,7 @@ export interface KillAlert { ticker: string; name?: string; why: string }
 export function killEmail(alerts: KillAlert[], dateLabel: string): Email {
   const label = (a: KillAlert) => ((a.ticker !== "—" && shortName(a.ticker)) || a.name || "An idea");
   const one = alerts.length === 1;
-  const title = one ? `${label(alerts[0])} may have hit its kill condition` : `${alerts.length} ideas may have hit their kill conditions`;
+  const title = one ? `${label(alerts[0])} looks wrong now` : `${alerts.length} ideas look wrong now`;
   const lead = `Bacon named ${one ? "this condition" : "these conditions"} in advance as the reason to drop the idea. Check ${one ? "it" : "them"} before relying on the call.`;
   const rows = alerts.map((a) => `<tr><td style="padding:15px 0;border-bottom:1px solid ${C.line}">
       ${p(`font-size:17px;font-weight:700;color:${C.ink}`, esc(label(a)))}

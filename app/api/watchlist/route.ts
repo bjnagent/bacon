@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
 import { mapClass } from "@/lib/lenses";
 import { WATCH_COLUMNS } from "@/lib/types";
+import { findListing } from "@/lib/listing";
+import { raceAbort } from "@/lib/raceAbort";
+import { nameRows } from "./names";
 import { overCap, isDuplicate } from "./caps";
+
+export const maxDuration = 20;
 
 // GET: the signed-in member's tracked names. POST: track one more (RLS-scoped).
 export async function GET() {
@@ -11,7 +16,7 @@ export async function GET() {
 
   const { data, error } = await auth.sb.from("watchlist").select(WATCH_COLUMNS).order("created_at", { ascending: true }).limit(500);
   if (error) return fail(500, "Couldn't load your watchlist. Try again.", { code: "db_error" });
-  return NextResponse.json({ items: data });
+  return NextResponse.json({ items: await nameRows(auth.sb, data ?? []) });
 }
 
 export async function POST(req: Request) {
@@ -21,9 +26,18 @@ export async function POST(req: Request) {
 
   const body = await readJson<{ symbol?: unknown; asset_class?: unknown }>(req);
   if (!body) return fail(400, "Bad request", { code: "bad_request" });
-  const symbol = str(body.symbol, 40).toUpperCase();
-  if (!symbol) return fail(400, "Enter a ticker or pair to track.", { code: "bad_request" });
+  const typed = str(body.symbol, 40);
+  if (!typed) return fail(400, "Enter a company or a ticker.", { code: "bad_request" });
   const asset_class = mapClass(typeof body.asset_class === "string" ? body.asset_class : "");
+
+  // "Nike" is NKE. Saved as typed it could never be priced, so it is looked up
+  // first; if the lookup can't be reached the typed text is kept, and the next
+  // load puts it right (./names).
+  const { listing, missing } = await raceAbort((signal) => findListing(typed, asset_class, signal), 5000, { listing: null, missing: false });
+  if (!listing && missing && asset_class === "Equity / Stock") {
+    return fail(422, `Couldn’t find “${typed}”. Try the company’s full name or its ticker.`, { code: "not_listed" });
+  }
+  const symbol = (listing?.symbol ?? typed).toUpperCase();
 
   const capped = await overCap(sb, user, "watchlist", "watchlistMax");
   if (capped) {
@@ -36,7 +50,7 @@ export async function POST(req: Request) {
 
   // Insert and let the (user_id, symbol) unique index decide duplicates: a
   // check-then-insert races when the same name is tapped twice in quick
-  // succession (a double tap, or Track from two screens).
+  // succession (a double tap, or Follow from two screens).
   const { data, error } = await sb
     .from("watchlist")
     .insert({ user_id: user.id, symbol, asset_class, status: "pending" })
@@ -44,5 +58,5 @@ export async function POST(req: Request) {
     .single();
   if (isDuplicate(error)) return fail(409, "Already tracked", { code: "duplicate", duplicate: true });
   if (error) return fail(500, "Couldn't add that. Try again.", { code: "db_error" });
-  return NextResponse.json({ item: data });
+  return NextResponse.json({ item: { ...data, name: listing?.name || null } });
 }

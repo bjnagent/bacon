@@ -3,7 +3,7 @@
 //   resources/icon.svg  → AppIcon (one 1024×1024 PNG, opaque — App Store rejects alpha)
 //   resources/mark.svg  → Splash (the mark at 120pt @1x/@2x/@3x, transparent)
 //   + the adaptive colours the launch screen and native chrome use:
-//     LaunchBackground (#FFFFFF light / #0F1417 dark), AccentColor (#14181B / #FFCB2E)
+//     LaunchBackground (#F2F4F5 light / #0C1114 dark), AccentColor (#15191C / #FFCB2E)
 //
 // Run with `npm run ios:assets` after changing the mark (no network, no browser:
 // sharp is already installed as Next.js's image optimizer). Idempotent.
@@ -79,8 +79,8 @@ function colorset(name, light, dark) {
   console.log(`${name}.colorset`, light, dark);
 }
 // app/globals.css: --bg and --accent, light and dark.
-colorset("LaunchBackground", "#FFFFFF", "#0F1417");
-colorset("AccentColor", "#14181B", "#FFCB2E");
+colorset("LaunchBackground", "#F2F4F5", "#0C1114");
+colorset("AccentColor", "#15191C", "#FFCB2E");
 
 writeFileSync(`${xcassets}/Contents.json`, json({ info: INFO }));
 

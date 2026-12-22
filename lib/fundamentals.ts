@@ -276,10 +276,31 @@ export function nameKey(raw: string): string {
   }
 }
 
+// One download at a time, however many callers want it: naming a hundred
+// followed names on a cold instance must not ask the SEC for the same megabyte a
+// hundred times. After a failure everyone makes do without for a moment.
+let secLoading: Promise<SecIndex | null> | null = null;
+let secFailedAt = 0;
+const SEC_RETRY_MS = 30_000;
+
+/** The register, or what we have of it. A caller whose deadline passes stops waiting; the download carries on for the rest. */
 async function loadSecIndex(signal?: AbortSignal): Promise<SecIndex | null> {
   if (secIndex && Date.now() - secIndex.at <= MAP_TTL_MS) return secIndex;
-  const data = await secJson<Record<string, { cik_str: number; ticker: string; title?: string }>>("https://www.sec.gov/files/company_tickers.json", signal);
-  if (!data) return secIndex;   // a stale index beats no index
+  if (Date.now() - secFailedAt < SEC_RETRY_MS) return secIndex;
+  secLoading ??= fetchSecIndex().finally(() => { secLoading = null; });
+  if (!signal) return secLoading;
+  if (signal.aborted) return secIndex;
+  const loading = secLoading;
+  return new Promise((resolve) => {
+    const stop = () => resolve(secIndex);
+    signal.addEventListener("abort", stop, { once: true });
+    void loading.then(resolve).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+async function fetchSecIndex(): Promise<SecIndex | null> {
+  const data = await secJson<Record<string, { cik_str: number; ticker: string; title?: string }>>("https://www.sec.gov/files/company_tickers.json");
+  if (!data) { secFailedAt = Date.now(); return secIndex; }   // a stale index beats no index
   const cik = new Map<string, string>();
   const byName = new Map<string, string>();
   const ambiguous = new Set<string>();

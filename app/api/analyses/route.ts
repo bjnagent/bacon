@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser, isResponse, fail, str } from "@/lib/api";
+import { companyNamer } from "@/lib/companyNames";
 import { mapClass } from "@/lib/lenses";
 import { REOPEN_TTL_MS, listItem, symbolKey, toStored, type AnalysisRow } from "@/lib/analysisStore";
 import { copyToUser, findOwn, findShared } from "./store";
@@ -26,7 +27,8 @@ export async function GET(req: NextRequest) {
       .select("id,symbol,query,asset_class,created_at,shared_from,content")
       .eq("user_id", user.id).order("created_at", { ascending: false }).limit(30);
     if (error) return fail(500, "Couldn't load your analyses. Try again.", { code: "db_error" });
-    return NextResponse.json({ items: (data ?? []).map((r) => listItem(r as AnalysisRow)) }, { headers: NO_STORE });
+    const named = data?.length ? await companyNamer() : () => null;
+    return NextResponse.json({ items: (data ?? []).map((r) => ({ ...listItem(r as AnalysisRow), company: named(r.symbol, r.asset_class) })) }, { headers: NO_STORE });
   }
 
   const rawCls = str(sp.get("cls"), 60);

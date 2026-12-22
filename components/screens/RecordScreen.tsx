@@ -25,7 +25,8 @@ import s from "@/components/record/Record.module.css";
 // the same at 39% as at 60%, and it shares every part with the public record.
 
 const NO_BRIEFS: BriefRow[] = [];
-const EYEBROW = "Track record";
+/** The page's name. The answer under it is the heading that matters, so that is the h1. */
+const Title = () => <p className="page-title">Record</p>;
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
@@ -57,7 +58,8 @@ export default function RecordScreen({ active }: { active: boolean }) {
   if (data.loading) {
     return (
       <div className="page" aria-busy="true">
-        <RecordAnswerSkeleton eyebrow={EYEBROW} />
+        <Title />
+        <RecordAnswerSkeleton />
         <div className={`ui-skel ${s.skelPlot}`} aria-hidden="true" />
         <Section title="Calls"><CallTableSkeleton /></Section>
         <Section title="Past briefs"><BriefHistorySkeleton /></Section>
@@ -69,9 +71,9 @@ export default function RecordScreen({ active }: { active: boolean }) {
     const offline = data.recordError.code === "offline";
     return (
       <div className="page">
+        <Title />
         <div className={s.state}>
           <header>
-            <p className={s.eyebrow}>{EYEBROW}</p>
             <h1 className={s.headline}>{offline ? "You're offline" : "Your record didn't load"}</h1>
           </header>
           <p role="alert">{errDetail(data.recordError)}</p>
@@ -85,9 +87,9 @@ export default function RecordScreen({ active }: { active: boolean }) {
   if (!record || (calls.length === 0 && briefs.length === 0 && !data.briefsError)) {
     return (
       <div className="page">
+        <Title />
         <div className={s.state}>
           <header>
-            <p className={s.eyebrow}>{EYEBROW}</p>
             <h1 className={s.headline}>Your record starts with your first brief</h1>
           </header>
           <p>
@@ -106,16 +108,17 @@ export default function RecordScreen({ active }: { active: boolean }) {
   // ---- the record ----------------------------------------------------------
   return (
     <div className="page">
-      <KillAlerts briefs={briefs} onOpen={briefApi.open} since={today ? addDays(today, -7) : undefined} />
+      <Title />
+      <RecordAnswer view={view} today={today} />
 
-      <RecordAnswer view={view} today={today} eyebrow={EYEBROW} />
+      <KillAlerts briefs={briefs} onOpen={briefApi.open} since={today ? addDays(today, -7) : undefined} />
 
       <RecordPicture calls={dots} undrawn={view.settled.length - view.benched.length} onOpen={setOpenId} />
 
-      <Section title="Calls" sub={record.truncated ? `Your ${calls.length} most recent, newest first.` : "Newest first. Open one to see its chart."}>
+      <Section title="Calls" sub={record.truncated ? `Your ${calls.length} most recent` : undefined}>
         {calls.length
           ? <CallList calls={view.all} today={today} onOpen={setOpenId} />
-          : <p className={s.emptyList}>No calls yet. They&apos;re saved from your daily brief and every full analysis.</p>}
+          : <p className={s.emptyList}>No calls yet. They&apos;re saved from your daily brief and every full report.</p>}
       </Section>
 
       <div className={s.pair}>

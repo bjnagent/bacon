@@ -96,7 +96,7 @@ const SECTIONS: LegalSection[] = [
       <>
         <p>
           Bacon has a free plan and paid plans (currently {planNames}). What each includes — features and monthly
-          allowances such as deep dives, pressure tests and chat messages — is described on our{" "}
+          allowances such as full reports, pressure tests and chat messages — is described on our{" "}
           <Link href="/pricing">pricing page</Link> and in the app.
         </p>
         <ul>

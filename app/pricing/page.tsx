@@ -45,7 +45,7 @@ const FAQ: FaqEntry[] = [
     ),
   },
   {
-    q: "What counts as a deep dive, a pressure test or a refresh?",
+    q: "What counts as a full report, a pressure test or a refresh?",
     a: (
       <ul className={s.defs}>
         {METERS.map((k) => (
@@ -136,7 +136,7 @@ export default function PricingPage() {
 
       <section className={m.container} aria-label="Plans">
         <IntervalSwitch savingPct={saving} note={<p>US dollars, plus tax where it applies. Upgrade, downgrade or cancel any time.</p>}>
-          <PlanTable full />
+          <PlanTable />
         </IntervalSwitch>
       </section>
 

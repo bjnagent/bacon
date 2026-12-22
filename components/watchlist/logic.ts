@@ -6,7 +6,7 @@ import type { MarketClock, PriceSeries } from "@/lib/marketTypes";
 import type { WatchRow } from "@/lib/types";
 
 /** A shell watchlist item plus whatever detail columns the row carries. */
-export type NameRow = { id: string; symbol: string; asset_class: string } & Partial<Omit<WatchRow, "id" | "symbol" | "asset_class">>;
+export type NameRow = { id: string; symbol: string; asset_class: string; name?: string | null } & Partial<Omit<WatchRow, "id" | "symbol" | "asset_class">>;
 
 /** A name added on this device and not yet confirmed by the server. */
 export const isPending = (r: { id: string }) => r.id.startsWith("tmp-");
@@ -83,16 +83,15 @@ export function guessClass(raw: string): string {
 }
 
 /** One-tap starters for an empty watchlist. Symbols only, no figures. */
-export const POPULAR: { symbol: string; cls: string }[] = [
-  { symbol: "NVDA", cls: "Equity / Stock" },
-  { symbol: "AAPL", cls: "Equity / Stock" },
-  { symbol: "MSFT", cls: "Equity / Stock" },
-  { symbol: "AMZN", cls: "Equity / Stock" },
-  { symbol: "TSLA", cls: "Equity / Stock" },
-  { symbol: "SPY", cls: "ETF / Fund" },
-  { symbol: "GLD", cls: "ETF / Fund" },
-  { symbol: "BTC", cls: "Crypto" },
-  { symbol: "ETH", cls: "Crypto" },
+export const POPULAR: { symbol: string; cls: string; name: string }[] = [
+  { symbol: "NVDA", cls: "Equity / Stock", name: "Nvidia" },
+  { symbol: "AAPL", cls: "Equity / Stock", name: "Apple" },
+  { symbol: "MSFT", cls: "Equity / Stock", name: "Microsoft" },
+  { symbol: "TSLA", cls: "Equity / Stock", name: "Tesla" },
+  { symbol: "BTC", cls: "Crypto", name: "Bitcoin" },
+  { symbol: "GLD", cls: "ETF / Fund", name: "Gold" },
+  { symbol: "SPY", cls: "ETF / Fund", name: "S&P 500" },
+  { symbol: "AMZN", cls: "Equity / Stock", name: "Amazon" },
 ];
 
 /** The class filter earns its row only on a long, genuinely mixed list. */
@@ -127,9 +126,9 @@ export function lastMove(series: Pick<PriceSeries, "kind" | "change" | "changePc
   return series.kind === "rate" ? { value: series.change, unit: "pt" } : { value: series.changePct, unit: "%" };
 }
 
-/** What to call a tracked name on screen: "HG=F" is Copper, NVDA is NVDA. The symbol stays the key for everything else. */
-export function nameOf(r: { symbol: string; asset_class?: string | null }): string {
-  return shortName(r.symbol, r.asset_class);
+/** What to call a followed name on screen: Nike for NKE when we know it, Copper for "HG=F". The symbol stays the key for everything else. */
+export function nameOf(r: { symbol: string; asset_class?: string | null; name?: string | null }): string {
+  return r.name?.trim() || shortName(r.symbol, r.asset_class);
 }
 
 /**
@@ -137,8 +136,8 @@ export function nameOf(r: { symbol: string; asset_class?: string | null }): stri
  * the company when the price source gives one, else what kind of thing it is.
  * A plain stock with nothing to add gets nothing.
  */
-export function secondLabel(symbol: string, cls: string | null | undefined, series: Pick<PriceSeries, "label"> | null): string | null {
-  const title = shortName(symbol, cls);
+export function secondLabel(symbol: string, cls: string | null | undefined, series: Pick<PriceSeries, "label"> | null, name?: string | null): string | null {
+  const title = nameOf({ symbol, asset_class: cls, name });
   const tag = tickerTag(symbol, title);
   if (tag) return tag;
   const flat = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -160,7 +159,7 @@ export function closePhrase(clock: Pick<MarketClock, "closeLabel">): string {
  */
 export function headerLine(p: { loaded: boolean; failed: boolean; count: number; clock: Pick<MarketClock, "closeLabel"> | null; checked: string | null; noPrices?: boolean }): string {
   if (!p.loaded) return "Loading your names";
-  if (!p.count) return p.failed ? "The names you follow" : "Nothing tracked yet";
+  if (!p.count) return p.failed ? "The names you follow" : "Follow a company and it shows up here";
   return [
     `${plural(p.count, "name")}.`,
     p.noPrices ? "No prices right now." : p.clock && `Prices: ${closePhrase(p.clock)}.`,
@@ -221,7 +220,8 @@ export function writeSort(v: SortKey): void {
 // ---- checking the news on every name ----------------------------------------------
 
 /**
- * What "check them all" would do right now. Each name costs one refresh
+ * What "Check the news" would do right now. The button stays short; the sheet it
+ * opens says what it will use. Each name costs one refresh
  * (/api/track-update consumes one "update" per call), so with fewer left than
  * names it covers the ones checked longest ago. `left` is null when unmetered.
  */
@@ -231,9 +231,7 @@ export function checkAllPlan(rows: NameRow[], left: number | null): { targets: N
     .sort((a, b) => (a.last_scan_at ?? "").localeCompare(b.last_scan_at ?? ""))
     .slice(0, left == null ? real.length : Math.max(0, left));
   const n = targets.length, all = n === real.length;
-  const cost = left == null ? "" : ` (uses ${all ? "" : "your last "}${plural(n, "refresh", "refreshes")})`;
-  const what = real.length === 1 ? nameOf(real[0]) : all ? `all ${n}` : `${n} of ${real.length}`;
-  return { targets, label: `Check the news on ${what}${cost}` };
+  return { targets, label: all || !n ? "Check the news" : `Check the news on ${n} of ${real.length}` };
 }
 
 /** "Uses 1 refresh. 9 left this month." for anything that costs exactly one. */

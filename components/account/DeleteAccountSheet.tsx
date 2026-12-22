@@ -55,7 +55,7 @@ function DeleteForm({ appStoreSubscriber }: { appStoreSubscriber: boolean }) {
       <p className={s.sheetIntro}>This permanently erases your Bacon account. It can&apos;t be undone.</p>
       <ul className={s.erased}>
         <li>Your watchlist, themes and tracked voices</li>
-        <li>Every brief, deep dive and chat</li>
+        <li>Every brief, report and chat</li>
         <li>Your personal track record and settings</li>
         <li>Your sign-in. This email can sign up again as a new account</li>
       </ul>

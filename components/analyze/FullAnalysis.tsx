@@ -77,13 +77,13 @@ export default function FullAnalysis({ api, name, asset, cls, series, allowance,
 
   const written = meta && done ? ago(meta.generatedAt, now) : null;
   const sub = streaming ? "Being written now"
-    : written ? `Written ${written}${meta?.shared ? ", shared from another member’s run" : ""}${allowance && !allowance.out ? `. A fresh one uses 1 of your ${allowance.left} left` : ""}`
+    : written ? `Written ${written}${meta?.shared ? ", shared from another member’s run" : ""}${allowance && !allowance.out ? `` : ""}`
       : undefined;
 
   return (
     <>
       <Section
-        title="Full analysis"
+        title="Full report"
         sub={sub}
         action={done ? <Button size="sm" variant="tonal" icon={<RefreshCw />} onClick={again}>Run again</Button> : undefined}
       >
@@ -93,14 +93,15 @@ export default function FullAnalysis({ api, name, asset, cls, series, allowance,
           <div>
             <div className={s.offer}>
               <div className={s.offerText}>
-                <p>Eight separate reads, then a verdict: buy, hold or sell, and what would prove it wrong. About a minute.</p>
+                <h3>Should you buy {name}?</h3>
+                <p>Bacon looks at it eight ways, then gives you a verdict: buy, hold or sell, and what would prove it wrong. Takes about a minute.</p>
                 {allowance?.out && <p>You’ve used all {allowance.limit} this month. A recent one from another member may still open free. <button type="button" className={s.linkish} onClick={runNow}>Check for one</button></p>}
               </div>
               <div className={s.offerDo}>
                 {allowance?.out
                   ? <Button variant="primary" onClick={allowance.upgrade}>Upgrade for more</Button>
-                  : <Button variant="yolk" onClick={runNow}>Run full analysis</Button>}
-                {allowance && !allowance.out && <span>Uses 1 of your {allowance.left} left this month</span>}
+                  : <Button variant="yolk" onClick={runNow}>Get the report</Button>}
+                {allowance && !allowance.out && <span>{allowance.left} left this month</span>}
               </div>
             </div>
             {older && (

@@ -40,6 +40,8 @@ export interface PublicCall {
   settled: boolean;
   /** What it was priced on, or "void" when it names no single thing. Absent on rows graded before that was recorded. */
   gradedSymbol?: string | null;
+  /** The company behind the ticker, when the register knows it. */
+  company?: string | null;
 }
 
 export interface HouseSummary {

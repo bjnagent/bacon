@@ -33,7 +33,7 @@ export async function generateMetadata(): Promise<Metadata> {
   // loader as the page, so this costs nothing extra.
   const record = await loadHouseRecord().catch(() => null);
   const view = record?.calls.length ? recordView(record.calls) : null;
-  const description = view && view.right + view.wrong >= TOO_FEW ? `${answerTitle(view)} ${DESCRIPTION}` : DESCRIPTION;
+  const description = view && view.right + view.wrong >= TOO_FEW ? `${answerTitle(view)}. ${DESCRIPTION}` : DESCRIPTION;
   return {
     title: { absolute: TITLE },
     description,

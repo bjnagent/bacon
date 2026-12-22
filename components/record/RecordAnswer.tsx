@@ -10,9 +10,9 @@ import s from "./Record.module.css";
 export function answerTitle(v: Pick<RecordView, "right" | "wrong" | "open" | "all">): string {
   const n = v.right + v.wrong;
   // One result is not a record, so the headline doesn't lead with how it went.
-  if (n === 1) return v.open ? `1 call settled, ${v.open} still open.` : "1 call settled so far.";
-  if (n > 1) return `${v.right} of ${n} calls went the right way.`;
-  return v.open ? `${count(v.open, "call")} open, none settled yet.` : "No calls to score yet.";
+  if (n === 1) return v.open ? `1 call settled, ${v.open} still open` : "1 call settled so far";
+  if (n > 1) return `${v.right} of ${n} calls went the right way`;
+  return v.open ? `${count(v.open, "call")} open, none settled yet` : "No calls to score yet";
 }
 
 /** "14 repeats of an earlier call, 3 that name no single thing to price and 8 that only say watch or hold" */
@@ -27,7 +27,8 @@ export function leftOutText({ repeats, unpriceable, undirected }: RecordView["le
 export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id }: {
   view: RecordView<T>;
   today: string;
-  eyebrow: string;
+  /** Above the score, where the page has no title of its own. */
+  eyebrow?: string;
   id?: string;
 }) {
   const n = view.right + view.wrong;
@@ -39,14 +40,27 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
   const { priced, right: ahead } = view.soFar;
   const running = n > 0 && n < TOO_FEW && priced > 0;
   const uncounted = [
-    n > 1 && view.open > 0 ? `${count(view.open, "call is", "calls are")} still open.` : "",
     left ? `Not counted: ${left}.` : "",
   ].filter(Boolean).join(" ");
 
+  const parts = [
+    { k: "right", n: view.right, label: "right" }, { k: "wrong", n: view.wrong, label: "wrong" }, { k: "open", n: view.open, label: "still open" },
+  ].filter((x) => x.n > 0);
+
   return (
     <header className={s.answer}>
-      <p className={s.eyebrow}>{eyebrow}</p>
+      {eyebrow && <p className={s.eyebrow}>{eyebrow}</p>}
       <h1 id={id} className={s.headline}>{answerTitle(view)}</h1>
+      {n > 1 && (
+        <div className={s.score}>
+          <div className={s.bar} aria-hidden="true">
+            {parts.map((x) => <span key={x.k} data-k={x.k} style={{ flexGrow: x.n }} />)}
+          </div>
+          <ul className={s.legend}>
+            {parts.map((x) => <li key={x.k} data-k={x.k}><strong>{x.n}</strong> {x.label}</li>)}
+          </ul>
+        </div>
+      )}
       <div className={s.context}>
         {n > 0 ? (
           <p className={s.lede}>
@@ -72,10 +86,10 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
   );
 }
 
-export function RecordAnswerSkeleton({ eyebrow }: { eyebrow: string }) {
+export function RecordAnswerSkeleton({ eyebrow }: { eyebrow?: string }) {
   return (
     <div className={s.answer}>
-      <p className={s.eyebrow}>{eyebrow}</p>
+      {eyebrow && <p className={s.eyebrow}>{eyebrow}</p>}
       <h1 className="sr-only">Track record</h1>
       <div className="ui-skel" style={{ height: 40, maxWidth: 620, borderRadius: 8 }} aria-hidden="true" />
       <div className="ui-skel" style={{ height: 16, maxWidth: 520, marginTop: 16 }} aria-hidden="true" />

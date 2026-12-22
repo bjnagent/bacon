@@ -2,26 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CircleAlert, Lock, RefreshCw, WifiOff } from "lucide-react";
-import { Button, Callout, PageHeader, Section, Skeleton, toast } from "@/components/ui";
+import { Button, Callout, IconButton, PageHeader, Section, toast } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
-import { ApiError, useApi } from "@/lib/client/api";
+import { ApiError } from "@/lib/client/api";
 import { refreshSeries, useMarket, useSeries } from "@/lib/client/market";
 import { paths } from "@/lib/client/routes";
-import { invalidate } from "@/lib/clientCache";
 import { mapClass } from "@/lib/lenses";
 import { share } from "@/lib/native";
 import { track } from "@/lib/track";
 import type { Idea } from "@/lib/marketTypes";
-import ActivationCard, { type ActivationState } from "@/components/today/ActivationCard";
-import DataCheck from "@/components/today/DataCheck";
-import ExampleBrief from "@/components/today/ExampleBrief";
+import { ExampleIdeas, ExampleTop } from "@/components/today/ExampleBrief";
 import HeadlinesPane from "@/components/today/HeadlinesPane";
 import HeadlinesPeek from "@/components/today/HeadlinesPeek";
+import Hero from "@/components/today/Hero";
 import Ideas, { type IdeaActions } from "@/components/today/Ideas";
-import Lead from "@/components/today/Lead";
-import Tape from "@/components/today/Tape";
+import MarketStrip from "@/components/today/MarketStrip";
+import PickThemes from "@/components/today/PickThemes";
 import YourNames from "@/components/today/YourNames";
-import { actOn, ago, briefSymbols, ideaChatContext, localDateLabel } from "@/components/today/brief";
+import { actOn, ago, briefSymbols, gist, ideaChatContext } from "@/components/today/brief";
 import { upgradeForBrief, useBrief } from "@/components/today/useBrief";
 import { useNow } from "@/components/today/useNow";
 import s from "@/components/today/Today.module.css";
@@ -30,13 +28,13 @@ const icon = (e: Error | ApiError | null) => (e instanceof ApiError && e.code ==
 
 function writingLine(n: number, hasHeadline: boolean): string {
   if (n > 0) return `Writing idea ${n}`;
-  return hasHeadline ? "Weighing where the signals agree" : "Reading the movers, filings and macro data";
+  return hasHeadline ? "Picking today’s ideas" : "Reading the news and the markets";
 }
 
 /**
- * Today: the brief as a page you can read in a minute. The market, the day's
- * read with what changed since you were last here, the ideas, then your own
- * names and the headlines. /news is the full headline list under the same tab.
+ * Today: the brief as a page you can take in at a glance. The day in one line,
+ * the market in a row of cards, the ideas, then the names you follow and the
+ * headlines. /news is the full headline list under the same tab.
  */
 export default function TodayScreen({ active }: { active: boolean }) {
   const app = useApp();
@@ -89,21 +87,16 @@ function Brief({ active }: { active: boolean }) {
     setSelected(id);
   }, []);
 
-  // ---- first-run checklist --------------------------------------------------
-  const [ticks, setTicks] = useState<Partial<ActivationState>>({});
-  const activationApi = useApi<ActivationState>(hasBrief && !house ? "/api/activation" : null, 60_000);
-  const activation = activationApi.data && typeof activationApi.data.swept === "boolean" ? { ...activationApi.data, ...ticks } : null;
-
   // ---- actions --------------------------------------------------------------
   const trackIdea = useCallback(async (sym: string, cls: string) => {
-    if (app.isTracked(sym, cls)) { app.navigate(paths.watchlist()); return; }
-    if (await app.trackSymbol(sym, mapClass(cls))) setTicks((p) => ({ ...p, tracked: true }));
+    if (app.isTracked(sym, cls)) { await app.untrackSymbol(sym, cls); return; }
+    await app.trackSymbol(sym, mapClass(cls));
   }, [app]);
   const shareIdea = useCallback(async (o: Idea) => {
     const sym = actOn(o).toUpperCase();
     track("action", "share", sym);
     const sheet = typeof navigator !== "undefined" && typeof navigator.share === "function";
-    const ok = await share({ title: `${o.name || sym} on Bacon`, text: `${o.name || sym}: ${o.verb}, ${o.hook}`, url: `${window.location.origin}${paths.analyze(sym)}` });
+    const ok = await share({ title: `${o.name || sym} on Bacon`, text: `${o.name || sym}: ${gist(o)}`, url: `${window.location.origin}${paths.analyze(sym)}` });
     // With no share sheet the helper copies the link instead; say so.
     if (ok && !sheet) toast("Link copied");
   }, []);
@@ -115,34 +108,39 @@ function Brief({ active }: { active: boolean }) {
     isTracked: (o) => app.isTracked(actOn(o), o.cls),
   }), [app, trackIdea, shareIdea]);
 
-  const top = saved?.items[0];
   const firstRun = !generating && !b.loading && !b.loadError && !hasBrief;
   const clock = market.data?.clock ?? null;
-  const items = shown?.items ?? [];
+  // Things you can actually look at and follow first; loose themes after them.
+  const items = useMemo(() => {
+    const all = shown?.items ?? [];
+    return generating ? all : [...all.filter((o) => o.symbol), ...all.filter((o) => !o.symbol)];
+  }, [shown, generating]);
 
   const refresh = b.canBuild ? (
-    <Button size="sm" variant="tonal" icon={<RefreshCw />} loading={generating} onClick={() => void b.generate()} title={b.left != null ? `${b.left} left this month` : undefined}>
-      {generating ? "Writing" : "Refresh"}
-    </Button>
+    <IconButton label={generating ? "Writing a new brief" : "Write a new brief"} disabled={generating} onClick={() => void b.generate()} title={b.left != null ? `Write a new brief (${b.left} left this month)` : "Write a new brief"}>
+      <RefreshCw />
+    </IconButton>
   ) : (
-    <Button size="sm" variant="tonal" icon={<Lock />} onClick={upgradeForBrief}>Make it yours</Button>
+    <Button size="sm" variant="secondary" icon={<Lock />} onClick={upgradeForBrief}>Make it yours</Button>
   );
 
   return (
     <>
       <div className={s.top}>
-        <Tape data={market.data} loading={market.loading} onOpen={(sym) => app.openName(sym)} />
-        {!firstRun && !b.loadError && (
-          <Lead
-            brief={shown} date={now ? localDateLabel(now) : ""} now={now} names={app.watchlist} get={prices.get}
-            writing={generating ? writingLine(items.length, !!shown?.headline) : b.loading ? "Getting this morning’s brief" : null}
-            note={house && hasBrief && !generating ? (
-              <>This is the house brief, the same for every free member. <button type="button" onClick={upgradeForBrief}>Get one built around your names</button></>
-            ) : null}
-            onIdea={(o) => select(o.id)}
-            onName={(sym, cls) => app.openName(sym, cls)}
-          />
-        )}
+        {firstRun
+          ? <ExampleTop onBuild={() => void b.generate("from-sample")} />
+          : (
+            <Hero
+              brief={shown} market={market.data} now={now}
+              writing={generating ? writingLine(items.length, !!shown?.headline) : b.loading ? "Getting this morning’s brief" : null}
+              note={house && hasBrief && !generating ? (
+                <>Everyone on the free plan gets this brief. <button type="button" onClick={upgradeForBrief}>Get your own</button></>
+              ) : null}
+              onIdea={(o) => select(o.id)}
+              onName={(sym, cls) => app.openName(sym, cls)}
+            />
+          )}
+        <MarketStrip data={market.data} loading={market.loading} onOpen={(sym) => app.openName(sym)} />
       </div>
 
       {b.loadError && (
@@ -158,42 +156,24 @@ function Brief({ active }: { active: boolean }) {
         </Callout>
       )}
 
-      {b.loading && <div className={s.skel} aria-hidden="true">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton lines={2} /></div>)}</div>}
-      {firstRun && <ExampleBrief onBuild={() => void b.generate("from-sample")} />}
-
-      {(items.length > 0 || generating) && (
-        <Section
-          title="Ideas"
-          sub={items.length ? "Ranked by how many signals agree. Moves are since each was flagged." : undefined}
-          action={refresh}
-        >
-          <Ideas
-            items={items} get={prices.get} clock={clock} selected={selected} onSelect={select}
-            actions={actions} writing={generating}
-            below={<YourNames get={prices.get} />}
-          />
-        </Section>
-      )}
-
-      {!b.loading && !items.length && !generating && <YourNames get={prices.get} />}
-      {!b.loading && <HeadlinesPeek />}
-
-      {hasBrief && !generating && !house && activation && (
-        <ActivationCard
-          state={activation}
-          firstIdea={top ? { sym: actOn(top), cls: mapClass(top.cls) } : null}
-          onSweep={() => void b.generate()}
-          onTrack={(sym, cls) => void trackIdea(sym, cls)}
-          onAnalyze={(t) => { invalidate("/api/activation"); setTicks((p) => ({ ...p, analyzed: true })); app.openAnalyze({ ...t, run: true }); }}
-        />
-      )}
-
-      {hasBrief && !generating && (
-        <footer className={s.foot}>
-          <DataCheck items={saved!.items} />
-          <p>{saved!.caveat || "Research, not investment advice."} Stock, currency and commodity prices are daily closes; crypto is live.</p>
-        </footer>
-      )}
+      <div className={s.cols}>
+        <div className={s.main}>
+          {firstRun && <ExampleIdeas />}
+          {(items.length > 0 || generating || b.loading) && (
+            <Section title={generating || b.loading ? "Ideas" : `${items.length} ${items.length === 1 ? "idea" : "ideas"} today`} action={b.loading ? undefined : refresh}>
+              <Ideas items={items} get={prices.get} clock={clock} selected={selected} onSelect={select} actions={actions} writing={generating || b.loading} />
+            </Section>
+          )}
+          {hasBrief && !generating && !house && <PickThemes />}
+          {hasBrief && !generating && (
+            <p className={s.foot}>{saved!.caveat || "Research, not investment advice."} Prices are daily closes; crypto is live.</p>
+          )}
+        </div>
+        <aside className={s.rail}>
+          <YourNames get={prices.get} />
+          <HeadlinesPeek />
+        </aside>
+      </div>
     </>
   );
 }

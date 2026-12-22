@@ -8,7 +8,7 @@ import s from "./Record.module.css";
 
 export function GradingMethod({ audience = "user" }: { audience?: "user" | "public" }) {
   const rules: { k: string; body: ReactNode }[] = [
-    { k: "Written down first", body: "Every idea in a brief and every full analysis is saved with its date. After that day it can't be changed." },
+    { k: "Written down first", body: "Every idea in a brief and every full report is saved with its date. After that day it can't be changed." },
     { k: "Priced later", body: "Thirty days on, and every night after, the latest close is compared with the close on the day of the call. On its end date the result is final." },
     { k: "Right or wrong", body: "A call to buy is right if the price rose. A call to avoid or sell is right if it fell. By how much doesn't matter, which is why the S&P 500 is shown beside it." },
     { k: "Not counted", body: "The same call made again within two weeks, a call that names no single thing to price, and watch or hold, which don't say which way. They're listed all the same." },

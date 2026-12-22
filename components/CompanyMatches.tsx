@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import { AssetTile } from "@/components/ui";
 import type { Company } from "@/lib/companies";
 import s from "./CompanyMatches.module.css";
 
@@ -15,6 +16,7 @@ export function CompanyMatches({ matches, typed, onPick }: { matches: Company[];
       {shown.map((c) => (
         <li key={c.symbol}>
           <button type="button" className={s.row} onClick={() => onPick(c)}>
+            <AssetTile symbol={c.symbol} name={c.name} size={38} />
             <span className={s.name}>{c.name}<span className="ui-ticker">{c.symbol}</span></span>
             <Plus aria-hidden="true" />
           </button>

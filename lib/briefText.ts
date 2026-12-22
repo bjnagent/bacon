@@ -42,7 +42,8 @@ export function joinBrokenLines(text: string): string {
     const fresh = prev === undefined || LIST_MARK.test(line) || (ENDS_SENTENCE.test(prev) && STARTS_SENTENCE.test(line));
     if (fresh) out.push(line);
     // Punctuation that opens a line belongs to the line before it, unspaced.
-    else out[out.length - 1] = /^[,.;:!?%)\]]/.test(line) ? prev + line : `${prev} ${line}`;
+    // …and nothing is spaced away from the bracket it opens in.
+    else out[out.length - 1] = /^[,.;:!?%)\]]/.test(line) || /[([]$/.test(prev) ? prev + line : `${prev} ${line}`;
   }
   return out.join("\n");
 }
@@ -252,6 +253,8 @@ export function shortName(raw: string | null | undefined, ins?: ResolvedInstrume
   let s = written.replace(/\s*\([^)]*\)?/g, " ").split(/\s+[—–-]+\s+|\s*[—–]\s*|:\s+/)[0];
   if (/\//.test(s) && asset?.kind !== "fx") s = s.split("/")[0];
   s = s.replace(/\s{2,}/g, " ").replace(/[\s,;:/&]+$/, "").trim();
+  // "Crude oil long via tanker-risk premium" is a position; the thing is crude oil.
+  s = s.replace(/^(.{3,}?)\s+(?:longs?|shorts?|underweight|overweight)(?:\s+(?:via|on|into|with|as)\b.*)?$/i, "$1").trim();
   if (!s) return asset?.label ?? clip(written, MAX_NAME);
   while (LEGAL.test(s) && words(s) > 1) s = s.replace(LEGAL, "").trim();
   if (s.length > MAX_NAME && asset) return asset.label;

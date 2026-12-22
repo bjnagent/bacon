@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert, Plus, WifiOff } from "lucide-react";
-import { Button, Callout, EmptyState, Move, Section, toast } from "@/components/ui";
+import { AssetTile, Button, Callout, EmptyState, Move, Section, toast } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
 import { useMedia } from "@/components/analyze/useMedia";
@@ -40,7 +40,7 @@ function LockedProperty() {
 /** The index over its last twelve quarters, ending at the latest one published. */
 function IndexLine({ market, wide }: { market: Market | undefined; wide: boolean }) {
   const values = market?.stats?.spark ?? [];
-  return <Sparkline points={values} days={values.length} width={wide ? 116 : 64} height={wide ? 36 : 30} />;
+  return <Sparkline points={values} days={values.length} width={wide ? 116 : 48} height={wide ? 36 : 30} />;
 }
 
 function HoldingRow({ h, market, wide, onOpen }: { h: Holding; market: Market | undefined; wide: boolean; onOpen: () => void }) {
@@ -48,9 +48,10 @@ function HoldingRow({ h, market, wide, onOpen }: { h: Holding; market: Market | 
   const quarter = v && quarterLabel(v.asOfDate);
   return (
     <div className={t.row} data-menu="false" role="row">
+      <div className={t.tile} role="cell"><AssetTile symbol={h.market_key} cls="Property" size={46} /></div>
       <div className={t.name} role="cell">
-        <button type="button" className={t.sym} data-long onClick={onOpen}>{h.label}</button>
-        <span className={t.label} data-keep>{market ? marketTitle(market.label) : h.market_key}</span>
+        <button type="button" className={t.sym} onClick={onOpen}>{h.label}</button>
+        <span className={t.label}>{market ? marketTitle(market.label) : h.market_key}</span>
       </div>
       <div className={t.spark} role="cell"><IndexLine market={market} wide={wide} /></div>
       <div className={t.price} role="cell">{v ? <span className="t-num">{money(v.value, market?.currency ?? "")}</span> : <span className={t.quiet}>No estimate</span>}</div>
@@ -62,29 +63,36 @@ function HoldingRow({ h, market, wide, onOpen }: { h: Holding; market: Market | 
   );
 }
 
-function MarketRow({ m, outlook, busy, quarterShown, wide, onOpen }: { m: Market; outlook: Outlook | null; busy: boolean; quarterShown: boolean; wide: boolean; onOpen: () => void }) {
+function MarketRow({ m, outlook, busy, quarterShown, quiet, wide, onOpen }: {
+  m: Market; outlook: Outlook | null; busy: boolean; quarterShown: boolean;
+  /** No market has a level and the page has said so once: don't repeat it on every row. */
+  quiet: boolean;
+  wide: boolean; onOpen: () => void;
+}) {
   const { place, kind } = marketName(m.label);
   const quarter = m.stats && !quarterShown ? quarterLabel(m.stats.latest.date) : null;
   return (
     <div className={t.row} data-menu="false" role="row">
+      <div className={t.tile} role="cell"><AssetTile symbol={m.key} cls="Property" size={46} /></div>
       <div className={t.name} role="cell">
-        <button type="button" className={t.sym} data-long onClick={onOpen} aria-label={marketTitle(m.label)}>{place}</button>
-        <span className={t.label} data-keep>{[kind && kind[0].toUpperCase() + kind.slice(1), quarter].filter(Boolean).join(", ")}</span>
+        <button type="button" className={t.sym} onClick={onOpen} aria-label={marketTitle(m.label)}>{place}</button>
+        <span className={t.label}>{[kind && kind[0].toUpperCase() + kind.slice(1), quarter].filter(Boolean).join(", ")}</span>
       </div>
       <div className={t.spark} role="cell"><IndexLine market={m} wide={wide} /></div>
-      <div className={t.price} role="cell">{m.stats ? <span className="t-num">{marketLevel(m)}</span> : <span className={t.quiet}>No level</span>}</div>
+      <div className={t.price} role="cell">{m.stats ? <span className="t-num">{marketLevel(m)}</span> : !quiet && <span className={t.quiet}>No level</span>}</div>
       <div className={t.move} role="cell">{m.stats && <Move value={m.stats.yoyPct} />}</div>
       <div className={t.read} role="cell">
         {busy ? <span className={`${t.text} ${t.quiet}`} role="status">Writing the outlook</span>
           : outlook ? <><span className={t.lean}>{outlookStance(outlook)}</span><span className={t.text}>{outlook.read}</span></>
-            : <span className={`${t.text} ${t.quiet}`}>No outlook yet</span>}
+            : <span className={`${t.text} ${t.quiet}`}>Open for Bacon’s outlook</span>}
       </div>
     </div>
   );
 }
 
-function Head({ cols }: { cols: [string, string, string, string, string] }) {
-  return <div className={t.head} role="row">{cols.map((c) => <span key={c} role="columnheader">{c}</span>)}</div>;
+/** Named for a screen reader; on screen the line above the table says what the figures are. */
+function Head({ cols }: { cols: string[] }) {
+  return <div className="sr-only" role="row">{cols.map((c) => <span key={c} role="columnheader">{c}</span>)}</div>;
 }
 
 /**
@@ -167,7 +175,7 @@ export default function PropertyPane({ addOpen, onAdd, onAddClose, refreshNonce 
     <div className={`${s.body} ${s.titled}`}>
       {noData && (
         <Callout tone="warn" icon={<CircleAlert />}>
-          <strong>No index levels right now.</strong> The official sources didn’t answer, so there are no levels or estimates to show. Bacon never fills them in. Check back later.
+          <strong>No index levels right now.</strong> The official sources didn’t answer, so there’s nothing to measure against yet. Check back later.
         </Callout>
       )}
 
@@ -180,8 +188,8 @@ export default function PropertyPane({ addOpen, onAdd, onAddClose, refreshNonce 
           />
         ) : (
           <div>
-            <div className={t.table} data-menu="false" data-two role="table" aria-label="Your properties">
-              <Head cols={["Property", "Index, 3 years", "Estimate", "Since bought", "Based on"]} />
+            <div className={t.table} role="table" aria-label="Your properties">
+              <Head cols={["Picture", "Property", "Index, 3 years", "Estimate", "Since bought", "Based on"]} />
               {portfolio.map((h) => <HoldingRow key={h.id} h={h} market={marketOf(h.market_key)} wide={wide} onOpen={() => setHoldingId(h.id)} />)}
             </div>
             <p className={s.listFoot}>
@@ -193,10 +201,10 @@ export default function PropertyPane({ addOpen, onAdd, onAddClose, refreshNonce 
 
       <Section title="Markets" sub={quarter ? `Levels are for ${quarter}, the latest quarter published. Moves are over a year.` : "Each index is published quarterly. Moves are over a year."}>
         {loading ? <TableSkeleton rows={4} menu={false} /> : (
-          <div className={t.table} data-menu="false" data-two role="table" aria-label="Property markets">
-            <Head cols={["Market", "3 years", "Level", "Over a year", "Bacon’s read"]} />
+          <div className={t.table} role="table" aria-label="Property markets">
+            <Head cols={["Picture", "Market", "3 years", "Level", "Over a year", "Bacon’s read"]} />
             {markets.map((m) => (
-              <MarketRow key={m.key} m={m} outlook={outlookFor(m.key)} busy={busy === m.key} quarterShown={!!quarter} wide={wide} onOpen={() => setMarketKey(m.key)} />
+              <MarketRow key={m.key} m={m} outlook={outlookFor(m.key)} busy={busy === m.key} quarterShown={!!quarter} quiet={noData} wide={wide} onOpen={() => setMarketKey(m.key)} />
             ))}
           </div>
         )}

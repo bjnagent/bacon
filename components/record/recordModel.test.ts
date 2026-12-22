@@ -111,18 +111,18 @@ describe("the answer", () => {
   const score = (right: number, wrong: number, open = 0) => answerTitle({ right, wrong, open, all: [] });
 
   it("reads the same whether the number is good or bad", () => {
-    expect(score(31, 48)).toBe("31 of 79 calls went the right way.");
-    expect(score(48, 31)).toBe("48 of 79 calls went the right way.");
-    expect(score(0, 6)).toBe("0 of 6 calls went the right way.");
+    expect(score(31, 48)).toBe("31 of 79 calls went the right way");
+    expect(score(48, 31)).toBe("48 of 79 calls went the right way");
+    expect(score(0, 6)).toBe("0 of 6 calls went the right way");
   });
 
   it("handles the first few days of a record", () => {
-    expect(score(1, 0, 8)).toBe("1 call settled, 8 still open.");
-    expect(score(0, 1, 8)).toBe("1 call settled, 8 still open.");
-    expect(score(0, 1)).toBe("1 call settled so far.");
-    expect(score(0, 0, 12)).toBe("12 calls open, none settled yet.");
-    expect(score(0, 0, 1)).toBe("1 call open, none settled yet.");
-    expect(score(0, 0)).toBe("No calls to score yet.");
+    expect(score(1, 0, 8)).toBe("1 call settled, 8 still open");
+    expect(score(0, 1, 8)).toBe("1 call settled, 8 still open");
+    expect(score(0, 1)).toBe("1 call settled so far");
+    expect(score(0, 0, 12)).toBe("12 calls open, none settled yet");
+    expect(score(0, 0, 1)).toBe("1 call open, none settled yet");
+    expect(score(0, 0)).toBe("No calls to score yet");
   });
 
   it("says what was left out, with numbers, and only what applies", () => {

@@ -7,11 +7,11 @@
 .docs { display: flex; gap: 22px; border-bottom: 1px solid var(--border); }
 .doc { min-height: 46px; display: inline-flex; align-items: center; font-size: 16px; font-weight: 620; color: var(--text-2); white-space: nowrap; }
 .doc:hover { color: var(--text); }
-.doc[aria-current="page"] { color: var(--text); font-weight: 720; box-shadow: inset 0 -5px 0 var(--yolk); }
+.doc[aria-current="page"] { color: var(--text); font-weight: 720; box-shadow: inset 0 -4px 0 var(--yolk); }
 
 .head { margin: 36px 0 32px; display: flex; flex-direction: column; gap: 10px; }
 @media (min-width: 900px) { .head { margin: 56px 0 52px; } }
-.title { font-weight: 790; font-stretch: 110%; font-size: clamp(38px, 5.6vw, 68px); letter-spacing: -0.03em; line-height: 1; text-wrap: balance; }
+.title { font-weight: 790; font-size: clamp(38px, 5.6vw, 68px); letter-spacing: -0.03em; line-height: 1; text-wrap: balance; }
 .updated { color: var(--text-2); font-size: 15px; }
 
 .grid { display: grid; gap: 40px; grid-template-columns: minmax(0, 1fr); }
@@ -21,13 +21,13 @@
 @media (min-width: 1000px) {
   .tocSide { display: block; position: sticky; top: calc(var(--head-h, 60px) + var(--safe-top) + 24px); align-self: start; max-height: calc(100dvh - 120px); overflow-y: auto; }
 }
-.tocHead { font-size: 17px; font-weight: 720; font-stretch: 104%; padding-bottom: 9px; border-bottom: 2px solid var(--rule); margin-bottom: 8px; }
+.tocHead { font-size: 19px; font-weight: 750; margin-bottom: 8px; }
 .tocList { display: flex; flex-direction: column; }
 .tocList a { display: flex; gap: 6px; padding: 5px 0; color: var(--text-2); font-size: 15px; line-height: 1.4; }
 .tocList a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .tocNum { color: var(--text-3); font-variant-numeric: tabular-nums; min-width: 1.6em; }
 
-.tocInline { border-top: 2px solid var(--rule); border-bottom: 1px solid var(--border); margin-bottom: 40px; }
+.tocInline { padding: 0 20px; border-radius: 22px; background: var(--surface); margin-bottom: 36px; }
 .tocInline > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; min-height: 54px; font-weight: 660; font-size: 17px; color: var(--text); }
 .tocInline > summary::-webkit-details-marker { display: none; }
 .tocInline > summary svg { width: 20px; height: 20px; color: var(--text-3); transition: transform var(--dur-2) var(--ease); }
@@ -39,12 +39,12 @@
 .body { min-width: 0; max-width: 70ch; font-size: 17px; line-height: 1.62; color: var(--text); }
 
 .summary { margin-bottom: 40px; font-size: 19px; line-height: 1.5; display: flex; flex-direction: column; gap: 10px; }
-.summaryHead { font-weight: 760; font-stretch: 107%; font-size: 24px; letter-spacing: -0.018em; line-height: 1.2; }
+.summaryHead { font-weight: 760; font-size: 24px; letter-spacing: -0.018em; line-height: 1.2; }
 .summary ul { list-style: disc; padding-left: 1.1em; display: flex; flex-direction: column; gap: 6px; }
 .summary ul ::marker { color: var(--text-3); }
 
 .section { scroll-margin-top: calc(var(--head-h, 60px) + var(--safe-top) + 16px); padding-top: 26px; margin-top: 34px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 14px; }
-.section h2 { font-size: 24px; font-weight: 750; font-stretch: 107%; letter-spacing: -0.018em; line-height: 1.22; text-wrap: balance; }
+.section h2 { font-size: 24px; font-weight: 750; letter-spacing: -0.018em; line-height: 1.22; text-wrap: balance; }
 .secNum { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .section h3 { font-size: 17px; font-weight: 700; margin-top: 8px; }
 .section ul, .section ol { padding-left: 1.25em; display: flex; flex-direction: column; gap: 7px; }
@@ -56,11 +56,11 @@
 .section a:hover, .contact a:hover { text-decoration-color: currentColor; }
 
 /* Processor table: a definition list that reads well at 393px. */
-.processors { display: flex; flex-direction: column; border-top: 2px solid var(--rule); }
+.processors { display: flex; flex-direction: column; border-top: 1px solid var(--border-strong); }
 .processor { display: grid; gap: 2px 20px; padding: 13px 0; border-bottom: 1px solid var(--border); }
 @media (min-width: 600px) { .processor { grid-template-columns: 170px minmax(0, 1fr); } }
 .processor dt { font-weight: 680; }
 .processor dd { margin: 0; color: var(--text-2); }
 
-.contact { margin-top: 48px; padding-top: 20px; border-top: 2px solid var(--rule); color: var(--text-2); }
+.contact { margin-top: 48px; padding-top: 22px; border-top: 1px solid var(--border-strong); color: var(--text-2); }
 .contact a { color: var(--text); }

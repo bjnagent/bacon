@@ -50,7 +50,7 @@ describe("AlertSettings", () => {
     vi.stubGlobal("fetch", vi.fn());
     renderWith(null);
     expect((await sw("Daily personal brief")).checked).toBe(true);
-    expect((await sw("Kill-condition watch")).checked).toBe(true);
+    expect((await sw("Alerts when an idea breaks")).checked).toBe(true);
     expect((await sw("Morning email")).checked).toBe(false);
     expect(screen.getByText("@a, @b +1")).toBeTruthy();
   });
@@ -72,10 +72,10 @@ describe("AlertSettings", () => {
   it("rolls back and says so when the save fails", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error: "nope" }), { status: 500 }))));
     renderWith(null);
-    fireEvent.click(await sw("Kill-condition watch"));
+    fireEvent.click(await sw("Alerts when an idea breaks"));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect((await sw("Kill-condition watch")).checked).toBe(true);
-    expect(String(toastError.mock.calls[0][0])).toMatch(/Couldn't save kill-condition watch/);
+    expect((await sw("Alerts when an idea breaks")).checked).toBe(true);
+    expect(String(toastError.mock.calls[0][0])).toMatch(/Couldn't save idea alerts/);
   });
 
   it("rolls back silently on a 402 — the paywall is the message", async () => {
@@ -89,8 +89,8 @@ describe("AlertSettings", () => {
   it("turns paid rows into paywall doors on a plan without them", async () => {
     vi.stubGlobal("fetch", vi.fn());
     renderWith(["house_brief"]);
-    const row = (await screen.findByText("Kill-condition watch")).closest("button")!;
-    expect(screen.queryByRole("switch", { name: "Kill-condition watch" })).toBeNull();
+    const row = (await screen.findByText("Alerts when an idea breaks")).closest("button")!;
+    expect(screen.queryByRole("switch", { name: "Alerts when an idea breaks" })).toBeNull();
     fireEvent.click(row);
     expect(openPaywall).toHaveBeenCalledWith(expect.objectContaining({ reason: "feature", feature: "kill_watch", suggested: "pro" }));
   });

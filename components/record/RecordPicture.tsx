@@ -29,14 +29,14 @@ export function RecordPicture<T extends GradableCall>({ calls, undrawn = 0, onOp
     <>
       <section className="section" aria-labelledby="swarm-title">
         <div>
-          <h2 id="swarm-title" className="section-title">Every settled call vs the S&amp;P&nbsp;500</h2>
+          <h2 id="swarm-title" className="section-title">Against the S&amp;P&nbsp;500</h2>
           <p className={s.caption}>
-            Each dot is a call. Filled went the way it said, hollow didn&apos;t.
+            Each dot is a call. Filled ones went the right way; hollow ones didn&apos;t.
             {falls ? " A call to avoid or sell is right when the price falls, so a good one sits on the left." : ""}
             {undrawn > 0 ? ` ${count(undrawn, "property call")} ${undrawn === 1 ? "isn't" : "aren't"} drawn: there's no fair S&P\u00a0500 comparison.` : ""}
           </p>
         </div>
-        <CallSwarm calls={calls} onOpen={onOpen} />
+        <div className={s.card}><CallSwarm calls={calls} onOpen={onOpen} /></div>
       </section>
 
       {series.length >= 2 && last && (

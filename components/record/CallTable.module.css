@@ -1,67 +1,79 @@
 /* Sized by its own column, not the window: the same table sits in the app, on
    the public page and in narrow panes. */
-.table { width: 100%; border-collapse: collapse; border-top: 2px solid var(--rule); table-layout: fixed; }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; padding: 6px var(--pad); border-radius: var(--r-xl); background: var(--surface); }
 .table th { text-align: left; font-weight: inherit; }
 
 .head th { padding: 9px 0 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-3); border-bottom: 1px solid var(--border); }
 .head .move, .head .bench { text-align: right; }
+.head .result { padding-left: 44px; }
 
-.row { position: relative; border-bottom: 1px solid var(--border); }
-.row > * { padding: 0; height: 50px; vertical-align: middle; font-size: 15px; }
-.row > .name { font-size: 16px; font-weight: 680; padding-right: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row { position: relative; }
+.row > * { padding: 0; height: 64px; vertical-align: middle; font-size: 16px; }
+.row + .row > * { border-top: 1px solid var(--border); }
+.tile { display: inline-flex; margin-right: 13px; vertical-align: middle; }
+.row > .name { font-family: var(--font-display); font-size: 18px; font-weight: 700; padding-right: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call { width: 15%; }
 .row > .call { font-weight: 650; }
 .date { width: 11%; }
 .row > .date { color: var(--text-2); }
 .move, .bench { width: 12.5%; text-align: right; }
-.row > .bench { font-size: 14px; }
+.row > .bench { font-size: 15px; }
 .result { width: 25%; }
 .table .result { padding-left: 44px; }
 .row > .move { font-weight: 640; }
 .none { color: var(--text-3); }
 .soon { font-size: 14px; font-weight: 450; color: var(--text-3); white-space: nowrap; }
-.tick { margin-left: 7px; font-weight: 500; }
+.tick { margin-left: 7px; font-family: var(--font-body); font-weight: 500; }
 .benchLabel { display: none; }
 
 /* The same mark the picture uses: filled for right, hollow for wrong. */
-.word { display: inline-flex; align-items: center; gap: 8px; font-weight: 640; }
-.word::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid transparent; flex-shrink: 0; }
+.word { font-weight: 640; }
+.word::before { content: ""; display: inline-block; margin-right: 8px; vertical-align: 1px; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid transparent; flex-shrink: 0; }
 .result[data-outcome="right"] .word::before { background: var(--chart-line); border-color: var(--chart-line); }
 .result[data-outcome="wrong"] .word::before { border-color: var(--chart-line); }
+/* Only a settled call has a mark; the words then line up under the heading. */
+.result[data-outcome="open"] .word::before, .result[data-outcome="ungraded"] .word::before { display: none; }
 .result[data-outcome="open"] .word, .result[data-outcome="ungraded"] .word { font-weight: 450; color: var(--text-2); }
 
 /* The name is the button; its hit area is the whole row. */
-.open { font: inherit; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.open { font: inherit; text-align: left; max-width: calc(100% - 52px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 .open::after { content: ""; position: absolute; inset: 0; }
-.row:has(.open):hover { background: var(--surface-2); }
-.row:has(.open):hover .open { text-decoration: underline; text-decoration-color: var(--yolk); text-decoration-thickness: 2.5px; text-underline-offset: 4px; }
+@media (hover: hover) { .row:has(.open):hover .open { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; } }
 .open:focus-visible { outline: none; }
-.row:has(.open:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row:has(.open:focus-visible) { outline: 2.5px solid var(--accent); outline-offset: -2px; border-radius: var(--r-md); }
 
 @media (max-width: 719px) {
   .table, .table tbody { display: block; }
   .head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .row {
-    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "name name name move" "call date result bench";
-    column-gap: 5px; row-gap: 1px; align-items: baseline; padding: 11px 0 12px;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "name name move" "call result bench";
+    column-gap: 5px; row-gap: 0; align-items: baseline; padding: 13px 0 14px 55px; min-height: 68px;
   }
-  .row > * { height: auto; width: auto; font-size: 14px; }
-  .row > .name { grid-area: name; font-size: 16.5px; padding-right: 10px; }
-  .row > .move { grid-area: move; font-size: 15.5px; }
+  .row + .row { border-top: 1px solid var(--border); }
+  .row + .row > * { border-top: 0; }
+  .row > * { height: auto; width: auto; font-size: 14.5px; }
+  .tile { position: absolute; left: 0; top: 15px; margin: 0; }
+  .row > .name { grid-area: name; font-size: 18px; padding-right: 10px; }
+  .open { max-width: 100%; }
+  /* The name is enough here; the ticker is in the sheet. */
+  .tick { display: none; }
+  .row:not([data-alone]) .until { display: none; }
+  .row > .move { grid-area: move; font-size: 16.5px; }
   .row > .result { grid-area: result; padding: 0 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row > .date { grid-area: date; white-space: nowrap; }
+  /* The day it was made is in the sheet; the result matters more here. */
+  .row > .date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .row > .call { grid-area: call; }
-  .row > .bench { grid-area: bench; font-size: 13.5px; }
-  .result .word { gap: 6px; }
-  .result[data-outcome="open"] .word::before, .result[data-outcome="ungraded"] .word::before { display: none; }
+  .row > .bench { grid-area: bench; font-size: 14px; }
+  .result .word::before { margin-right: 6px; }
   /* Nothing beside it on the second line, so it may use the whole width. */
-  .row[data-alone] > .result { grid-column: 3 / -1; padding-right: 0; }
+  .row[data-alone] > .result { grid-column: 2 / -1; padding-right: 0; }
   .row[data-alone] > .bench { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .row > .result::before { content: "·"; margin-right: 5px; color: var(--text-3); }
   .benchLabel { display: inline; color: var(--text-3); }
   .row > .bench .none { display: none; }
 }
 
-.skel { border-top: 2px solid var(--rule); }
-.skel > div { display: flex; justify-content: space-between; align-items: center; height: 51px; border-bottom: 1px solid var(--border); }
+.skel { padding: 6px var(--pad); border-radius: var(--r-xl); background: var(--surface); }
+.skel > div { display: flex; justify-content: space-between; align-items: center; height: 65px; }
+.skel > div + div { border-top: 1px solid var(--border); }
 .skel span { display: block; height: 15px; }

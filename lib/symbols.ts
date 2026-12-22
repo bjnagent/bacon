@@ -22,6 +22,7 @@
 import { resolveInstrument } from "./instruments";
 import { cleanTicker } from "./market";
 import { isKnownTicker, tickerForName } from "./fundamentals";
+import { sameName, searchListings } from "./worldListings";
 
 export interface Resolution {
   symbol: string | null;
@@ -85,6 +86,12 @@ export async function resolveSymbol(raw: string, signal?: AbortSignal): Promise<
     }
     const byName = await tickerForName(trimmed, signal);
     if (byName) return { symbol: byName, how: "name", verified: true };
+    // Listed, but not in the US: "China Mobile" is 0941.HK. A symbol that already
+    // names its exchange needs no search.
+    if (/[a-z]{2}|\s/i.test(trimmed) && !/[.=^]/.test(trimmed)) {
+      const abroad = sameName(await searchListings(trimmed, signal) ?? [], trimmed);
+      if (abroad) return { symbol: abroad.symbol, how: "name", verified: true };
+    }
   } catch { /* index unreachable — fall through to the syntactic guess */ }
   return unverified(trimmed);
 }

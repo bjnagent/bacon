@@ -370,6 +370,8 @@ export interface AnalysisListItem {
   shared_from: string | null;
   lean: LeanKey | null;
   call: Call | null;
+  /** The company behind the ticker, when known. */
+  company?: string | null;
 }
 
 /** A history row as listed: identity plus the lean and call, derived from the stored briefing. */

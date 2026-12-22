@@ -1,15 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkCheck, BookmarkPlus, CircleAlert, MessageCircle, RefreshCw, SlidersHorizontal, WifiOff } from "lucide-react";
-import { Button, Callout, Chip, EmptyState, IconButton, Move, Sheet, toast } from "@/components/ui";
+import { Bookmark, CircleAlert, MessageCircle, RefreshCw, SlidersHorizontal, WifiOff } from "lucide-react";
+import { AssetTile, Button, Callout, Chip, EmptyState, IconButton, Move, Sheet, toast } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
 import OutOfRefreshes from "@/components/watchlist/OutOfRefreshes";
 import { lastMove, nameOf, oneRefreshHint, priceKey } from "@/components/watchlist/logic";
 import { apiFetch, ApiError, useApi } from "@/lib/client/api";
 import { refreshSeries, useSeries } from "@/lib/client/market";
-import { paths } from "@/lib/client/routes";
 import { invalidate } from "@/lib/clientCache";
 import { mapClass } from "@/lib/lenses";
 import type { PriceSeries } from "@/lib/marketTypes";
@@ -33,13 +32,13 @@ function HeadlineRow({ n, series, loading, now }: { n: Headline; series: PriceSe
   const app = useApp();
   const sym = tickerOf(n);
   const cls = mapClass(n.cls);
-  const name = sym && nameOf({ symbol: sym, asset_class: cls });
+  const name = sym && nameOf({ symbol: sym, asset_class: cls, name: n.company });
   const tracked = sym ? app.isTracked(sym, cls) : false;
   const when = recencyLabel(n.when, n.createdAt, now);
   const move = series && lastMove(series);
-  const track = () => { if (tracked) app.navigate(paths.watchlist()); else void app.trackSymbol(sym!, cls); };
+  const toggle = () => void (tracked ? app.untrackSymbol(sym!, cls) : app.trackSymbol(sym!, cls));
   return (
-    <li className={s.row}>
+    <li className={s.row} data-bare={!sym || undefined}>
       <div className={s.story}>
         <h2 className={s.head}>
           {sym ? <button type="button" onClick={() => app.openName(sym, cls)}>{n.head}<span className="sr-only">. Open {name}</span></button> : n.head}
@@ -49,15 +48,16 @@ function HeadlineRow({ n, series, loading, now }: { n: Headline; series: PriceSe
       </div>
       {sym && (
         <p className={s.name}>
+          <AssetTile symbol={sym} cls={cls} name={name} size={34} />
           <strong>{name}</strong>
-          {series && <span className={s.spark}><Sparkline points={series.points} width={84} height={30} /></span>}
+          {series && <span className={s.spark}><Sparkline points={series.points} width={72} height={30} /></span>}
           {move ? <Move value={move.value} unit={move.unit} /> : !loading && <span className={s.quiet}>No price</span>}
         </p>
       )}
       <div className={s.actions}>
         {sym && (
-          <IconButton type="button" label={tracked ? `Tracking ${name}. Open your watchlist` : `Track ${name}`} active={tracked} onClick={track}>
-            {tracked ? <BookmarkCheck /> : <BookmarkPlus />}
+          <IconButton type="button" label={tracked ? `Following ${name}` : `Follow ${name}`} aria-pressed={tracked} active={tracked} onClick={toggle}>
+            <Bookmark />
           </IconButton>
         )}
         <IconButton
@@ -147,7 +147,7 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
   const offline = (e: Error | null) => e instanceof ApiError && e.code === "offline";
   const getButton = (
     <Button size="sm" variant="tonal" icon={<RefreshCw />} loading={fetching} onClick={() => void getNew(source, focus)}>
-      {fetching ? "Looking for headlines" : "Get new headlines (uses 1 refresh)"}
+      {fetching ? "Looking for headlines" : "Get new headlines"}
     </Button>
   );
 
@@ -216,8 +216,8 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
 
       {items.length > 0 && (
         <p className={s.foot}>
-          {fresh?.note ? `${fresh.note} ` : "Check the original before you act on any of these. "}
-          Moves are for the last session, not since the headline. Research, not investment advice.
+          {fresh?.note ? `${fresh.note} ` : ""}Moves are for the last session, not since the headline.
+          {left != null && left > 0 && ` Getting new ones uses 1 of your ${left} refreshes left this month.`}
         </p>
       )}
 

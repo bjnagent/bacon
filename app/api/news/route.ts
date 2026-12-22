@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { companyNamer } from "@/lib/companyNames";
 import { gate } from "@/lib/entitlements";
 import { askCheap } from "@/lib/ai";
 import { newsPrompt } from "@/lib/prompts";
@@ -26,7 +27,9 @@ export async function GET() {
     swallowed("news: read", error);
     return fail(500, "Couldn't load headlines. Try again.", { code: "read_failed" });
   }
-  return NextResponse.json({ items: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
+  const rows = (data ?? []) as unknown as { symbol: string | null; asset_class: string | null }[];
+  const named = rows.length ? await companyNamer() : () => null;
+  return NextResponse.json({ items: rows.map((r) => ({ ...r, company: named(r.symbol, r.asset_class) })) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(req: Request) {
@@ -74,7 +77,9 @@ export async function POST(req: Request) {
       lean: n.lean,
       recency: n.when,
     })) });
-    return NextResponse.json({ result, remaining: g.remaining }, { headers: { "Cache-Control": "no-store" } });
+    const named = await companyNamer();
+    const items = result.items.map((n) => ({ ...n, company: named(n.ticker, n.cls) }));
+    return NextResponse.json({ result: { ...result, items }, remaining: g.remaining }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     swallowed("news: refresh", err);
     await g.refund();

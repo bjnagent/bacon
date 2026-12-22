@@ -1,17 +1,17 @@
 "use client";
 
-import { Plus } from "lucide-react";
-import { Button, Move, PriceText, Section } from "@/components/ui";
+import { ChevronRight, Plus } from "lucide-react";
+import { AssetTile, Button, DayMove, PriceText, Section } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
 import { paths } from "@/lib/client/routes";
-import { shortName } from "@/lib/displayName";
+import { nameOf } from "@/lib/displayName";
 import type { PriceSeries } from "@/lib/marketTypes";
 import s from "./Rail.module.css";
 
 const SHOWN = 6;
 
-/** The names you track, biggest move first: the second thing people check. */
+/** The names you follow, biggest move first: the second thing people check. */
 export default function YourNames({ get }: { get: (symbol: string | null) => PriceSeries | null }) {
   const app = useApp();
   if (!app.watchlistLoaded || app.watchlistError) return null;
@@ -22,24 +22,28 @@ export default function YourNames({ get }: { get: (symbol: string | null) => Pri
 
   return (
     <Section
-      title="Your names"
-      action={rows.length ? <button type="button" className="section-action" onClick={() => app.navigate(paths.watchlist())}>All {app.watchlist.length}</button> : undefined}
+      title="Following"
+      action={rows.length ? <button type="button" className="section-action" onClick={() => app.navigate(paths.watchlist())}>{app.watchlist.length > SHOWN ? `All ${app.watchlist.length}` : "See all"}<ChevronRight /></button> : undefined}
     >
       {rows.length ? (
         <div className={s.rows}>
-          {rows.map(({ w, series }) => (
-            <button key={w.id} type="button" className={s.name} onClick={() => app.openName(w.symbol, w.asset_class)}>
-              <span className={s.sym}>{shortName(w.symbol, w.asset_class)}</span>
-              {series ? <Sparkline points={series.points} width={84} height={28} /> : <span />}
-              <span className={s.num}>{series ? <PriceText series={series} /> : null}</span>
-              <span className={s.mv}>{series ? <Move value={series.changePct} /> : <span className="t-3">No price</span>}</span>
-            </button>
-          ))}
+          {rows.map(({ w, series }) => {
+            const { title, tag } = nameOf(w.symbol, w.asset_class, w.name);
+            return (
+              <button key={w.id} type="button" className={s.name} onClick={() => app.openName(w.symbol, w.asset_class)}>
+                <AssetTile symbol={w.symbol} cls={w.asset_class} name={title} size={42} />
+                <span className={s.who}><span className={s.title}>{title}</span>{tag && <span className={s.tag}>{tag}</span>}</span>
+                {series
+                  ? <><Sparkline points={series.points} width={62} height={30} /><span className={s.num}><PriceText series={series} /><DayMove series={series} /></span></>
+                  : <span className={s.none}>No price</span>}
+              </button>
+            );
+          })}
         </div>
       ) : (
         <div className={s.empty}>
-          <p>Track a few names and they show up here every morning, biggest move first.</p>
-          <Button size="sm" icon={<Plus />} onClick={() => app.navigate(paths.watchlist())}>Add names</Button>
+          <p>Follow a few companies and they show up here every morning, biggest move first.</p>
+          <Button size="sm" variant="tonal" icon={<Plus />} onClick={() => app.navigate(paths.watchlist())}>Add some</Button>
         </div>
       )}
     </Section>

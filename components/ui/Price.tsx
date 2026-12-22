@@ -8,6 +8,11 @@ export function Move({ value, unit = "%", className }: { value: number | null | 
   return <span className={["ui-delta", cls, className].filter(Boolean).join(" ")}>{text}</span>;
 }
 
+/** The day's move as people quote it: a yield in points, everything else in percent. */
+export function DayMove({ series, className }: { series: PriceSeries; className?: string }) {
+  return series.kind === "rate" ? <Move value={series.change} unit="pt" className={className} /> : <Move value={series.changePct} className={className} />;
+}
+
 /** The price itself, in the instrument's own unit. */
 export function PriceText({ series, className }: { series: PriceSeries; className?: string }) {
   return <span className={["t-num", className].filter(Boolean).join(" ")}>{formatPrice(series.last, series.unit, series.decimals)}</span>;

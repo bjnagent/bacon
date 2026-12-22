@@ -319,7 +319,7 @@ describe("GET /api/cron/watch", () => {
     expect(routes).toEqual([PRO, HOUSE].sort());
     expect(m.notifyUser).toHaveBeenCalledTimes(1);
     expect(m.notifyUser).toHaveBeenCalledWith(PRO, {
-      title: "A kill condition may have triggered", body: "CCJ — re-check the thesis before relying on it.", path: "/track-record", kind: "kill",
+      title: "CCJ looks wrong now", body: "What would prove the idea wrong may have happened. Look again before relying on it.", path: "/track-record", kind: "kill",
     });
     expect(db.rows("daily_briefs").find((b) => b.user_id === PRO)?.kill_alert).toMatchObject({ items: [{ ticker: "CCJ", name: "Cameco" }] });
     expect(m.sendKillAlertEmail).toHaveBeenCalledTimes(1);

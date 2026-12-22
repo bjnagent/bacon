@@ -1,11 +1,11 @@
 /* Ask Bacon: a right-hand panel on desktop, a full-height sheet on phones.
-   Your question sits on a plate; the answer is plain prose on the ground. */
+   Your question is a yolk bubble; the answer is plain prose. */
 
 /* ---- Header (rendered inside the Sheet's title slot) ---------------------- */
 .head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .headText { flex: 1; min-width: 0; }
 .headTitle {
-  font-size: 18px; font-weight: 740; font-stretch: 105%; line-height: 1.25; letter-spacing: -0.012em;
+  font-size: 20px; font-weight: 750; line-height: 1.2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .headSub {
@@ -20,11 +20,10 @@
 .thread { display: flex; flex-direction: column; gap: 16px; padding-bottom: var(--s-2); }
 
 .question {
-  align-self: flex-start; max-width: 100%;
-  padding: 10px 14px; border-radius: var(--r-md);
-  /* Mixed, not --surface-2: in the dark theme that is the sheet's own colour. */
-  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text);
-  font-size: 16px; font-weight: 640; line-height: 1.42;
+  align-self: flex-end; max-width: 86%;
+  padding: 11px 17px 12px; border-radius: 22px 22px 6px 22px;
+  background: var(--yolk); color: var(--on-yolk);
+  font-size: 16.5px; font-weight: 550; line-height: 1.4;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 /* A new question starts a new part of the page. */
@@ -78,19 +77,20 @@
 
 /* ---- Empty state ------------------------------------------------------------ */
 .intro { flex: 1; display: flex; flex-direction: column; gap: 20px; }
-.introTitle { font-size: 26px; font-weight: 770; font-stretch: 107%; letter-spacing: -0.02em; line-height: 1.14; text-wrap: balance; }
-.introBody { margin-top: 6px; font-size: 15px; line-height: 1.45; color: var(--text-2); max-width: 44ch; }
+.introTitle { font-size: 32px; font-weight: 800; letter-spacing: -0.018em; line-height: 1.08; text-wrap: balance; }
+.introBody { margin-top: 8px; font-size: 16.5px; line-height: 1.45; color: var(--text-2); max-width: 44ch; }
 
-.starters { border-top: 2px solid var(--rule); }
+.starters { display: flex; flex-direction: column; gap: 9px; }
 .row {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  width: 100%; min-height: 54px; padding: 11px 0; text-align: left;
-  border-bottom: 1px solid var(--border); font-size: 16px; font-weight: 620; line-height: 1.35;
+  width: 100%; min-height: 56px; padding: 13px 16px 13px 19px; text-align: left; border-radius: 20px;
+  /* Mixed, not --surface-2: in the dark theme that is the sheet's own colour. */
+  background: color-mix(in srgb, var(--text) 6%, transparent); font-size: 16.5px; font-weight: 600; line-height: 1.32; transition: background var(--dur-1);
 }
 .row > span { min-width: 0; }
 .row > svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--text-3); }
-@media (hover: hover) { .row:not(.resume):hover > span:first-child, .resume:hover .resumeTitle { text-decoration: underline; text-decoration-color: var(--yolk); text-decoration-thickness: 2.5px; text-underline-offset: 4px; } }
-.resume { margin-top: auto; border-top: 1px solid var(--border); border-bottom: 0; }
+@media (hover: hover) { .row:hover { background: color-mix(in srgb, var(--text) 11%, transparent); } }
+.resume { margin-top: auto; }
 .resumeTitle { display: block; }
 .resumeSub { display: block; margin-top: 1px; font-size: 14px; font-weight: 400; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -99,28 +99,28 @@
 .composeRow { display: flex; align-items: flex-end; gap: var(--s-2); }
 .field {
   flex: 1; min-width: 0; display: flex;
-  border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface);
+  border: 1.5px solid var(--border-strong); border-radius: 24px; background: var(--surface);
   transition: border-color var(--dur-1), box-shadow var(--dur-1);
 }
-.field:focus-within { border-color: var(--text); box-shadow: 0 0 0 3px var(--yolk); }
+.field:focus-within { border-color: var(--text); }
 .input {
   flex: 1; min-width: 0; display: block;
   border: 0; outline: none; background: transparent; resize: none;
   font-size: 16px; /* 16px: iOS zooms the page on focus below this */
-  line-height: 22px; padding: 10px 14px;
-  height: 42px; min-height: 42px; max-height: 160px; overflow-y: auto;
+  line-height: 22px; padding: 12px 18px;
+  height: 46px; min-height: 46px; max-height: 160px; overflow-y: auto;
   -webkit-appearance: none; appearance: none;
 }
 .input::placeholder { color: var(--text-3); }
 .input:focus-visible { outline: none; }
 
 .action {
-  width: 44px; height: 44px; border-radius: var(--r-md); flex-shrink: 0;
+  width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
   transition: background var(--dur-1), color var(--dur-1), transform var(--dur-1);
 }
 .action svg { width: 20px; height: 20px; }
-.send { background: var(--text); color: var(--bg); }
+.send { background: var(--yolk); color: var(--on-yolk); }
 .send:disabled { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-3); }
 .stop { background: var(--text); color: var(--bg); }
 .stop svg { width: 14px; height: 14px; fill: currentColor; }
@@ -128,7 +128,7 @@
 .meter { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-2); }
 .meterLink {
   position: relative; color: var(--text); font-weight: 650; font-size: var(--fs-sm); min-height: 24px;
-  text-decoration: underline; text-decoration-color: var(--yolk); text-decoration-thickness: 2.5px; text-underline-offset: 4px;
+  text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1.5px; text-underline-offset: 4px;
 }
 @media (pointer: coarse) { .meterLink::before { content: ""; position: absolute; inset: -10px -8px; } }
 .disclaimer { font-size: var(--fs-xs); color: var(--text-3); line-height: 1.3; }

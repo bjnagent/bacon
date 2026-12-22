@@ -66,13 +66,13 @@ describe("contextKey / sameContext", () => {
 describe("copy helpers", () => {
   it("labels the header in sentence case", () => {
     expect(contextLabel({ kind: "asset", title: "NVDA", sub: "multi-lens analysis" })).toEqual({ title: "NVDA", sub: "Multi-lens analysis" });
-    expect(contextLabel(null)).toEqual({ title: "Ask Bacon", sub: "Open discussion" });
+    expect(contextLabel(null)).toEqual({ title: "Ask Bacon", sub: "" });
   });
 
   it("titles the empty state for the context", () => {
     expect(introTitle({ kind: "asset", title: "NVDA" })).toBe("Ask about NVDA");
     expect(introTitle({ kind: "radar" })).toBe("Ask about your watchlist");
-    expect(introTitle(null)).toBe("What are you researching?");
+    expect(introTitle(null)).toBe("What do you want to know?");
   });
 
   it("says how long ago a conversation was", () => {

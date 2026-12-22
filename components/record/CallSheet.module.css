@@ -1,9 +1,9 @@
 .body { display: flex; flex-direction: column; gap: 22px; }
 .said { font-size: 15px; color: var(--text-2); }
 .said strong { color: var(--text); font-weight: 700; }
-.verdict { margin-top: 3px; font-size: 27px; font-weight: 770; font-stretch: 107%; letter-spacing: -0.02em; line-height: 1.14; }
+.verdict { margin-top: 3px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.14; }
 .line { margin-top: 8px; font-size: 16px; line-height: 1.5; }
 .facts { display: grid; grid-template-columns: 116px minmax(0, 1fr); font-size: 15px; line-height: 1.48; }
 .facts dt, .facts dd { padding: 10px 0; border-top: 1px solid var(--border); }
-.facts dt { color: var(--text-3); font-weight: 620; font-size: 14px; line-height: 1.6; }
+.facts dt { color: var(--text-3); font-weight: 650; font-size: 15px; line-height: 1.6; }
 .note { font-size: var(--fs-sm); color: var(--text-3); line-height: 1.5; }

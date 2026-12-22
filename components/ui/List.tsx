@@ -26,10 +26,12 @@ export interface RowProps {
   href?: string;
   onClick?: MouseEventHandler;
   disabled?: boolean;
+  /** On a phone, put a wide control under the words instead of squeezing them. */
+  stack?: boolean;
 }
 
-export function Row({ icon, iconBg, title, sub, value, trailing, chevron, danger, href, onClick, disabled }: RowProps) {
-  const cls = ["ui-row", icon && "has-icon", danger && "is-danger"].filter(Boolean).join(" ");
+export function Row({ icon, iconBg, title, sub, value, trailing, chevron, danger, href, onClick, disabled, stack }: RowProps) {
+  const cls = ["ui-row", icon && "has-icon", danger && "is-danger", stack && "is-stack"].filter(Boolean).join(" ");
   const inner = (
     <>
       {icon && <span className="ui-row-icon" style={iconBg ? { background: iconBg, color: "#fff" } : undefined} aria-hidden="true">{icon}</span>}

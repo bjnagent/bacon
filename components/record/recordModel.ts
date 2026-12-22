@@ -81,7 +81,8 @@ const KIND_CLASS: Record<ResolvedInstrument["kind"], string> = {
  * What to call it on screen ("Copper", never "HG=F"), the tag beside it, and the
  * asset class that opens the right page. The letters alone can mean two things
  * ("HG" is copper and a company), so until grading has recorded which one was
- * priced they are shown as filed: a wrong name is worse than a bare ticker.
+ * priced they are shown as filed: a wrong name is worse than a bare ticker. A
+ * ticker that can only be one company goes by its name.
  */
 export function nameOf(c: GradableCall): { name: string; ticker: string | null; cls: string | undefined } {
   const raw = c.instrument.trim();
@@ -92,7 +93,7 @@ export function nameOf(c: GradableCall): { name: string; ticker: string | null; 
   // Filed by name, graded by ticker: keep the name people read.
   const said = ins ? withoutRemarks(raw) : raw;
   const filedByName = /[a-z]/.test(said) && said !== symbol;
-  const name = filedByName ? said : shortName(symbol);
+  const name = filedByName ? said : c.company || shortName(symbol);
   return { name, ticker: tickerTag(filedByName ? symbol : said, name) || null, cls };
 }
 
@@ -447,7 +448,7 @@ export const listOf = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.sli
 
 export const SOURCE_LABEL: Record<string, string> = {
   brief: "Daily brief",
-  analyze: "Full analysis",
+  analyze: "Full report",
   property: "Property tracker",
 };
 

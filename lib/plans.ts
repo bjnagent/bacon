@@ -45,7 +45,7 @@ export interface Plan {
 }
 
 export const METER_LABEL: Record<Meter, { one: string; many: string }> = {
-  analysis: { one: "deep dive", many: "deep dives" },
+  analysis: { one: "full report", many: "full reports" },
   deep: { one: "pressure test", many: "pressure tests" },
   chat: { one: "chat message", many: "chat messages" },
   sweep: { one: "on-demand brief", many: "on-demand briefs" },
@@ -55,7 +55,7 @@ export const METER_LABEL: Record<Meter, { one: string; many: string }> = {
 export const FEATURE_LABEL: Record<Feature, string> = {
   personal_brief: "Your own daily brief",
   house_brief: "The daily house brief",
-  kill_watch: "Kill-condition watch",
+  kill_watch: "Alerts when an idea breaks",
   email_brief: "Morning email",
   push_alerts: "Push alerts",
   debate: "Bull vs Bear",
@@ -86,7 +86,7 @@ export const PLANS: Record<PlanId, Plan> = {
     features: ["house_brief"],
     highlights: [
       "The daily house brief",
-      `${FREE_LIMITS.analysis} eight-lens deep dives a month`,
+      `${FREE_LIMITS.analysis} full reports a month`,
       `${FREE_LIMITS.chat} chat messages a month`,
       "Track up to 5 names",
       "The public, graded track record",
@@ -103,7 +103,7 @@ export const PLANS: Record<PlanId, Plan> = {
     features: ["house_brief", "personal_brief", "kill_watch", "email_brief", "push_alerts", "debate", "personas", "property"],
     highlights: [
       "A brief built from your watchlist & themes, every morning",
-      `${PRO_LIMITS.analysis} deep dives + ${PRO_LIMITS.deep} pressure tests a month`,
+      `${PRO_LIMITS.analysis} full reports + ${PRO_LIMITS.deep} pressure tests a month`,
       "Bull vs Bear and investor takes",
       "Kill-condition watch with push alerts",
       `${PRO_LIMITS.chat} chat messages a month`,
@@ -121,7 +121,7 @@ export const PLANS: Record<PlanId, Plan> = {
     features: ["house_brief", "personal_brief", "kill_watch", "email_brief", "push_alerts", "debate", "personas", "redteam", "chain", "property"],
     highlights: [
       "Everything in Pro",
-      `${DESK_LIMITS.analysis} deep dives + ${DESK_LIMITS.deep} pressure tests a month`,
+      `${DESK_LIMITS.analysis} full reports + ${DESK_LIMITS.deep} pressure tests a month`,
       "Red team and chain map on every idea",
       `${DESK_LIMITS.sweep} on-demand briefs a month`,
       `${DESK_LIMITS.chat} chat messages a month`,

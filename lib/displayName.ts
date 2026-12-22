@@ -15,6 +15,16 @@ export function shortName(symbol: string | null | undefined, cls?: string | null
 }
 
 /**
+ * A heading and the small tag under it for a followed name. The company's own
+ * name leads when it is known ("Nike", tag "NKE"); a symbol alone leads as
+ * itself, with no tag repeating it.
+ */
+export function nameOf(symbol: string, cls?: string | null, name?: string | null): { title: string; tag: string } {
+  const title = name?.trim() || shortName(symbol, cls);
+  return { title, tag: tickerTag(symbol, title) };
+}
+
+/**
  * The small tag beside a name: "FRO", "USD/JPY", "BTC". Empty for provider codes
  * nobody types, and when it would only repeat the name.
  */

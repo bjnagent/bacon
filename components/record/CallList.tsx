@@ -10,7 +10,7 @@ import s from "./Record.module.css";
 // changes what this list shows: the score and the pictures above are always
 // built from every settled call, so choosing "Right" can't flatter anything.
 
-const PAGE = 25;
+const PAGE = 10;
 
 const EMPTY: Record<CallFilter, string> = {
   all: "No calls yet.",

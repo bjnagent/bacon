@@ -20,7 +20,13 @@ export interface MeState {
 
 export interface AnalyzeRequest { asset: string; cls: string; run: boolean; nonce: number }
 
-export interface WatchItem { id: string; symbol: string; asset_class: string }
+export interface WatchItem {
+  id: string;
+  symbol: string;
+  asset_class: string;
+  /** The company's name, when the server knows it. */
+  name?: string | null;
+}
 
 /**
  * Everything a screen needs from the frame it lives in. Screens never import

@@ -79,7 +79,7 @@ describe("meterRows", () => {
     const free = me({ plan: "free", source: "free", status: "free", usage: { analysis: 2, chat: 9 } }, { limits: LIMITS });
     const rows = meterRows(free);
     expect(rows.map((r) => r.meter)).toEqual(["analysis", "chat", "update"]);
-    expect(rows[0]).toMatchObject({ name: "Deep dives", used: 2, limit: 3, left: 1 });
+    expect(rows[0]).toMatchObject({ name: "Full reports", used: 2, limit: 3, left: 1 });
     expect(rows[1]).toMatchObject({ name: "Chat messages", used: 9, limit: 15 });
     expect(rows[2]).toMatchObject({ name: "Refreshes", used: 0, limit: 1 });
     expect(rows.every((r) => r.help.length > 0)).toBe(true);
