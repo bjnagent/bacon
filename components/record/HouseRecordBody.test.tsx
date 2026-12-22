@@ -18,6 +18,8 @@ const priced = [
   call({ instrument: "TSLA", action: "avoid", calledAt: "2026-08-05", actualPct: 14, benchPct: 4.1, hit: false, settled: false, horizonDate: "2027-01-09" }),
   call({ instrument: "SG HDB", source: "property", calledAt: "2026-07-30", actualPct: 1.2, benchPct: null, hit: true, settled: true }),
 ];
+// Three more like XOM: enough settled calls for the pictures to be drawn.
+const drawn = [...priced, ...["CVX", "COP", "OXY"].map((instrument) => call({ instrument, calledAt: "2026-08-12", actualPct: -3.2, benchPct: 2.2, hit: false, settled: true }))];
 const live = call({ instrument: "SECRET", calledAt: "2026-10-08" });
 const all = [...priced, live];
 
@@ -80,13 +82,23 @@ describe("HouseRecordBody", () => {
     show(priced);
     // NVDA +21.4 and XOM −3.2 against +6.1 and +2.2; the property call is in neither side.
     expect(screen.getByText(/The names it called moved/).textContent).toMatch(/moved \+9\.1% on average; the S&P\s500 moved \+4\.2%/);
-    expect(screen.getByText(/2 calls, \$20,000 in all/)).toBeTruthy();
+  });
+
+  it("draws nothing for a handful of calls, whichever way they went", () => {
+    show(priced);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(table()).toBeTruthy();
+  });
+
+  it("draws the settled calls that have a comparison, and says which don't", () => {
+    show(drawn);
+    expect(screen.getByText(/5 calls, \$50,000 in all/)).toBeTruthy();
     expect(screen.getByText(/1 property call isn't drawn/)).toBeTruthy();
   });
 
   it("gives the picture a text alternative that points at the table", () => {
-    show(priced);
-    expect(screen.getByRole("img", { name: /2 settled calls placed by how each finished against the S&P 500.*1 ahead, 1 behind.*listed in the table/ })).toBeTruthy();
+    show(drawn);
+    expect(screen.getByRole("img", { name: /5 settled calls placed by how each finished against the S&P 500.*1 ahead, 4 behind.*listed in the table/ })).toBeTruthy();
   });
 
   it("says plainly when the record isn't live, and never shows another account's calls", () => {

@@ -10,6 +10,9 @@ import s from "./Record.module.css";
 // The two pictures, shared by the Record tab and the public page: every settled
 // call as a dot, and what $10,000 in each would have become.
 
+/** Fewer dots than this is not a picture of anything. The table has them all. */
+const MIN_DOTS = 5;
+
 export function RecordPicture<T extends GradableCall>({ calls, undrawn = 0, onOpen }: {
   /** Settled calls that have an S&P 500 comparison (`view.benched`), keyed. */
   calls: SwarmCall<T>[];
@@ -20,13 +23,13 @@ export function RecordPicture<T extends GradableCall>({ calls, undrawn = 0, onOp
   const series = useMemo(() => buildValueSeries(calls.map((c) => c.call)), [calls]);
   const last = series[series.length - 1];
   const falls = calls.some((c) => expectedDirection(c.call.action) === -1);
-  if (!calls.length) return null;
+  if (calls.length < MIN_DOTS) return null;
 
   return (
     <>
       <section className="section" aria-labelledby="swarm-title">
         <div>
-          <h2 id="swarm-title" className="section-title">{calls.length === 1 ? "The settled call" : "Every settled call"} vs the S&amp;P&nbsp;500</h2>
+          <h2 id="swarm-title" className="section-title">Every settled call vs the S&amp;P&nbsp;500</h2>
           <p className={s.caption}>
             Each dot is a call. Filled went the way it said, hollow didn&apos;t.
             {falls ? " A call to avoid or sell is right when the price falls, so a good one sits on the left." : ""}
