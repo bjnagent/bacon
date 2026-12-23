@@ -121,7 +121,7 @@ function moversBlock(title: string, rows: Mover[]): string {
 }
 
 function standingBlock(ideas: StandingIdea[]): string {
-  return "STANDING IDEAS (from your last brief; the reader already has these. For each, keep it only if something changed and say what, change the call and say why, or leave it out):\n"
+  return "LAST BRIEF (ideas the reader has already seen. For each, keep it only if something changed and say what, change the call and say why, or leave it out without mentioning it):\n"
     + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, first flagged ${shortDate(o.firstFlagged)}, carried by ${o.run} brief${o.run === 1 ? "" : "s"} in a row${o.since != null && o.asOf ? `; price ${signedPct(o.since)} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}`).join("\n");
 }
 
