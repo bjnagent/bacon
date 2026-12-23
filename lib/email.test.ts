@@ -67,9 +67,9 @@ describe("briefEmail", () => {
 describe("killEmail", () => {
   it("names the idea and hedges, because the check reads the open web", () => {
     const m = killEmail([{ ticker: "CCJ", why: "<b>Restart</b> moved up." }], "d");
-    expect(m.subject).toBe("CCJ may have hit its kill condition");
+    expect(m.subject).toBe("CCJ looks wrong now");
     expect(m.html).not.toContain("<b>Restart");
-    expect(killEmail([{ ticker: "—", name: "Copper", why: "a" }, { ticker: "FRO", why: "b" }], "d").subject).toBe("2 ideas may have hit their kill conditions");
+    expect(killEmail([{ ticker: "—", name: "Copper", why: "a" }, { ticker: "FRO", why: "b" }], "d").subject).toBe("2 ideas look wrong now");
   });
 });
 

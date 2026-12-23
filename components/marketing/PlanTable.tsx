@@ -9,8 +9,8 @@ import { IconCheck, IconMinus } from "./icons";
 import { SIGN_UP } from "./site";
 import s from "./PlanTable.module.css";
 
-// The plans, as one ruled table: the short version on the landing page and the
-// complete one on /pricing. Every price, allowance and tick is read from
+// The plans: a card each on the landing page, and everything in one table on
+// /pricing. Every price, allowance and tick is read from
 // lib/plans, the same catalog the paywall shows and the server enforces, so
 // neither page can drift from what people are charged or allowed.
 //
@@ -40,7 +40,7 @@ export const METER_HELP: Record<Meter, string> = {
 const FEATURE_HELP: Record<Feature, string> = {
   house_brief: "One brief a day, the same for everyone who reads it.",
   personal_brief: "Written overnight from the names and themes you follow.",
-  kill_watch: "Checks every day whether the thing that would kill an idea has happened.",
+  kill_watch: "Each idea says what would prove it wrong. Bacon checks for that every day.",
   email_brief: "Your brief in your inbox.",
   push_alerts: "On your iPhone, when an idea breaks or a price you set is reached.",
   debate: "The strongest case for an idea and the strongest case against it.",
@@ -75,6 +75,32 @@ function Line({ label, help, cell }: { label: string; help?: string; cell: (id: 
 
 function Group({ children }: { children: ReactNode }) {
   return <tr role="row" className={s.group}><th role="columnheader" colSpan={PLAN_ORDER.length + 1} scope="colgroup">{children}</th></tr>;
+}
+
+/** The short version, on the landing page: a card each, with what you get in a few lines. */
+export function PlanCards() {
+  return (
+    <ul className={s.cards}>
+      {PLAN_ORDER.map((id) => {
+        const p = PLANS[id];
+        const lines = [
+          planHas(id, "personal_brief") ? "A morning brief written for you" : "The shared morning brief",
+          `Follow ${p.watchlistMax} names`,
+          `${p.limits.analysis} ${METER_LABEL.analysis.many} a month`,
+          `${p.limits.chat} ${METER_LABEL.chat.many} a month`,
+          ...(planHas(id, "kill_watch") ? ["A warning when an idea breaks"] : []),
+        ];
+        return (
+          <li key={id} className={s.card} data-pro={id === "pro" || undefined}>
+            <h3>{p.name}</h3>
+            <Price id={id} />
+            <ul>{lines.map((x) => <li key={x}><IconCheck />{x}</li>)}</ul>
+            <Link href={SIGN_UP} className={`ui-btn ui-btn--block ui-btn--lg ${id === "pro" ? "ui-btn--primary" : ""}`}>Start free</Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Both prices are in the HTML; components/marketing/IntervalSwitch hides one. */
@@ -113,10 +139,11 @@ function Price({ id, full }: { id: PlanId; full?: boolean }) {
   );
 }
 
-export function PlanTable({ full }: { full?: boolean }) {
+/** Everything in each plan, on /pricing. */
+export function PlanTable() {
   return (
-    <table role="table" className={s.table} data-full={full || undefined}>
-      <caption className="sr-only">{full ? "Everything in each plan" : "The plans side by side"}</caption>
+    <table role="table" className={s.table} data-full="">
+      <caption className="sr-only">Everything in each plan</caption>
       <colgroup>
         <col className={s.colLabel} />
         {PLAN_ORDER.map((id) => <col key={id} />)}
@@ -130,36 +157,24 @@ export function PlanTable({ full }: { full?: boolean }) {
           <td role="cell" />
           {PLAN_ORDER.map((id) => (
             <td role="cell" key={id} data-pro={id === "pro" || undefined}>
-              <Price id={id} full={full} />
-              {full && (
-                <Link href={SIGN_UP} className={`ui-btn ui-btn--block ${id === "pro" ? "ui-btn--primary" : ""} ${s.cta}`}>
-                  Start free
-                </Link>
-              )}
+              <Price id={id} full />
+              <Link href={SIGN_UP} className={`ui-btn ui-btn--block ${id === "pro" ? "ui-btn--primary" : ""} ${s.cta}`}>
+                Start free
+              </Link>
             </td>
           ))}
         </tr>
       </thead>
-      {full ? (
-        <tbody role="rowgroup">
-          <Group>Every month</Group>
-          {METERS.map((k) => <Line key={k} label={cap(METER_LABEL[k].many)} help={METER_HELP[k]} cell={(id) => count(PLANS[id].limits[k])} />)}
-          <Group>What you follow</Group>
-          <Line label="Names" help="Stocks, funds, currencies and more." cell={(id) => count(PLANS[id].watchlistMax)} />
-          <Line label="Themes" help="Subjects Bacon looks for ideas in overnight." cell={(id) => count(PLANS[id].themesMax)} />
-          <Group>What it does</Group>
-          {FEATURES.map((f) => <Line key={f} label={FEATURE_LABEL[f]} help={FEATURE_HELP[f]} cell={(id) => <Mark on={planHas(id, f)} />} />)}
-          <Line label="The public record" help="Every graded call. No account needed." cell={() => <Mark on />} />
-        </tbody>
-      ) : (
-        <tbody role="rowgroup">
-          <Line label="Morning brief" help="Yours is written from the names and themes you follow." cell={(id) => (planHas(id, "personal_brief") ? "Yours" : "Shared")} />
-          <Line label="Names you follow" cell={(id) => count(PLANS[id].watchlistMax)} />
-          <Line label={`${cap(METER_LABEL.analysis.many)} a month`} help={METER_HELP.analysis} cell={(id) => count(PLANS[id].limits.analysis)} />
-          <Line label={`${cap(METER_LABEL.chat.many)} a month`} cell={(id) => count(PLANS[id].limits.chat)} />
-          <Line label="A warning when an idea breaks" help={FEATURE_HELP.kill_watch} cell={(id) => <Mark on={planHas(id, "kill_watch")} />} />
-        </tbody>
-      )}
+      <tbody role="rowgroup">
+        <Group>Every month</Group>
+        {METERS.map((k) => <Line key={k} label={cap(METER_LABEL[k].many)} help={METER_HELP[k]} cell={(id) => count(PLANS[id].limits[k])} />)}
+        <Group>What you follow</Group>
+        <Line label="Names" help="Stocks, funds, currencies and more." cell={(id) => count(PLANS[id].watchlistMax)} />
+        <Line label="Themes" help="Subjects Bacon looks for ideas in overnight." cell={(id) => count(PLANS[id].themesMax)} />
+        <Group>What it does</Group>
+        {FEATURES.map((f) => <Line key={f} label={FEATURE_LABEL[f]} help={FEATURE_HELP[f]} cell={(id) => <Mark on={planHas(id, f)} />} />)}
+        <Line label="The public record" help="Every graded call. No account needed." cell={() => <Mark on />} />
+      </tbody>
     </table>
   );
 }

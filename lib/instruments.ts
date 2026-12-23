@@ -276,7 +276,7 @@ const DASHES = /^[\s\-–—.]*$/;
 function tidy(s: string): string {
   return s.toUpperCase().replace(/\s+/g, " ").replace(/^\$+/, "").replace(/\s*\/\s*/g, "/")
     .replace(/^(SPOT|FRONT-MONTH|FRONT MONTH)\s+/, "")
-    .replace(/\s+(FUTURES?|SPOT|PRICES?|CONTRACTS?|FRONT[- ]MONTH)$/, "")
+    .replace(/\s+(FUTURES?|SPOT|PRICES?|CONTRACTS?|FRONT[- ]MONTH|LONGS?|LONG POSITIONS?|EXPOSURE)$/, "")
     .trim();
 }
 

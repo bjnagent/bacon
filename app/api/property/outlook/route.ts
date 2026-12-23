@@ -10,6 +10,7 @@ import { recordCalls, getCalibrationMemo, getInstrumentMemo } from "@/lib/calls"
 import { textStreamResponse } from "@/lib/streamRoute";
 import { withinQuota, QUOTA_MESSAGE } from "@/lib/quota";
 import { orNull } from "@/lib/log";
+import { raceAbort } from "@/lib/raceAbort";
 
 export const maxDuration = 300;
 
@@ -34,11 +35,6 @@ export async function POST(req: Request) {
 
   // raceAbort cancels the Grok call when its 12s deadline loses, instead of
   // leaving a 45s X-search running and billed for a discarded result.
-  const raceAbort = <T,>(make: (signal: AbortSignal) => Promise<T>, ms: number, fallback: T): Promise<T> => {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
-    return make(ctrl.signal).catch(() => fallback).finally(() => clearTimeout(timer));
-  };
   const [series, pulse, calibration, instrumentMemo] = await Promise.all([
     getPropertySeries(sb, market.key).catch(orNull(`property series ${market.key}`)),
     raceAbort((signal) => communityPulse([market.label], `${market.country === "SG" ? "Singapore" : "Australia"} property market`, signal, { route: "property", userId: user.id }), 12_000, null),

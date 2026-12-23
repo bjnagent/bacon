@@ -1,8 +1,8 @@
 /* Model prose in the chat. Comfortable reading measure; lists and tables are
    the shapes the prompt produces most, so they get real spacing. */
 .md {
-  font-size: 16px;
-  line-height: 1.53;
+  font-size: 16.5px;
+  line-height: 1.5;
   color: var(--text);
   overflow-wrap: anywhere;
   min-width: 0;
@@ -50,16 +50,14 @@
 .md a {
   color: var(--text);
   text-decoration: underline;
-  text-decoration-color: var(--yolk);
-  text-decoration-thickness: 2px;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
 }
-.md a:hover { text-decoration-color: currentColor; }
 
 .table {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border-top: 2px solid var(--rule);
 }
 .table table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: normal; }
 .table th, .table td { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }

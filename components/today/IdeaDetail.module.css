@@ -1,0 +1,37 @@
+.detail { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+.head { display: flex; align-items: center; gap: 15px; }
+.who { min-width: 0; }
+.title { font-size: 30px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.08; text-wrap: balance; }
+.sub { margin-top: 3px; font-size: 15px; color: var(--text-2); }
+.quote { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 11px; margin-bottom: 6px; font-size: 18px; }
+.big { font-size: 32px; font-weight: 750; letter-spacing: -0.015em; }
+.asof { font-size: 14.5px; color: var(--text-3); }
+
+.case { display: flex; flex-direction: column; gap: 11px; }
+.tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; font-size: 15px; color: var(--text-2); }
+.thesis { font-size: 19px; line-height: 1.45; }
+
+.h { font-size: 21px; font-weight: 750; letter-spacing: -0.01em; margin-bottom: 11px; }
+.signals { display: flex; flex-direction: column; gap: 11px; font-size: 16px; line-height: 1.45; }
+.signals li { position: relative; padding-left: 24px; }
+.signals li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--yolk); box-shadow: 0 0 0 1.5px var(--text); }
+
+.tests { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.tests section { padding: 16px 18px 18px; border-radius: 18px; background: var(--surface-2); font-size: 15.5px; line-height: 1.42; }
+.tests h3 { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; font-size: 18px; font-weight: 750; }
+.tests svg { width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: var(--yolk); color: var(--on-yolk); stroke-width: 3.2; }
+.tests [data-wrong] svg { background: var(--text); color: var(--surface); }
+
+.plan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.figure { padding: 14px 18px 16px; border-radius: 18px; background: var(--surface-2); }
+.figure[data-long] { grid-column: 1 / -1; }
+.figure dt { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.figure strong { display: block; font-family: var(--font-display); font-size: 21px; font-weight: 700; line-height: 1.2; margin-top: 2px; }
+.figure span { display: block; margin-top: 5px; font-size: 14.5px; line-height: 1.4; color: var(--text-2); }
+
+.trigger { display: flex; gap: 11px; padding: 14px 16px; border-radius: 18px; background: var(--surface-2); font-size: 15.5px; line-height: 1.4; }
+.trigger svg { width: 20px; height: 20px; flex-shrink: 0; margin-top: 1px; }
+.trigger[data-tone="neg"] { background: var(--neg-soft); }
+.trigger[data-tone="neg"] svg { color: var(--neg); }
+
+.actions { display: flex; align-items: center; gap: 9px; }

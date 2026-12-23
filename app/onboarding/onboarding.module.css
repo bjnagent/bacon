@@ -16,8 +16,8 @@
 .count { font-size: 14px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .skip { min-width: 44px; min-height: 56px; text-align: right; font-weight: 650; font-size: 15px; color: var(--text-2); }
 .skip:hover { color: var(--text); }
-.progress { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-.progress span { height: 5px; background: var(--surface-3); transition: background var(--dur-2); }
+.progress { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.progress span { height: 8px; border-radius: 4px; background: var(--surface-3); transition: background var(--dur-2); }
 .progress [data-state="done"] { background: var(--text); }
 .progress [data-state="now"] { background: var(--yolk); }
 
@@ -25,7 +25,7 @@
 @media (min-width: 900px) { .main { padding-top: 64px; } }
 
 .step { display: flex; flex-direction: column; animation: ui-enter var(--dur-3) var(--ease); }
-.title { font-size: clamp(32px, 8.6vw, 46px); font-weight: 790; font-stretch: 110%; letter-spacing: -0.03em; line-height: 1.02; text-wrap: balance; outline: none; }
+.title { font-size: clamp(34px, 9vw, 48px); font-weight: 850; letter-spacing: -0.025em; line-height: 1.02; text-wrap: balance; outline: none; }
 .sub { margin-top: 10px; color: var(--text-2); font-size: 17.5px; line-height: 1.45; max-width: 44ch; text-wrap: pretty; }
 
 .body { display: flex; flex-direction: column; gap: 18px; margin-top: 26px; }
@@ -37,25 +37,31 @@
 
 .fieldError { color: var(--neg); font-size: 14px; font-weight: 560; margin-top: -8px; }
 
-.groupLabel { font-size: 17px; font-weight: 720; font-stretch: 104%; letter-spacing: -0.008em; margin-top: 8px; margin-bottom: -9px; }
+.groupLabel { font-size: 20px; font-weight: 750; letter-spacing: -0.008em; margin-top: 8px; margin-bottom: -9px; }
 
-/* Things to follow, as ruled rows in two columns. */
-.picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; border-top: 2px solid var(--rule); }
+/* Things to follow: a tile each, yolk when picked. */
+.picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 @media (max-width: 479px) { .picks[data-long] { grid-template-columns: minmax(0, 1fr); } }
 .pick {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 50px; padding: 8px 8px 8px 0;
-  border-bottom: 1px solid var(--border); text-align: left; font-size: 16px; font-weight: 600; line-height: 1.25;
-  transition: background var(--dur-1), box-shadow var(--dur-1), padding var(--dur-1);
+  display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px 10px 11px; border-radius: 20px;
+  background: var(--surface); text-align: left; font-size: 17px; font-weight: 650; line-height: 1.2;
+  transition: background var(--dur-1), transform var(--dur-1);
 }
-.pick svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--text-3); }
-.pick:hover svg { color: var(--text); }
-.pickName { min-width: 0; overflow-wrap: anywhere; }
-.pick[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 5px 0 0 var(--yolk); padding-left: 15px; }
-.pick[aria-pressed="true"] svg { color: var(--text); }
+/* Two to a row on a phone leaves little room for a name: the plus moves to the corner. */
+@media (max-width: 479px) {
+  .picks:not([data-long]) .pick { position: relative; gap: 10px; padding-right: 10px; }
+  .picks:not([data-long]) .pick > svg { position: absolute; top: 8px; right: 8px; width: 16px; height: 16px; }
+  .picks:not([data-long]) .pickName { padding-right: 6px; font-size: 16.5px; }
+}
+.pick:active { transform: scale(0.98); }
+.pick > svg { width: 20px; height: 20px; flex-shrink: 0; margin-left: auto; color: var(--text-3); }
+.pickName { min-width: 0; overflow-wrap: break-word; }
+.pick[aria-pressed="true"] { background: var(--yolk); color: var(--on-yolk); }
+.pick[aria-pressed="true"] > svg { color: inherit; stroke-width: 3; }
 
-.setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 0; border-top: 2px solid var(--rule); border-bottom: 1px solid var(--border); }
-.setting h2 { font-size: 17px; font-weight: 660; line-height: 1.3; }
-.setting p { margin-top: 2px; font-size: 14.5px; line-height: 1.42; color: var(--text-2); }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 22px; border-radius: 24px; background: var(--surface); }
+.setting h2 { font-size: 20px; font-weight: 750; line-height: 1.3; }
+.setting p { margin-top: 2px; font-size: 15.5px; line-height: 1.42; color: var(--text-2); }
 .aside { font-size: 15px; line-height: 1.5; color: var(--text-2); max-width: 56ch; }
 
 .notice { margin-top: 18px; }

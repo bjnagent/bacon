@@ -1,28 +1,24 @@
-/* The market strip sits on the very top edge; the lead follows close under it. */
-.top { display: flex; flex-direction: column; gap: 24px; margin-top: -26px; }
-.back { margin: 0 0 8px -12px; }
+.top { display: flex; flex-direction: column; gap: 16px; }
+.back { margin: 0 0 8px -14px; }
 .calloutActions { margin-top: 10px; }
 
-.skel { border-top: 2px solid var(--rule); }
-.skel > div { padding: 14px 0; border-bottom: 1px solid var(--border); }
-.skel > div > div { max-width: 420px; }
-
-.foot { display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-sm); color: var(--text-3); line-height: 1.5; max-width: 78ch; }
-
-/* Data check: a quiet line that opens. */
-.dc summary { cursor: pointer; font-weight: 600; color: var(--text-2); list-style-position: inside; }
-.dc summary:hover { color: var(--text); }
-.dc ul { margin: 8px 0 0; display: flex; flex-direction: column; gap: 5px; }
-.dc li strong { color: var(--text); font-weight: 650; }
+/* Ideas on the left; what you follow and the headlines beside them. */
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 34px 28px; align-items: start; }
+.main, .rail { display: flex; flex-direction: column; gap: 34px; min-width: 0; }
+@media (max-width: 1159px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 760px) and (max-width: 1159px) { .rail { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; } .rail > :only-child { grid-column: 1 / -1; } }
+.foot { font-size: 14px; color: var(--text-3); line-height: 1.5; max-width: 72ch; }
 
 /* First run: the example, unmistakably labelled. */
-.example { display: flex; flex-direction: column; gap: 26px; }
-.exampleTop { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; background: var(--lead-bg); color: var(--lead-text); border-radius: var(--r-lg); padding: 28px 30px 30px; }
-.exampleTop h1 { color: var(--lead-ink); font-size: 36px; line-height: 1.08; font-weight: 780; font-stretch: 107%; letter-spacing: -0.02em; text-wrap: balance; }
-.exampleTop p { max-width: 58ch; font-size: 16.5px; }
+.exampleTop { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; background: var(--lead-bg); color: var(--lead-text); border-radius: 30px; padding: 36px; }
+.exampleTop h1 { color: var(--lead-ink); font-size: clamp(38px, 3.9vw, 52px); line-height: 1.02; font-weight: 800; letter-spacing: -0.02em; text-wrap: balance; max-width: 18ch; }
+.exampleTop p { max-width: 48ch; font-size: 17.5px; }
+.themes { padding: 22px var(--pad); border-radius: 26px; background: var(--surface); }
+.themes h2 { font-size: 20px; font-weight: 720; }
+.themes p { margin: 4px 0 14px; color: var(--text-2); }
+.themes div { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @media (max-width: 899px) {
-  .top { margin-top: 0; gap: 0; }
-  .exampleTop { border-radius: 0; margin: 0 calc(-1 * var(--gutter)); padding: 20px var(--gutter) 24px; }
-  .exampleTop h1 { font-size: 30px; }
+  .exampleTop { border-radius: 0 0 30px 30px; margin: 0 calc(-1 * var(--gutter)); padding: 10px var(--gutter) 78px; }
+  .exampleTop h1 { font-size: 37px; }
 }

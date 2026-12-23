@@ -233,7 +233,7 @@ const BRIEF_STANDING = `STANDING IDEAS
 - Do not repeat an unchanged idea to fill a slot, and do not bring it back under another name or ticker.`;
 
 const BRIEF_WRITING = `HOW TO WRITE
-- For a smart reader who does not work in finance. Short, plain sentences. If a term needs explaining, use a plainer one.
+- For a smart reader who does not work in finance, on a phone, over breakfast. Short, plain sentences, the main point first. If a term needs explaining, use a plainer one.
 - Respect every word limit. They are ceilings, not targets.
 - No jargon in the output: not "second-order", "toll-taker", "convergence", "tape", "risk-on", "beta", "catalyst path", "re-rate".
 - No dashes or colons strung together, no brackets full of qualifiers, no slashes joining several names.`;
@@ -246,7 +246,7 @@ const BRIEF_WRITING = `HOW TO WRITE
 function briefFormat(advice: boolean): string {
   return `OUTPUT, exactly this:
 ===HEADLINE===
-<one plain sentence, 14 words at most: the day's read>
+<one plain sentence, 10 words at most: the one thing that matters today. Say what happened to what, not a theme>
 ===READ===
 <45 words at most: what the signals add up to, and what changed since the last brief>
 @@OPP@@
@@ -382,9 +382,9 @@ export function trackingUpdatePrompt(): string {
 
 Output ONLY in this exact format:
 ===UPDATE===
-<1-2 sentences on the most notable recent developments. If nothing notable, say so plainly.>
+<2 short, plain sentences, 45 words at most in all: the most notable recent developments, the biggest first, with dates. If nothing notable, say so plainly.>
 ===WATCH===
-<one line: the specific next catalyst or thing to watch>
+<one plain line, 16 words at most: the next event to watch, with its date if known>
 ===LEAN===
 <one of exactly: Constructive | Mixed | Cautious | Limited-data> — <3 to 6 word reason grounded in the update>`;
 }
@@ -394,6 +394,8 @@ export function newsPrompt(source: string, focus: string): string {
   const foc = focus ? `Focus on this topic/sector where possible: ${focus}.` : "Cover the most market-moving items across the market.";
   return `You are BACON's market news desk for a serious individual investor. Using web_search, surface the most important CURRENT business & markets headlines. ${src} ${foc}
 
+Write for someone who follows the market but does not work in it. Name the company in every headline that is about one ("GM joins the S&P 100", never "an automaker joins an index"), and put the number in when there is one. Short, plain words: no "amid", "re-pricing", "headwinds", "multi-week".
+
 CRITICAL: Paraphrase every headline in your OWN neutral words — do NOT reproduce any outlet's exact headline text or any article sentences. Keep any direct quotation under a few words and rare. Always attribute the outlet. This is information, NOT advice; the reader verifies at the source.
 
 Prioritize market-moving items: earnings/guidance, M&A, regulation/policy, macro & central banks, analyst upgrades/downgrades, major product/supply news, notable insider or institutional moves. For each item, identify the single most directly implicated ticker/asset if there is a clear one (else "—").
@@ -402,9 +404,9 @@ Surface 8 to 12 items, most recent and most material first. Output ONLY in this 
 ===INTRO===
 <one line: what was scanned and roughly how fresh>
 @@ITEM@@
-head: <paraphrased headline in your own words>
+head: <the news in your own words, 14 words at most, naming the company>
 source: <outlet>
-why: <one line: why it matters to an investor>
+why: <one plain sentence, 18 words at most: what it could do to the price, and why>
 ticker: <single most-implicated symbol, or —>
 class: <Equity / ETF / FX / Crypto / Commodity / Bond, or —>
 signal: <short tag: Earnings / Guidance / M&A / Macro / Regulatory / Upgrade / Downgrade / Product / Flows / Insider>

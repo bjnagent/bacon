@@ -111,7 +111,7 @@ export default function PaywallSheet() {
           ))}
         </tbody>
       </table>
-      <p className={s.fine}>Dives, tests, messages, briefs and refreshes are counted each calendar month.</p>
+      <p className={s.fine}>Reports, tests, messages, briefs and refreshes are counted each calendar month.</p>
 
       <h3 className={s.both}>Both plans include</h3>
       <ul className={s.shared}>

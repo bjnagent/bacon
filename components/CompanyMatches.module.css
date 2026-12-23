@@ -1,8 +1,9 @@
-.list { list-style: none; margin: var(--s-2) 0 0; padding: 0; border-top: 2px solid var(--text); }
+.list { list-style: none; margin: var(--s-2) 0 0; padding: 0; border-radius: var(--r-lg); background: var(--surface-2); overflow: hidden; }
+.list li + li { border-top: 1px solid var(--border); }
 .row {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); width: 100%; min-height: 48px;
-  padding: 0 var(--s-1); text-align: left; border-bottom: 1px solid var(--border); transition: background var(--dur-1);
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px;
+  padding: 10px 14px 10px 12px; text-align: left; transition: background var(--dur-1);
 }
-.row:hover { background: var(--surface-2); }
-.row svg { width: 18px; height: 18px; flex: none; color: var(--text-3); }
-.name { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-weight: 650; }
+.row:hover { background: var(--surface-3); }
+.row > svg { width: 20px; height: 20px; flex: none; margin-left: auto; color: var(--text-2); }
+.name { display: flex; flex-direction: column; min-width: 0; font-size: 16px; font-weight: 650; line-height: 1.3; }

@@ -2,12 +2,11 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { CircleAlert, Search } from "lucide-react";
-import { Button, Callout, Move, PriceText, Section, Skeleton } from "@/components/ui";
+import { AssetTile, Button, Callout, DayMove, PriceText, Section, Skeleton } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
 import { FINE_POINTER } from "@/components/chat/useMedia";
-import { ago } from "@/components/today/brief";
-import { useNow } from "@/components/today/useNow";
+import { standing } from "@/components/today/brief";
 import { useApi } from "@/lib/client/api";
 import { useCompanies } from "@/lib/client/companies";
 import { refreshSeries, useSeries } from "@/lib/client/market";
@@ -15,26 +14,22 @@ import { shortName, tickerTag } from "@/lib/displayName";
 import { relTime } from "@/lib/lenses";
 import type { DailyBriefResponse, PriceSeries } from "@/lib/marketTypes";
 import type { AnalysisListItem } from "@/lib/analysisStore";
-import { useAllowance } from "./useAllowance";
 import { verdictWord } from "./model";
 import { identify, lookUp, tagFor, typedName, type Known } from "./name";
 import { useMedia } from "./useMedia";
 import s from "./LookUp.module.css";
 
 const STALE_MS = 2 * 60_000;
-/** One of each kind, so the breadth is obvious without a sentence about it. */
-const EXAMPLES: [string, string, string][] = [["NVDA", "NVDA", "Equity / Stock"], ["Gold", "GC=F", "Commodity"], ["USD/JPY", "USD/JPY", "FX / Currency pair"], ["Bitcoin", "BTC", "Crypto"]];
+/** One tap away before anything is typed: names most people know, one of each kind. */
+const POPULAR: [name: string, symbol: string, cls: string][] = [
+  ["Nvidia", "NVDA", "Equity / Stock"], ["Apple", "AAPL", "Equity / Stock"], ["Tesla", "TSLA", "Equity / Stock"], ["Bitcoin", "BTC", "Crypto"],
+  ["Gold", "GC=F", "Commodity"], ["S&P 500", "SPY", "ETF / Fund"], ["Oil", "CL=F", "Commodity"], ["USD/JPY", "USD/JPY", "FX / Currency pair"],
+];
 
 /** Price and move, or nothing: a name we can't price gets no figure. */
 function Price({ series }: { series: PriceSeries | null }) {
   if (!series) return null;
-  const rate = series.kind === "rate";
-  return (
-    <span className={s.px}>
-      <PriceText series={series} className={s.last} />
-      <Move value={rate ? series.change : series.changePct} unit={rate ? "pt" : "%"} />
-    </span>
-  );
+  return <span className={s.px}><PriceText series={series} className={s.last} /><DayMove series={series} /></span>;
 }
 
 const Spark = ({ series }: { series: PriceSeries | null }) => (series ? <Sparkline points={series.points} width={64} height={30} /> : null);
@@ -47,8 +42,6 @@ export default function LookUp({ active, version, onOpen }: {
   onOpen: (item: AnalysisListItem) => void;
 }) {
   const app = useApp();
-  const now = useNow();
-  const allowance = useAllowance();
   const fine = useMedia(FINE_POINTER);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -85,7 +78,7 @@ export default function LookUp({ active, version, onOpen }: {
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const known = useMemo<Known[]>(() => [
-    ...app.watchlist.map((w) => ({ symbol: w.symbol, cls: w.asset_class, name: "", from: "You track it" })),
+    ...app.watchlist.map((w) => ({ symbol: w.symbol, cls: w.asset_class, name: w.name ?? "", from: "Following" })),
     ...ideas.filter((o) => o.symbol || o.ticker).map((o) => ({ symbol: o.symbol || o.ticker, cls: o.cls, name: o.name, from: "In today’s brief" })),
     ...items.map((it) => ({ symbol: it.symbol, cls: it.asset_class, name: typedName(it), from: "Analyzed before" })),
   ], [app.watchlist, ideas, items]);
@@ -100,7 +93,7 @@ export default function LookUp({ active, version, onOpen }: {
     return () => clearTimeout(t);
   }, [query]);
   const symbols = useMemo(() => [
-    ...rows.map((r) => r.id.priceKey), ...ideas.map((o) => o.symbol), ...app.watchlist.map((w) => identify(w.symbol, [{ cls: w.asset_class, sure: true }]).priceKey),
+    ...POPULAR.map(([, sym]) => sym), ...rows.map((r) => r.id.priceKey), ...ideas.map((o) => o.symbol), ...app.watchlist.map((w) => identify(w.symbol, [{ cls: w.asset_class, sure: true }]).priceKey),
   ], [rows, ideas, app.watchlist]);
   const prices = useSeries(symbols);
   const typedKeys = useMemo(() => (typed === query ? options.slice(0, 3).map((o) => o.priceKey) : []), [typed, query, options]);
@@ -131,15 +124,15 @@ export default function LookUp({ active, version, onOpen }: {
   return (
     <div className="page">
       <div>
-        <h1 className="sr-only">Look up</h1>
-        <form role="search" onSubmit={submit} className={s.find}>
-          <label htmlFor={`${listId}-q`} className={s.label}>Look up any stock, fund, currency, crypto or commodity</label>
+        <h1 className={`page-title ${s.title}`}>Search</h1>
+        <form role="search" onSubmit={submit}>
+          <label htmlFor={`${listId}-q`} className="sr-only">Company, ticker, coin, currency or commodity</label>
           <div className={s.line}>
             <Search aria-hidden="true" />
             <input
               ref={inputRef} id={`${listId}-q`} className={s.input} type="search" inputMode="search" enterKeyHint="go"
-              autoComplete="off" autoCorrect="off" autoCapitalize="characters" spellCheck={false}
-              placeholder="Ticker or name" value={query} maxLength={60}
+              autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
+              placeholder="Try Nike, BTC or gold" value={query} maxLength={60}
               role="combobox" aria-expanded={typing} aria-controls={listId} aria-autocomplete="list"
               aria-activedescendant={typing && options[pos] ? `${listId}-${pos}` : undefined}
               onChange={(e) => { setQuery(e.target.value); setAt(0); }} onKeyDown={onKey}
@@ -160,6 +153,7 @@ export default function LookUp({ active, version, onOpen }: {
                   key={o.id} id={`${listId}-${i}`} role="option" aria-selected={i === pos} className={s.row} data-bare={!series || undefined}
                   onPointerEnter={(e) => { if (e.pointerType === "mouse") setAt(i); }} onMouseDown={(e) => e.preventDefault()} onClick={() => go(o)}
                 >
+                  <AssetTile symbol={o.symbol} cls={o.cls} name={o.title} />
                   <span className={s.what}><span className={s.name}>{o.title}</span><span className={s.sub}>{o.guess && !series && !waiting ? "No price found under this ticker" : o.sub}</span></span>
                   <Spark series={series} />
                   <Price series={series} />
@@ -168,23 +162,28 @@ export default function LookUp({ active, version, onOpen }: {
             })}
           </div>
         ) : (
-          <p className={s.hint}>
-            {recent.data && !items.length
-              ? EXAMPLES.map(([label, sym, cls]) => <button key={sym} type="button" onClick={() => go({ symbol: sym, cls })}>{label}</button>)
-              : allowance
-                ? <>Opening a name is free. {allowance.out ? `You’ve used all ${allowance.limit} full analyses this month.` : `${allowance.left} of ${allowance.limit} full analyses left this month.`}{" "}{allowance.low && <button type="button" onClick={allowance.upgrade}>Get more</button>}</>
-                : "Opening a name is free."}
-          </p>
+          <div className={s.popular} role="group" aria-label="Popular">
+            {POPULAR.map(([label, sym, cls]) => {
+              const series = prices.get(sym);
+              return (
+                <button key={sym} type="button" onClick={() => go({ symbol: sym, cls })}>
+                  <AssetTile symbol={sym} cls={cls} name={label} size={40} />
+                  <span className={s.popName}>{label}</span>
+                  {series ? <DayMove series={series} /> : <span className={s.sub}>&nbsp;</span>}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 
       {!typing && (
         <div className={s.cols} data-both={(showRecent && ideas.length > 0) || undefined}>
           {showRecent && (
-            <Section title="Recent" sub="Full analyses you’ve run. Opening one again is free.">
+            <Section title="Your reports">
               {recent.error && !recent.data ? (
                 <Callout tone="neg" icon={<CircleAlert />}>
-                  <strong>Couldn’t load your recent names.</strong> {recent.error.message}
+                  <strong>Couldn’t load your reports.</strong> {recent.error.message}
                   <div className={s.after}><Button size="sm" onClick={() => void recent.refresh()}>Try again</Button></div>
                 </Callout>
               ) : !recent.data ? (
@@ -195,10 +194,11 @@ export default function LookUp({ active, version, onOpen }: {
                 <div className={s.rows}>
                   {rows.map(({ it, id }) => {
                     const series = prices.get(id.priceKey);
-                    const title = id.name || typedName(it) || id.title;
+                    const title = id.name || it.company || typedName(it) || id.title;
                     const tag = tagFor(id, title);
                     return (
                       <button key={it.id} type="button" className={s.row} data-bare={!series || undefined} onClick={() => onOpen(it)}>
+                        <AssetTile symbol={it.symbol} cls={it.asset_class} name={title} />
                         <span className={s.what}>
                           <span className={s.name}>{title}{tag && <span className={`ui-ticker ${s.tick}`}>{tag}</span>}</span>
                           <span className={s.sub}><strong>{verdictWord(it)}</strong>, {relTime(it.created_at)}</span>
@@ -213,7 +213,7 @@ export default function LookUp({ active, version, onOpen }: {
             </Section>
           )}
           {ideas.length > 0 && (
-            <Section title="In today’s brief" sub={briefApi.data?.brief?.generatedAt ? `Written ${ago(briefApi.data.brief.generatedAt, now)}` : undefined}>
+            <Section title="Today’s ideas">
               <div className={s.rows}>
                 {ideas.map((o) => {
                   const series = prices.get(o.symbol);
@@ -222,9 +222,10 @@ export default function LookUp({ active, version, onOpen }: {
                   const tag = tickerTag(o.ticker, title);
                   return (
                     <button key={o.id} type="button" className={s.row} data-bare={!series || undefined} onClick={() => app.openName(sym, o.cls)}>
+                      <AssetTile symbol={o.symbol ?? o.ticker} cls={o.cls} name={title} />
                       <span className={s.what}>
                         <span className={s.name}>{title}{tag && <span className={`ui-ticker ${s.tick}`}>{tag}</span>}</span>
-                        <span className={s.sub}>{o.verb && <strong>{o.verb}</strong>}{o.verb && o.hook ? ", " : ""}{o.hook}</span>
+                        <span className={s.sub}>{o.verb && <strong>{o.verb}</strong>}{o.verb && ", "}{standing(o).toLowerCase()}</span>
                       </span>
                       <Spark series={series} />
                       <Price series={series} />
@@ -236,8 +237,6 @@ export default function LookUp({ active, version, onOpen }: {
           )}
         </div>
       )}
-
-      <p className={s.foot}>Research, not investment advice.</p>
     </div>
   );
 }

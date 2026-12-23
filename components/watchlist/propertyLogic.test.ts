@@ -15,7 +15,7 @@ describe("formatting", () => {
   it("names a market as a place and what it measures", () => {
     expect(marketName("Singapore — HDB resale")).toEqual({ place: "Singapore", kind: "HDB resale" });
     expect(marketTitle("Singapore — private resi.")).toBe("Singapore, private homes");
-    expect(marketTitle("NSW (Sydney) — dwellings")).toBe("NSW (Sydney), dwellings");
+    expect(marketName("NSW (Sydney) — dwellings")).toEqual({ place: "Sydney", kind: "NSW dwellings" });
     expect(marketTitle("Singapore")).toBe("Singapore");
   });
   it("states one quarter for the page only when every market shares it", () => {

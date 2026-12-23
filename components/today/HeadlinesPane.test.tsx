@@ -68,14 +68,14 @@ describe("HeadlinesPane", () => {
     expect(screen.getByText("Software guide disappoints")).toBeTruthy();
   });
 
-  it("opens the name for free, and offers Track and Ask", async () => {
+  it("opens the name for free, and offers Follow and Ask", async () => {
     responses["/api/news"] = { items: [row("Chipmaker lifts outlook", "constructive")] };
     const app = renderPane();
     fireEvent.click(await screen.findByRole("button", { name: /^Chipmaker lifts outlook/ }));
     expect(app.openName).toHaveBeenCalledWith("TSM", "Equity / Stock");
     expect(app.openAnalyze).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Track TSM" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow TSM" }));
     await waitFor(() => expect(app.trackSymbol).toHaveBeenCalledWith("TSM", "Equity / Stock"));
 
     fireEvent.click(screen.getByRole("button", { name: "Ask Bacon about this headline" }));
@@ -87,7 +87,7 @@ describe("HeadlinesPane", () => {
     const app = renderPane();
     fireEvent.click(await screen.findByRole("button", { name: /^Copper output cut/ }));
     expect(app.openName).toHaveBeenCalledWith("HG=F", "Commodity");
-    expect(screen.getByRole("button", { name: "Track Copper" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Follow Copper" })).toBeTruthy();
     expect(document.body.textContent).not.toContain("HG=F");
   });
 
@@ -117,7 +117,7 @@ describe("HeadlinesPane", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Couldn't reach the news sources. Try again.", code: "upstream_failed" }), { status: 502 })));
     renderPane();
     await screen.findByText("Chipmaker lifts outlook");
-    fireEvent.click(screen.getByRole("button", { name: "Get new headlines (uses 1 refresh)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get new headlines" }));
     expect(await screen.findByText(/Couldn’t get new headlines/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     // The cached batch stays on screen.

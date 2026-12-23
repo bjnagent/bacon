@@ -5,25 +5,25 @@
 .svg { display: block; overflow: visible; touch-action: pan-y; }
 .svg[data-open] { cursor: pointer; }
 
-.axis { stroke: var(--rule); stroke-width: 2; }
+.axis { stroke: var(--border-strong); stroke-width: 1.5; }
 .zero { stroke: var(--border-strong); stroke-width: 1; shape-rendering: crispEdges; }
 .tickMark { stroke: var(--border-strong); }
 .tick, .mid, .over, .tag { font-size: 12.5px; }
 .tick, .over { fill: var(--text-3); }
 .mid { fill: var(--text); font-weight: 650; }
 .over { font-weight: 550; }
-.tag { fill: var(--text); font-weight: 650; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.tag { fill: var(--text); font-weight: 650; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
 .lead { stroke: var(--chart-mark); stroke-width: 1; }
 
 .right, .wrong { stroke: var(--chart-line); stroke-width: 1.5; transition: opacity var(--dur-1); }
 .right { fill: var(--chart-line); }
-.wrong { fill: var(--bg); }
+.wrong { fill: var(--surface); }
 .right[data-off], .wrong[data-off] { opacity: 0.38; }
 .now { fill: var(--yolk); }
 
 .read {
   position: absolute; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
   display: flex; flex-direction: column; padding: 7px 11px 8px; border-radius: var(--r-sm);
-  background: var(--text); color: var(--bg); font-size: 13px; line-height: 1.42; font-variant-numeric: tabular-nums; font-stretch: 94%;
+  background: var(--text); color: var(--bg); font-size: 13px; line-height: 1.42; font-variant-numeric: tabular-nums;
 }
 .read strong { font-weight: 700; }

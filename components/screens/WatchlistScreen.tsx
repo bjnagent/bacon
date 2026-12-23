@@ -55,7 +55,7 @@ export default function WatchlistScreen({ active }: { active: boolean }) {
   const noPrices = !prices.loading && keys.length > 0 && keys.every((k) => !prices.get(k));
   const newest = newestCheck([...names, { last_scan_at: names.length ? checkedAt : null }]);
   const subtitle = sub === "property"
-    ? "Singapore and Australia, from official indices published each quarter."
+    ? "Homes in Singapore and Australia, by official index."
     : headerLine({ loaded: app.watchlistLoaded, failed: app.watchlistError, count: names.length, clock, checked: ago(newest, now), noPrices });
   const showAdd = sub === "names" || app.can("property");
 
@@ -64,7 +64,7 @@ export default function WatchlistScreen({ active }: { active: boolean }) {
       <PageHeader
         title="Watchlist"
         subtitle={subtitle}
-        actions={showAdd ? <Button variant="primary" icon={<Plus />} onClick={() => setAdding(sub)}>{sub === "property" ? "Add a property" : "Add a name"}</Button> : undefined}
+        actions={showAdd ? <Button variant="primary" icon={<Plus />} aria-label={sub === "property" ? "Add a property" : "Add"} onClick={() => setAdding(sub)}>Add</Button> : undefined}
       />
 
       <div className={s.frame}>
@@ -85,7 +85,6 @@ export default function WatchlistScreen({ active }: { active: boolean }) {
         )}
       </div>
 
-      <p className="t-caption">Research, not investment advice.</p>
     </div>
   );
 }

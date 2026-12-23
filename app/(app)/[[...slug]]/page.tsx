@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { isAppPath, parsePath } from "@/lib/client/routes";
 
 const TITLES: Record<string, string> = {
-  today: "Today", watchlist: "Watchlist", analyze: "Look up", record: "Track record", account: "Account",
+  today: "Today", watchlist: "Watchlist", analyze: "Search", record: "Record", account: "Account",
 };
 
 function pathOf(slug: string[] | undefined) {

@@ -15,7 +15,7 @@ vi.mock("@/lib/client/api", async (orig) => {
 vi.mock("@/lib/client/paywall", () => ({ openPaywall: vi.fn(), onPaywall: vi.fn(() => () => {}) }));
 
 const NVDA: ChatContext = { kind: "asset", asset: "NVDA", title: "NVDA", sub: "multi-lens analysis" };
-const GENERAL: ChatContext = { kind: "general", title: "Markets & research", sub: "open discussion" };
+const GENERAL: ChatContext = { kind: "general", title: "Ask Bacon" };
 
 function app(over: Partial<AppApi> = {}): AppApi {
   return {
@@ -69,7 +69,7 @@ describe("ChatSheet", () => {
     expect(screen.getByText("NVDA")).toBeTruthy();
     expect(screen.getByText("Multi-lens analysis")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Ask about NVDA" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "What's the strongest bull and bear case?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "What's the best case for it, and against it?" })).toBeTruthy();
     expect(screen.getByText("Research, not investment advice.")).toBeTruthy();
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/chat", { paywall: false }));
   });
@@ -78,12 +78,12 @@ describe("ChatSheet", () => {
     const api = app({ remaining: () => 40 });
     mount({}, api);
     const s = deferredStream();
-    fireEvent.click(screen.getByRole("button", { name: "What's the strongest bull and bear case?" }));
+    fireEvent.click(screen.getByRole("button", { name: "What's the best case for it, and against it?" }));
 
     const [url, body] = vi.mocked(apiStream).mock.calls[0];
     expect(url).toBe("/api/chat");
     const b = body as { messages: unknown[]; context: ChatContext; conversationId: string };
-    expect(b.messages).toEqual([{ role: "user", content: "What's the strongest bull and bear case?" }]);
+    expect(b.messages).toEqual([{ role: "user", content: "What's the best case for it, and against it?" }]);
     expect(b.context).toEqual(NVDA);
     expect(b.conversationId).toMatch(/^[0-9a-f-]{36}$/);
 

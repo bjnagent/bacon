@@ -11,7 +11,7 @@
 }
 .brand {
   display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; min-height: 44px;
-  font-weight: 780; font-stretch: 112%; font-size: 20px; letter-spacing: -0.02em; border-radius: var(--r-sm);
+  font-weight: 780; font-size: 20px; letter-spacing: -0.02em; border-radius: var(--r-sm);
 }
 .col { width: min(400px, 100%); margin: 28px 0 40px; display: flex; flex-direction: column; gap: 22px; }
 .legal { margin-top: auto; font-size: 13px; line-height: 1.5; color: var(--text-3); }
@@ -23,11 +23,11 @@
 @media (min-width: 960px) {
   .aside { display: flex; flex-direction: column; justify-content: flex-end; padding: 56px clamp(40px, 5vw, 80px) 64px; position: sticky; top: 0; height: 100dvh; }
 }
-.big { font-weight: 810; font-stretch: 114%; font-size: clamp(48px, 5.9vw, 92px); line-height: 0.97; letter-spacing: -0.035em; text-wrap: balance; }
+.big { font-weight: 810; font-size: clamp(48px, 5.9vw, 92px); line-height: 0.97; letter-spacing: -0.035em; text-wrap: balance; }
 .small { margin-top: 24px; font-size: 20px; line-height: 1.4; font-weight: 500; max-width: 32em; text-wrap: pretty; }
 
 .head { display: flex; flex-direction: column; gap: 8px; }
-.head h1 { font-size: 36px; line-height: 1.04; font-weight: 780; font-stretch: 109%; letter-spacing: -0.028em; text-wrap: balance; }
+.head h1 { font-size: 36px; line-height: 1.04; font-weight: 780; letter-spacing: -0.028em; text-wrap: balance; }
 .head p { color: var(--text-2); font-size: 16.5px; line-height: 1.48; text-wrap: pretty; }
 .head strong { color: var(--text); font-weight: 680; overflow-wrap: anywhere; }
 

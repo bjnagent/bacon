@@ -5,7 +5,7 @@
 
 .grid { stroke: var(--chart-grid); }
 .zero { stroke: var(--border-strong); }
-.tick { font-size: 12px; fill: var(--text-3); font-variant-numeric: tabular-nums; font-stretch: 90%; }
+.tick { font-size: 12px; fill: var(--text-3); font-variant-numeric: tabular-nums; }
 
 .calls { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .market { fill: none; stroke: var(--chart-mark); stroke-width: 2; stroke-dasharray: 5 5; stroke-linejoin: round; }
@@ -14,12 +14,12 @@
 .name, .nameMarket { font-size: 13px; font-weight: 650; }
 .name { fill: var(--text); }
 .nameMarket { fill: var(--text-2); }
-.sum { font-size: 13.5px; font-variant-numeric: tabular-nums; font-stretch: 90%; font-weight: 550; }
+.sum { font-size: 13.5px; font-variant-numeric: tabular-nums; font-weight: 550; }
 
 .cross { stroke: var(--chart-line); }
-.dot { fill: var(--bg); stroke: var(--chart-line); stroke-width: 2; }
+.dot { fill: var(--surface); stroke: var(--chart-line); stroke-width: 2; }
 .read {
   position: absolute; top: 4px; pointer-events: none; white-space: nowrap; padding: 5px 9px 6px; border-radius: var(--r-xs);
-  background: var(--text); color: var(--bg); font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; font-stretch: 92%;
+  background: var(--text); color: var(--bg); font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums;
 }
 .read strong { font-weight: 700; }

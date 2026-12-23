@@ -24,11 +24,11 @@ export function KillAlerts({ briefs, onOpen, since }: { briefs: BriefRow[]; onOp
   const kills = activeKills(briefs).filter((k) => !since || (k.at ?? k.briefDate).slice(0, 10) >= since);
   if (!kills.length) return null;
   return (
-    <div className={r.kills} role="region" aria-label="Kill conditions met">
+    <div className={r.kills} role="region" aria-label="Ideas that look wrong now">
       {kills.map((k, i) => (
         <div key={`${k.briefId}-${i}`} className={r.kill}>
           <div>
-            <p className={r.killTitle}>{ideaKey(k.item)} hit its kill condition</p>
+            <p className={r.killTitle}>{ideaKey(k.item)} looks wrong now</p>
             <p className={r.killWhy}>
               {k.item.why ? `${sentence(k.item.why)} ` : ""}From the {fmtDay(k.briefDate)} brief{k.at && k.at.slice(0, 10) !== k.briefDate.slice(0, 10) ? `, checked ${fmtDay(k.at)}` : ""}. Look again before relying on it.
             </p>
@@ -40,7 +40,7 @@ export function KillAlerts({ briefs, onOpen, since }: { briefs: BriefRow[]; onOp
   );
 }
 
-const PAGE = 6;
+const PAGE = 5;
 
 export function BriefHistory({ briefs, api, results }: {
   briefs: BriefRow[];
@@ -61,7 +61,7 @@ export function BriefHistory({ briefs, api, results }: {
             count(b.items.length, "idea"),
             did ? (did.settled === 1 ? `Its one settled call was ${did.right ? "right" : "wrong"}` : `${did.right} of ${did.settled} settled calls right`) : null,
             judged.length ? `${judged.filter((i) => i.verdict === "played-out").length} of ${judged.length} played out` : null,
-            b.kill_alert?.items?.length ? `${ideaKey(b.kill_alert.items[0])} hit its kill condition` : null,
+            b.kill_alert?.items?.length ? `${ideaKey(b.kill_alert.items[0])} looks wrong now` : null,
           ].filter(Boolean).join(" · ");
           return (
             <li key={b.id}>
@@ -131,10 +131,10 @@ export function BriefSheet({ briefs, api }: { briefs: BriefRow[]; api: BriefHist
           </div>
 
           {b.kill_alert?.items?.length ? (
-            <div className={r.kills} role="region" aria-label="Kill conditions met">
+            <div className={r.kills} role="region" aria-label="Ideas that look wrong now">
               {b.kill_alert.items.map((k, n) => (
                 <div key={n} className={r.kill}><div>
-                  <p className={r.killTitle}>{ideaKey(k)} hit its kill condition</p>
+                  <p className={r.killTitle}>{ideaKey(k)} looks wrong now</p>
                   <p className={r.killWhy}>{k.why ? `${sentence(k.why)} ` : ""}{b.kill_alert?.note ? sentence(b.kill_alert.note) : "Look again before relying on it."}</p>
                 </div></div>
               ))}

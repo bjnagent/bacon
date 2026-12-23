@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { closeAt, formatMove, formatPrice, movePct, type PriceSeries } from "@/lib/marketTypes";
-import { conePath, indexAt, niceTicks, toPath } from "./geometry";
+import { conePath, indexAt, niceTicks, toPath, trend } from "./geometry";
 import s from "./PriceChart.module.css";
 
 export type ChartRange = "1M" | "3M" | "6M";
@@ -16,9 +16,10 @@ const shortDate = (iso: string) => {
 export interface ChartMark { date: string; label: string }
 
 /**
- * The price chart. History as a line, the yolk dot on the latest price, and the
- * cone after it: the range this name usually covers in a month on its own
- * volatility. The cone is a yardstick, not a forecast — the caption says so.
+ * The price chart. History as a line in the colour of where it went over the
+ * range on screen, the yolk dot on the latest price, and the cone after it: the
+ * range this name usually covers in a month on its own volatility. The cone is a
+ * yardstick, not a forecast, and the caption says so.
  *
  * Marks (the day an idea was flagged, past calls) are vertical rules. Dragging
  * or hovering reads off any day; vertical page scrolling still works on touch.
@@ -32,6 +33,7 @@ export function PriceChart({ series, marks = [], height = 230, range: initial = 
   cone?: boolean;
   caption?: boolean;
 }) {
+  const fill = useId();
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [range, setRange] = useState<ChartRange>(initial);
@@ -65,7 +67,7 @@ export function PriceChart({ series, marks = [], height = 230, range: initial = 
     const end = line[line.length - 1];
     const right = end.x + coneW - 6;
     return {
-      pts, line, end, right, plotW, y, x, top, bottom,
+      pts, line, end, right, plotW, y, x, top, bottom, dir: trend(values),
       ticks: niceTicks(lo, hi),
       cone: usual ? { d: conePath(end, right - end.x, y(usual.hi), y(usual.lo)) } : null,
     };
@@ -87,6 +89,7 @@ export function PriceChart({ series, marks = [], height = 230, range: initial = 
     usual ? `usual range over the next month ${price(usual.lo)} to ${price(usual.hi)}` : null,
   ].filter(Boolean).join(", ");
 
+  const ink = g?.dir === "up" ? "var(--chart-up)" : g?.dir === "down" ? "var(--chart-down)" : "var(--chart-line)";
   const h = g && hover != null ? { p: g.pts[hover], at: g.line[hover] } : null;
 
   return (
@@ -97,6 +100,12 @@ export function PriceChart({ series, marks = [], height = 230, range: initial = 
             width={width} height={height} role="img" aria-label={label} className={s.svg}
             onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} onPointerUp={(e) => { if (e.pointerType !== "mouse") setHover(null); }} onPointerCancel={() => setHover(null)}
           >
+            <defs>
+              <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={ink} stopOpacity="0.2" />
+                <stop offset="1" stopColor={ink} stopOpacity="0" />
+              </linearGradient>
+            </defs>
             {g.ticks.map((t) => (
               <g key={t}>
                 <line x1={0} x2={g.plotW} y1={g.y(t)} y2={g.y(t)} stroke="var(--chart-grid)" />
@@ -118,14 +127,15 @@ export function PriceChart({ series, marks = [], height = 230, range: initial = 
                 </g>
               );
             })}
-            <path d={toPath(g.line)} fill="none" stroke="var(--chart-line)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-            <circle cx={g.end.x} cy={g.end.y} r={5} fill="var(--yolk)" stroke="var(--chart-line)" strokeWidth={1.7} />
+            <path d={`${toPath(g.line)}L${g.end.x.toFixed(1)} ${height - g.bottom}L${g.line[0].x.toFixed(1)} ${height - g.bottom}Z`} fill={`url(#${fill})`} />
+            <path d={toPath(g.line)} fill="none" stroke={ink} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+            <circle cx={g.end.x} cy={g.end.y} r={6} fill="var(--yolk)" stroke="var(--chart-line)" strokeWidth={2.2} />
             <text x={0} y={height - 5} className={s.tick}>{shortDate(g.pts[0].d)}</text>
             <text x={g.end.x} y={height - 5} textAnchor="end" className={s.tick}>{shortDate(g.pts[g.pts.length - 1].d)}</text>
             {h && (
               <g pointerEvents="none">
                 <line x1={h.at.x} x2={h.at.x} y1={g.top - 2} y2={height - g.bottom} stroke="var(--chart-line)" />
-                <circle cx={h.at.x} cy={h.at.y} r={4} fill="var(--bg)" stroke="var(--chart-line)" strokeWidth={2} />
+                <circle cx={h.at.x} cy={h.at.y} r={4} fill="var(--surface)" stroke="var(--chart-line)" strokeWidth={2} />
               </g>
             )}
           </svg>
@@ -147,7 +157,7 @@ export function PriceChart({ series, marks = [], height = 230, range: initial = 
           )}
           {caption && usual && (
             <figcaption className={s.caption}>
-              Shaded: {price(usual.lo)} to {price(usual.hi)}, where {series.kind === "equity" || series.kind === "etf" ? series.symbol : series.label} usually ends up within a month. It’s a yardstick from past swings, not a forecast.
+              Grey: its usual range over a month, {price(usual.lo)} to {price(usual.hi)}. Based on past swings, not a forecast.
             </figcaption>
           )}
         </div>

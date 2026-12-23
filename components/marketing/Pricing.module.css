@@ -1,7 +1,7 @@
 /* Pricing page. The table itself is components/marketing/PlanTable. */
 .hero { padding-top: 34px; padding-bottom: 26px; }
 @media (min-width: 900px) { .hero { padding-top: 60px; padding-bottom: 38px; } }
-.h1 { font-weight: 790; font-stretch: 110%; font-size: clamp(38px, 5.6vw, 68px); line-height: 1; letter-spacing: -0.03em; text-wrap: balance; }
+.h1 { font-weight: 850; font-size: clamp(38px, 5.6vw, 68px); line-height: 1; letter-spacing: -0.03em; text-wrap: balance; }
 .lede { margin-top: 16px; font-size: 18px; line-height: 1.48; color: var(--text-2); max-width: 54ch; text-wrap: pretty; }
 .lede strong { color: var(--text); font-weight: 680; }
 

@@ -18,7 +18,7 @@ export interface AppRoute {
 export const TABS: { id: TabId; label: string; path: string }[] = [
   { id: "today", label: "Today", path: "/" },
   { id: "watchlist", label: "Watchlist", path: "/watchlist" },
-  { id: "analyze", label: "Look up", path: "/analyze" },
+  { id: "analyze", label: "Search", path: "/analyze" },
   { id: "record", label: "Record", path: "/track-record" },
   { id: "account", label: "Account", path: "/account" },
 ];

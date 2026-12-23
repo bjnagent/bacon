@@ -1,5 +1,6 @@
 import { requireUser, isResponse, fail } from "@/lib/api";
 import { buildCalibrationMemo, CALIBRATION_MIN_N, type GradedCall } from "@/lib/calls";
+import { callCompany, companyNamer } from "@/lib/companyNames";
 import { withGradedSymbol } from "@/lib/gradedSymbol";
 import { toPublicCall, type CallRecord } from "@/lib/houseRecord";
 import { countedCalls, recordStats } from "@/lib/recordStats";
@@ -37,12 +38,11 @@ export async function GET() {
   if (error) return fail(500, "Couldn't load your record. Please try again.", { code: "record_unavailable" });
 
   const rows = data ?? [];
-  const calls: RecordCall[] = rows.map((r) => ({
-    ...toPublicCall(r),
-    id: r.id,
-    crowded: r.crowded ?? null,
-    targetErrPct: num(r.target_err_pct),
-  }));
+  const named = rows.length ? await companyNamer() : () => null;
+  const calls: RecordCall[] = rows.map((r) => {
+    const call = toPublicCall(r);
+    return { ...call, company: callCompany(named, call), id: r.id, crowded: r.crowded ?? null, targetErrPct: num(r.target_err_pct) };
+  });
 
   // For the memo and its threshold. The screen scores the calls itself (recordModel.recordView).
   const { counted } = countedCalls(calls);

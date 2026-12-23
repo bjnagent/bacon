@@ -1,7 +1,7 @@
 "use client";
 
 import { Bookmark, MessageCircle, Share } from "lucide-react";
-import { asOfLabel, Button, IconButton, Move, PriceText, Skeleton } from "@/components/ui";
+import { asOfLabel, AssetTile, Button, DayMove, IconButton, PriceText, Skeleton } from "@/components/ui";
 import type { MarketClock, PriceSeries } from "@/lib/marketTypes";
 import { tagFor, type Alternative, type Identity } from "./name";
 import s from "./Name.module.css";
@@ -23,19 +23,29 @@ export default function NameHead({ id, name, series, loading, clock, matched, tr
   onOther: (o: Alternative) => void;
 }) {
   const tick = tagFor(id, name);
-  const rate = series?.kind === "rate";
   return (
     <header className={s.head}>
-      <div className={s.id}>
-        <h1 className={s.title}>{name}{tick && <span className={`ui-ticker ${s.tick}`}>{tick}</span>}</h1>
+      <div className={s.who}>
+        <AssetTile symbol={id.symbol} cls={id.cls} name={name} size={62} />
+        <div className={s.id}>
+          <h1 className={s.title}>{name}</h1>
+          <p className={s.sub}>{[tick, id.word].filter(Boolean).join(" · ")}</p>
+        </div>
+      </div>
+      <div className={s.actions}>
+        <Button variant={tracked ? "tonal" : "yolk"} icon={<Bookmark fill={tracked ? "currentColor" : "none"} />} aria-pressed={tracked} onClick={onTrack}>{tracked ? "Following" : "Follow"}</Button>
+        <Button icon={<MessageCircle />} aria-label={`Ask Bacon about ${name}`} onClick={onAsk}>Ask</Button>
+        <IconButton label="Share" onClick={onShare}><Share /></IconButton>
+      </div>
+      <div className={s.now}>
         {series ? (
           <p className={s.quote}>
             <PriceText series={series} className={s.price} />
-            <Move value={rate ? series.change : series.changePct} unit={rate ? "pt" : "%"} className={s.move} />
+            <DayMove series={series} className={s.move} />
             <span className={s.asof}>{asOfLabel(series, clock)}</span>
           </p>
         ) : loading ? (
-          <div className={s.quote}><Skeleton height={30} width={190} /></div>
+          <div className={s.quote}><Skeleton height={38} width={210} /></div>
         ) : null}
         {matched && <p className={s.also}>Matched to {matched}.</p>}
         {id.other && (
@@ -44,11 +54,6 @@ export default function NameHead({ id, name, series, loading, clock, matched, tr
             <button type="button" className={s.link} onClick={() => onOther(id.other!)}>Open {id.other.label}</button>
           </p>
         )}
-      </div>
-      <div className={s.actions}>
-        <Button icon={<Bookmark fill={tracked ? "var(--yolk)" : "none"} />} aria-pressed={tracked} onClick={onTrack}>{tracked ? "Tracking" : "Track"}</Button>
-        <Button icon={<MessageCircle />} aria-label={`Ask Bacon about ${name}`} onClick={onAsk}>Ask</Button>
-        <IconButton label="Share" onClick={onShare}><Share /></IconButton>
       </div>
     </header>
   );

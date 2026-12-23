@@ -139,14 +139,14 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   const toggleTrack = async () => {
     if (!tracked) { await app.trackSymbol(trackAs, cls); return; }
     if (await app.untrackSymbol(trackAs)) {
-      toast(`Stopped tracking ${name}`, { action: { label: "Undo", run: () => void app.trackSymbol(trackAs, cls) } });
+      toast(`Stopped following ${name}`, { action: { label: "Undo", run: () => void app.trackSymbol(trackAs, cls) } });
     }
   };
   const ask = () => {
     const notes = chatNotes(briefing);
     if (!notes && idea) { app.openChat(ideaChatContext(idea)); return; }
     const title = name.length <= 24 ? name : shortName(trackAs, cls);
-    app.openChat({ kind: "asset", asset: trackAs, cls, title, sub: notes ? "from the full analysis" : id.word.toLowerCase(), notes });
+    app.openChat({ kind: "asset", asset: trackAs, cls, title, sub: notes ? "from the full report" : id.word.toLowerCase(), notes });
   };
   const doShare = async () => {
     const sheet = isNative() || typeof navigator.share === "function";
@@ -157,7 +157,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   return (
     <div className="page">
       <div className={s.back}>
-        <Button variant="ghost" size="sm" icon={<ChevronLeft />} onClick={onBack} feedback={false}>Look up</Button>
+        <Button variant="ghost" size="sm" icon={<ChevronLeft />} onClick={onBack} feedback={false}>Search</Button>
       </div>
 
       <NameHead
@@ -167,11 +167,11 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
 
       {drawn ? (
         <div className={s.chart}>
-          <PriceChart series={drawn} height={desktop ? 300 : 240} marks={marks} />
+          <PriceChart series={drawn} height={desktop ? 320 : 250} marks={marks} />
           <div className={s.tv}><TVLink sym={drawn.priced} plain /></div>
         </div>
       ) : loading ? (
-        <Skeleton height={desktop ? 340 : 330} style={{ borderRadius: 4 }} />
+        <Skeleton height={desktop ? 420 : 370} style={{ borderRadius: 28 }} />
       ) : (
         <div className={s.noPrice}>
           <h2>No price for {said}</h2>
@@ -179,7 +179,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
             {id.ins
               ? "Bacon couldn’t get daily prices for this symbol. If you typed a company name, try its ticker instead."
               : "Bacon prices names by their symbol. If this is a company, look it up by its ticker."}{" "}
-            <button type="button" className={s.link} onClick={onBack}>Look up another name</button>
+            <button type="button" className={s.link} onClick={onBack}>Search for something else</button>
           </p>
         </div>
       )}
@@ -199,8 +199,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
       <FullAnalysis api={api} name={name} asset={id.asset} cls={id.cls} series={series} allowance={allowance} older={older} now={now} />
 
       <p className={s.foot}>
-        Research, not investment advice. The analysis is written by AI from live sources, and its targets are estimates.
-        {series && !series.live ? " Prices are daily closes." : ""}
+        Written by AI from live sources. Research, not investment advice.
       </p>
     </div>
   );

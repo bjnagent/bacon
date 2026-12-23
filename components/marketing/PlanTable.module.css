@@ -1,20 +1,33 @@
-/* Free, Pro and Desk as columns between hairlines. Pro's heading is the one
-   filled cell in the table. */
+/* ---------- the landing page: a card each ---------- */
+.cards { display: grid; gap: 14px; }
+.card { display: flex; flex-direction: column; padding: 26px 24px 24px; border-radius: 30px; background: var(--surface); }
+.card[data-pro] { background: var(--yolk); color: var(--on-yolk); --accent: var(--on-yolk); --accent-press: color-mix(in srgb, var(--on-yolk) 86%, var(--yolk)); --text-on-accent: var(--yolk); }
+.card h3 { font-size: 24px; font-weight: 750; margin-bottom: 8px; }
+.card .amount { font-size: 48px; font-weight: 800; line-height: 1.05; }
+.card[data-pro] .note { color: inherit; }
+.card > ul { display: flex; flex-direction: column; gap: 11px; margin: 22px 0 26px; font-size: 17px; line-height: 1.35; }
+.card > ul li { display: flex; gap: 11px; }
+.card > ul svg { flex-shrink: 0; margin-top: 1px; }
+.card :global(.ui-btn) { margin-top: auto; }
+@media (min-width: 900px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; } .card { padding: 32px 30px 30px; } }
+
+/* ---------- /pricing: Free, Pro and Desk as columns. Pro's heading is the one
+   filled cell. ---------- */
 .table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 16px; }
 .colLabel { width: 34%; }
 .table :is(th, td) { text-align: left; vertical-align: top; font-weight: 400; padding: 15px 16px; }
 .table :is(th, td):first-child { padding-left: 0; }
 
-.names th { font-size: 21px; font-weight: 760; font-stretch: 107%; letter-spacing: -0.014em; line-height: 1.2; padding: 14px 16px 0; background: var(--bg); }
-.names th[data-pro] { background: var(--yolk); color: var(--on-yolk); border-radius: var(--r-md) var(--r-md) 0 0; }
-.prices td { padding: 6px 16px 18px; border-bottom: 2px solid var(--rule); }
+.names th { font-family: var(--font-display); font-size: 23px; font-weight: 750; letter-spacing: -0.014em; line-height: 1.2; padding: 14px 16px 0; background: var(--bg); }
+.names th[data-pro] { background: var(--yolk); color: var(--on-yolk); border-radius: 24px 24px 0 0; }
+.prices td { padding: 6px 16px 18px; }
 .prices td[data-pro] {
   background: var(--yolk); color: var(--on-yolk);
   --accent: var(--on-yolk); --accent-press: color-mix(in srgb, var(--on-yolk) 86%, var(--yolk)); --text-on-accent: var(--yolk);
 }
 
 .price { display: block; }
-.amount { font-size: 34px; font-weight: 740; font-stretch: 96%; letter-spacing: -0.03em; line-height: 1.15; font-variant-numeric: tabular-nums lining-nums; }
+.amount { font-family: var(--font-display); font-size: 36px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.15; font-variant-numeric: tabular-nums lining-nums; }
 .per { font-size: var(--fs-md); white-space: nowrap; }
 .note { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .prices td[data-pro] .note { color: inherit; }
@@ -24,7 +37,7 @@
 .table tbody th[scope="row"] { font-weight: 640; line-height: 1.35; }
 .table tbody th[scope="row"] small { display: block; margin-top: 2px; font-size: 14px; font-weight: 400; line-height: 1.42; color: var(--text-3); max-width: 40ch; }
 .table tbody td { font-size: 17px; font-weight: 640; font-variant-numeric: tabular-nums lining-nums; }
-.group th { padding-top: 38px; padding-bottom: 9px; font-size: 18px; font-weight: 740; font-stretch: 105%; letter-spacing: -0.01em; border-bottom: 2px solid var(--rule); }
+.group th { padding-top: 42px; padding-bottom: 6px; font-family: var(--font-display); font-size: 24px; font-weight: 750; }
 
 .yes, .no { display: inline-flex; align-items: center; height: 1.35em; }
 .no { color: var(--text-3); margin-left: -5px; }
@@ -33,8 +46,7 @@
    each group brings its own rule. */
 .table[data-full] .names > * { position: sticky; top: calc(var(--head-h) + var(--safe-top)); z-index: 2; }
 .table[data-full] .names td { background: var(--bg); }
-.table[data-full] .prices td { border-bottom: 0; }
-.table[data-full] .prices td[data-pro] { border-radius: 0 0 var(--r-md) var(--r-md); }
+.table[data-full] .prices td[data-pro] { border-radius: 0 0 24px 24px; }
 
 @media (max-width: 899px) { .per { display: block; } .colLabel { width: 31%; } .table :is(th, td) { padding-left: 12px; padding-right: 12px; } }
 
@@ -56,7 +68,7 @@
   .amount { font-size: 25px; }
   .per { font-size: 13.5px; }
   .note { font-size: 13px; line-height: 1.35; }
-  .cta { min-height: 44px; margin-top: 12px; padding: 0 4px; border-radius: var(--r-sm); }
+  .cta { min-height: 44px; margin-top: 12px; padding: 0 4px; }
   .table[data-full] .names { position: sticky; top: calc(var(--head-h) + var(--safe-top)); z-index: 2; background: var(--bg); }
   .table[data-full] .names > * { position: static; }
   .prices td { display: flex; flex-direction: column; }

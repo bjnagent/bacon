@@ -1,6 +1,6 @@
 /* Public pages: landing, pricing, record, legal. Tokens only.
-   One container, one gutter, everything on its left edge. Sections open on a
-   heavy rule and differ in shape, so no two in a row read as the same block. */
+   One container, one gutter, everything on its left edge. Sections differ in
+   shape, so no two in a row read as the same block. */
 
 .shell { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); --head-h: 60px; }
 .main { flex: 1; }
@@ -44,7 +44,7 @@
 
 .brand {
   display: inline-flex; align-items: center; gap: 10px; min-height: 44px;
-  font-weight: 800; font-stretch: 114%; font-size: 20px; letter-spacing: -0.02em; border-radius: var(--r-sm);
+  font-weight: 800; font-size: 20px; letter-spacing: -0.02em; border-radius: var(--r-sm);
 }
 
 .nav { display: none; align-items: center; gap: var(--s-6); margin-left: var(--s-8); }
@@ -54,7 +54,7 @@
 }
 .navLink:hover { color: var(--text); }
 .navLink[aria-current="page"] { color: var(--text); font-weight: 700; }
-.navLink[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; border-radius: 3px 3px 0 0; background: var(--yolk); }
+.navLink[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 4px 4px 0 0; background: var(--yolk); }
 
 .headerEnd { margin-left: auto; display: flex; align-items: center; gap: var(--s-2); }
 .signIn {
@@ -90,7 +90,7 @@
 
 /* ---------- Footer ---------- */
 .footer { margin-top: 72px; padding-bottom: calc(var(--s-8) + var(--safe-bottom)); }
-.footGrid { display: grid; gap: 30px var(--s-6); grid-template-columns: 1fr 1fr; border-top: 2px solid var(--rule); padding-top: 26px; }
+.footGrid { display: grid; gap: 30px var(--s-6); grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border-strong); padding-top: 30px; }
 .footBrand { grid-column: 1 / -1; }
 .footCol { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .footCol h2 { font-size: var(--fs-md); font-weight: 720; margin-bottom: 5px; }
@@ -112,7 +112,7 @@
 /* ---------- Section type, shared by every public page ---------- */
 .section { padding: 64px 0 0; }
 @media (min-width: 900px) { .section { padding: 104px 0 0; } }
-.h2 { font-weight: 770; font-stretch: 108%; letter-spacing: -0.022em; line-height: 1.08; font-size: clamp(28px, 3.3vw, 42px); text-wrap: balance; }
+.h2 { font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; font-size: clamp(32px, 4vw, 50px); text-wrap: balance; }
 .lede { color: var(--text-2); font-size: var(--fs-lg); line-height: 1.5; max-width: 62ch; text-wrap: pretty; }
 
 /* A heading in the margin, its content beside it. */
@@ -120,11 +120,11 @@
 @media (min-width: 1000px) { .split { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 56px; } }
 
 /* ---------- FAQ (details/summary) ---------- */
-.faq { border-top: 2px solid var(--rule); min-width: 0; }
-.faqItem { border-bottom: 1px solid var(--border); }
+.faq { min-width: 0; padding: 6px 24px; border-radius: 28px; background: var(--surface); }
+.faqItem + .faqItem { border-top: 1px solid var(--border); }
 .faqItem > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: var(--s-4);
-  min-height: 60px; padding: 14px 0; font-size: 17.5px; font-weight: 680; line-height: 1.32;
+  min-height: 66px; padding: 16px 0; font-family: var(--font-display); font-size: 19px; font-weight: 700; line-height: 1.32;
 }
 .faqItem > summary::-webkit-details-marker { display: none; }
 .faqItem > summary svg { flex-shrink: 0; color: var(--text-3); transition: transform var(--dur-2) var(--ease); }

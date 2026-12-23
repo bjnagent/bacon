@@ -29,10 +29,13 @@ const TODAY = "2026-10-11";
 const show = (calls: PublicCall[], filed = all) => render(<HouseRecordBody configured summary={summarise(filed)} calls={calls} truncated={false} today={TODAY} />);
 const table = () => screen.getByRole("table", { name: /every call old enough to price/i });
 
+/** The name on a row, without the letter on its tile. */
+const nameIn = (h: HTMLElement) => { const c = h.cloneNode(true) as HTMLElement; c.querySelectorAll("[aria-hidden]").forEach((x) => x.remove()); return c.textContent; };
+
 describe("HouseRecordBody", () => {
   it("lists every priced call, wrong ones included, and offers no way to filter or sort by result", () => {
     show(priced);
-    expect(within(table()).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["NVDA", "XOM", "TSLA", "SG HDB"]);
+    expect(within(table()).getAllByRole("rowheader").map(nameIn)).toEqual(["NVDA", "XOM", "TSLA", "SG HDB"]);
     expect(within(table()).getAllByText("Wrong")).toHaveLength(1);
     expect(within(table()).getAllByText("Right")).toHaveLength(2);
     expect(screen.queryByRole("tab")).toBeNull();
@@ -42,21 +45,21 @@ describe("HouseRecordBody", () => {
   it("opens with the score, from settled calls only", () => {
     show(priced);
     // TSLA is priced but still open, so it is in the table and not in the score.
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("2 of 3 calls went the right way.");
-    expect(screen.getByText(/1 call is still open/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("2 of 3 calls went the right way");
+    expect(screen.getByText("still open", { exact: false }).textContent).toBe("1 still open");
   });
 
   it("doesn't let one early win hide the open calls that are losing", () => {
     const open = (instrument: string, actualPct: number) => call({ instrument, calledAt: "2026-08-20", horizonDate: "2027-01-09", actualPct, benchPct: -6, hit: actualPct > 0 });
     const early = [call({ instrument: "CL=F", actualPct: 7.4, benchPct: -2, hit: true, settled: true }), open("T", 6.3), open("TSM", -21), open("FLEX", -25.4), open("ASML", -15)];
     show(early, early);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 call settled, 4 still open.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 call settled, 4 still open");
     expect(screen.getByText(/It went the right way/).textContent).toMatch(/Of the 4 open calls, 1 is going the right way so far\.$/);
   });
 
   it("labels an unsettled call as open", () => {
     show(priced);
-    expect(within(table()).getAllByText("Open until Jan 9")).toHaveLength(1);
+    expect(within(table()).getAllByRole("cell", { name: "Open until Jan 9" })).toHaveLength(1);
   });
 
   it("never renders a live (unpriced) call, even if one is passed in; it is counted instead", () => {

@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { callCompany, companyNamer } from "@/lib/companyNames";
 import { withGradedSymbol } from "@/lib/gradedSymbol";
 import { summarise, toPublicCall, type CallRecord, type HouseSummary, type PublicCall } from "@/lib/houseRecord";
 import { countedCalls, isVoidCall } from "@/lib/recordStats";
@@ -35,7 +36,8 @@ async function fetchHouseRecord(): Promise<HouseRecord> {
       .limit(MAX_CALLS) as unknown as PromiseLike<{ data: CallRecord[] | null; error: { message: string } | null }>);
     if (error) throw new Error(error.message);
 
-    const all = (data ?? []).map(toPublicCall);
+    const named = await companyNamer();
+    const all = (data ?? []).map(toPublicCall).map((c) => ({ ...c, company: callCompany(named, c) }));
     const { counted, repeats, voids } = countedCalls(all);
     const liveFrom = new Date(Date.now() - LIVE_DAYS * 86_400_000).toISOString().slice(0, 10);
     return {

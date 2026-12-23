@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, CircleAlert, MessageCircle, NotebookPen, Plus, RefreshCw, Trash2, WifiOff } from "lucide-react";
+import { Bookmark, ChevronDown, CircleAlert, MessageCircle, NotebookPen, Plus, RefreshCw, Trash2, WifiOff } from "lucide-react";
 import { Button, Callout, Chip, EmptyState, Sheet, toast } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
 import { useMedia } from "@/components/analyze/useMedia";
@@ -221,7 +221,7 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     if (row.thesis) fields.thesis = row.thesis;
     if (row.note) fields.note = row.note;
     if (row.conviction) fields.conviction = row.conviction;
-    toast(`Removed ${nameOf(row)}`, {
+    toast(`Stopped following ${nameOf(row)}`, {
       action: {
         label: "Undo",
         run: () => {
@@ -239,10 +239,10 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   });
 
   const menu = (row: NameRow): MenuItem[] => [
-    { id: "notes", label: "Your notes", hint: "Bacon’s last read, your thesis and position", icon: <NotebookPen />, run: () => setNotesId(row.id) },
+    { id: "notes", label: "Your notes", hint: "And Bacon’s last read", icon: <NotebookPen />, run: () => setNotesId(row.id) },
     { id: "check", label: "Check the news now", hint: oneRefreshHint(left), icon: <RefreshCw />, disabled: !!checking[row.id], run: () => void check(row) },
     { id: "ask", label: `Ask Bacon about ${nameOf(row)}`, icon: <MessageCircle />, run: () => ask(row) },
-    { id: "remove", label: "Remove from watchlist", icon: <Trash2 />, run: () => void remove(row) },
+    { id: "remove", label: "Stop following", icon: <Trash2 />, run: () => void remove(row) },
   ];
 
   // ---- what the member sees ------------------------------------------------------------------
@@ -252,7 +252,6 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const nightly = nightlyLine(rows.length, included, nightlyOn);
   const failed = app.watchlistError && rows.length === 0;
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-  const anyMarked = shown.some(inBrief);
 
   const list = !app.watchlistLoaded ? (
     <TableSkeleton />
@@ -263,10 +262,11 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     </Callout>
   ) : !rows.length ? (
     <EmptyState
-      title="Track your first name"
-      body="Each one shows up here with its price, its last move and what Bacon makes of the news. Start with one of these, or add any ticker, coin or currency pair."
+      icon={<Bookmark />}
+      title="Who do you want to follow?"
+      body="Pick a few. You’ll see their price here and hear about them when something changes."
       actions={<>
-        {POPULAR.map((p) => <Chip key={p.symbol} icon={<Plus aria-hidden="true" />} onClick={() => void app.trackSymbol(p.symbol, p.cls)}>{nameOf({ symbol: p.symbol, asset_class: p.cls })}</Chip>)}
+        {POPULAR.map((p) => <Chip key={p.symbol} icon={<Plus aria-hidden="true" />} onClick={() => void app.trackSymbol(p.symbol, p.cls)}>{p.name}</Chip>)}
         <Chip onClick={onAdd}>Something else</Chip>
       </>}
     />
@@ -285,8 +285,7 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
       <div className={s.listFoot}>
         {!wide && checkAllButton}
         <p>
-          {anyMarked && <><span className={s.key} aria-hidden="true" />In today’s brief. </>}
-          {nightly}{cap.max != null && ` You’re using ${cap.used} of ${plural(cap.max, "name")}.`}
+          {nightly}{cap.max != null && ` You’re following ${cap.used} of ${cap.max}.`}
         </p>
       </div>
     </div>

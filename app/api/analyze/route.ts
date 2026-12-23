@@ -18,6 +18,7 @@ import {
   type AnalysisMeta, type AnalysisRow, type CacheState, type GapCode,
 } from "@/lib/analysisStore";
 import { copyToUser, findOwn, findShared } from "@/app/api/analyses/store";
+import { raceAbort } from "@/lib/raceAbort";
 
 // Live web search can take 20–40s; stream the briefing so lens panels appear
 // as they're written instead of after the whole generation.
@@ -74,11 +75,6 @@ export async function POST(req: Request) {
   // result (Grok's X search, the SEC fan-out).
   const withDeadline = <T,>(p: Promise<T>, ms: number, fallback: T) =>
     Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
-  const raceAbort = <T,>(make: (signal: AbortSignal) => Promise<T>, ms: number, fallback: T): Promise<T> => {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
-    return make(ctrl.signal).catch(() => fallback).finally(() => clearTimeout(timer));
-  };
   const isEquity = /equity|stock|etf|fund/i.test(assetClass) || !assetClass;
   // Fundamentals are company filings — only meaningful for individual stocks
   // (not ETFs/funds/FX/commodities). `sb` gives the shared DB cache; the signal

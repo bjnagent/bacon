@@ -122,7 +122,7 @@ export function uuid(): string {
 /** Header copy for a context: "NVDA" / "Multi-lens analysis". */
 export function contextLabel(ctx: ChatContext | null | undefined): { title: string; sub: string } {
   const title = ctx?.title?.trim() || "Ask Bacon";
-  const raw = ctx?.sub?.trim() || (ctx && ctx.kind !== "general" ? "" : "Open discussion");
+  const raw = ctx?.sub?.trim() ?? "";
   return { title, sub: raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "" };
 }
 
@@ -131,13 +131,13 @@ export function introTitle(ctx: ChatContext | null | undefined): string {
   switch (ctx?.kind) {
     case "asset":
     case "tracked":
-      return ctx.title || ctx.asset ? `Ask about ${ctx.title || ctx.asset}` : "What are you researching?";
+      return ctx.title || ctx.asset ? `Ask about ${ctx.title || ctx.asset}` : "What do you want to know?";
     case "radar": return "Ask about your watchlist";
     case "news": return "Ask about this story";
     case "news-feed": return "Ask about today's headlines";
     case "sizing": return "Think through sizing";
     case "frameworks": return "Ask how the eight reads work";
-    default: return "What are you researching?";
+    default: return "What do you want to know?";
   }
 }
 

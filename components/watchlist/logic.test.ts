@@ -69,15 +69,14 @@ describe("classFilters", () => {
 
 describe("checkAllPlan", () => {
   const rows = [row("A", { last_scan_at: "2026-12-20" }), row("B", { last_scan_at: null }), row("C", { last_scan_at: "2026-12-18" })];
-  it("says what it costs: one refresh a name", () => {
-    expect(checkAllPlan(rows, 40).label).toBe("Check the news on all 3 (uses 3 refreshes)");
-    expect(checkAllPlan([rows[0]], 40).label).toBe("Check the news on A (uses 1 refresh)");
-    expect(checkAllPlan(rows, null).label).toBe("Check the news on all 3");
+  it("covers every saved name while there are refreshes for them", () => {
+    expect(checkAllPlan(rows, 40)).toMatchObject({ label: "Check the news", targets: { length: 3 } });
+    expect(checkAllPlan(rows, null)).toMatchObject({ label: "Check the news", targets: { length: 3 } });
   });
   it("with too few left, covers the ones checked longest ago and says so", () => {
     const p = checkAllPlan(rows, 2);
     expect(p.targets.map((r) => r.symbol)).toEqual(["B", "C"]);
-    expect(p.label).toBe("Check the news on 2 of 3 (uses your last 2 refreshes)");
+    expect(p.label).toBe("Check the news on 2 of 3");
   });
   it("never spends on a name the server hasn't saved, or on nothing", () => {
     expect(checkAllPlan([...rows, row("N", { id: "tmp-N" })], 40).targets).toHaveLength(3);

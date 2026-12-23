@@ -170,7 +170,7 @@ export default function DeepTools({ open, can, ready, extras, tools, planName, l
       title="Push on it"
       sub={metered ? (left ? `Each run uses 1 of your ${left} pressure test${left === 1 ? "" : "s"} left this month. Answers are saved here.` : "No pressure tests left this month. Saved answers stay free to open.") : "Four harder questions. Answers are saved here."}
     >
-      <div style={{ borderTop: "2px solid var(--rule)" }}>
+      <div className={s.list}>
         {TOOLS.map((t) => (
           <ToolRow
             key={t.key} tool={t} open={open === t.key} allowed={can(t)} ready={ready} result={extras[t.key]} status={tools[t.key]} planName={planName}

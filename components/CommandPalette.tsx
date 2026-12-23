@@ -5,7 +5,7 @@ import {
   ArrowRight, Bookmark, ChartLine, CircleUser, CircleX, Crown, History, House,
   MessageCircle, Newspaper, Search, Sunrise,
 } from "lucide-react";
-import { Move, PriceText, Sheet } from "@/components/ui";
+import { AssetTile, Move, PriceText, Sheet } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { AppCtx, type WatchItem } from "@/components/app/AppContext";
 import { FINE_POINTER, useMedia } from "@/components/chat/useMedia";
@@ -57,7 +57,7 @@ function read(q: string): { symbol: string | null; cls: string; text: string } {
 }
 
 /** What a tracked name is called, and does the query match it? "copper" finds HG=F, which nobody would type. */
-const watchName = (w: WatchItem) => nameOf({ symbol: w.symbol, asset_class: mapClass(w.asset_class) });
+const watchName = (w: WatchItem) => nameOf({ symbol: w.symbol, asset_class: mapClass(w.asset_class), name: w.name });
 const is = (w: WatchItem, ql: string) => w.symbol.toLowerCase() === ql || watchName(w).toLowerCase() === ql;
 const has = (w: WatchItem, ql: string) => w.symbol.toLowerCase().includes(ql) || watchName(w).toLowerCase().includes(ql);
 
@@ -330,10 +330,11 @@ export default function CommandPalette({ open, onClose, actions, onOpenName }: {
 }
 
 /** A name: what it is, where it has been, where it is. Same columns as every other price row. */
-function NameBody({ text, sub, series }: { text: ReactNode; sub: string | null; series: PriceSeries | null }) {
+function NameBody({ text, sub, series, symbol, cls }: { text: string; sub: string | null; series: PriceSeries | null; symbol?: string | null; cls?: string }) {
   const move = series && lastMove(series);
   return (
     <>
+      {symbol ? <AssetTile symbol={symbol} cls={cls} name={text} size={40} /> : <span className={s.icon} aria-hidden="true"><Search /></span>}
       <span className={s.text}>
         <span className={s.sym}>{text}</span>
         {sub && <span className={s.sub}>{sub}</span>}
@@ -358,11 +359,11 @@ function ItemBody({ it, get }: { it: Item; get: (symbol: string) => PriceSeries 
       </>
     );
   }
-  if (it.kind === "company") return <NameBody text={it.name} sub={it.query} series={null} />;
+  if (it.kind === "company") return <NameBody text={it.name} sub={it.query} series={null} symbol={it.query} />;
   const d = it.kind === "watch" ? { symbol: it.item.symbol, cls: mapClass(it.item.asset_class), text: watchName(it.item) } : read(it.query);
   const series = d.symbol ? get(priceKey(d.symbol, d.cls)) : null;
   if (it.kind === "typed") {
-    return <NameBody text={d.symbol ? d.text : `“${d.text}”`} sub={it.tracked ? "On your watchlist" : "Price, chart and what Bacon has said"} series={series} />;
+    return <NameBody text={d.symbol ? d.text : `“${d.text}”`} sub={it.tracked ? "You follow this" : "Price, chart and what Bacon has said"} series={series} symbol={d.symbol} cls={d.cls} />;
   }
-  return <NameBody text={d.text} sub={d.symbol && secondLabel(d.symbol, d.cls, series)} series={series} />;
+  return <NameBody text={d.text} sub={d.symbol && secondLabel(d.symbol, d.cls, series)} series={series} symbol={d.symbol} cls={d.cls} />;
 }

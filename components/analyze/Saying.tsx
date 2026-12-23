@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import { Move, Section, Skeleton } from "@/components/ui";
-import { sinceFlag, sinceLabel, standing } from "@/components/today/brief";
+import { fullStop, sinceFlag, sinceLabel, standing } from "@/components/today/brief";
+import { StancePill } from "@/components/today/StancePill";
 import { formatPrice, type Idea, type PriceSeries } from "@/lib/marketTypes";
 import type { WatchRow } from "@/lib/types";
 import { normStance } from "@/lib/lenses";
@@ -14,14 +15,14 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 
 /** Where the idea stands, in numbers it can back up. */
 function Standing({ idea, series }: { idea: Idea; series: PriceSeries | null }) {
-  if (idea.status === "new") return <p className={s.stand}><strong>New in this brief.</strong></p>;
-  const move = sinceFlag(idea, series);
+  const move = idea.status === "new" ? null : sinceFlag(idea, series);
   return (
     <p className={s.stand}>
-      <strong>{standing(idea)}.</strong>{" "}
-      {move && series
-        ? <>Flagged {shortDate(idea.firstFlagged)} at {formatPrice(move.from, series.unit, series.decimals)}, <Move value={move.pct} /> since.</>
-        : idea.firstFlagged ? <>First flagged {shortDate(idea.firstFlagged)}.</> : null}
+      <StancePill verb={idea.verb} large />
+      <span>
+        {standing(idea)}
+        {move && series && <>. Flagged {shortDate(idea.firstFlagged)} at {formatPrice(move.from, series.unit, series.decimals)}, <Move value={move.pct} /> since.</>}
+      </span>
     </p>
   );
 }
@@ -96,11 +97,11 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
       <Said
         title={title} calls={calls}
         sub={`From ${from === "the last brief" ? "the latest brief" : from}`}
-        action={<button type="button" className="section-action" onClick={onBrief}>Read the brief</button>}
+        action={<button type="button" className="section-action" onClick={onBrief}>Open Today</button>}
         rows={[
           ["Why now", list(idea.signals)],
-          ["Confirms it", cap(idea.confirm ?? "")],
-          ["Kills it", cap(idea.kill ?? "")],
+          ["Right if", cap(idea.confirm ?? "")],
+          ["Wrong if", cap(idea.kill ?? "")],
           ["Target", cap(idea.target ?? "")],
           ["Entry", cap(idea.entry ?? "")],
           ["Stop", cap(idea.stop ?? "")],
@@ -108,7 +109,7 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
         ]}
       >
         <Standing idea={idea} series={series} />
-        <p className={s.case}>{idea.verb && <strong>{idea.verb}. </strong>}{undash(idea.thesis || idea.hook || "")}</p>
+        <p className={s.case}>{undash(idea.thesis || idea.hook || "")}</p>
       </Said>
     );
   }
@@ -116,17 +117,17 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
     return (
       <Said
         title={title} calls={calls}
-        sub={read.last_scan_at ? `Checked ${shortDate(read.last_scan_at)}, from your watchlist` : "From your watchlist"}
+        sub={read.last_scan_at ? `Checked ${shortDate(read.last_scan_at)}` : undefined}
         rows={[["Latest news", read.update_text], ["Watch for", read.watch_text]]}
       >
-        <p className={s.case}><strong>{STANCE_WORD[normStance(read.lean)]}. </strong>{undash(read.lean_reason || "")}</p>
+        <p className={s.case}><strong>{STANCE_WORD[normStance(read.lean)]}. </strong>{fullStop(undash(read.lean_reason || ""))}</p>
       </Said>
     );
   }
   return (
     <Said title={title} calls={calls} sub={calls && briefDate ? `Latest brief, ${shortDate(briefDate)}` : undefined}>
       <p className={s.none}>
-        {calls ? `Nothing new on ${name} in the latest brief.` : `Bacon hasn’t written about ${name} yet. The full analysis below is the quickest way to a view.`}
+        {calls ? `Nothing new on ${name} in the latest brief.` : `Bacon hasn’t written about ${name} yet. Run a full report below to get its view.`}
       </p>
     </Said>
   );

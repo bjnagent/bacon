@@ -1,6 +1,6 @@
 "use client";
 
-import { asOfLabel, Move, PriceText } from "@/components/ui";
+import { asOfLabel, AssetTile, Move, PriceText } from "@/components/ui";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { useMedia } from "@/components/analyze/useMedia";
 import { haptic } from "@/lib/native";
@@ -31,8 +31,8 @@ function Read({ row, checking, tonight }: { row: NameRow; checking: boolean; ton
 }
 
 /**
- * The watchlist as a table: what it is, where it has been, where it is, and
- * what Bacon makes of it. The whole row opens the name; the rest of what you
+ * The names you follow: what each is, where it has been, where it is, and what
+ * Bacon makes of the news. The whole row opens the name; the rest of what you
  * can do to it lives behind the button at the end.
  */
 export function NamesList({ rows, get, loading, clock, checking, inBrief, tonight, menu, onOpen }: {
@@ -52,8 +52,9 @@ export function NamesList({ rows, get, loading, clock, checking, inBrief, tonigh
 }) {
   const wide = useMedia(WIDE);
   return (
-    <div className={t.table} role="table" aria-label="Names you track">
-      <div className={t.head} role="row">
+    <div className={t.table} role="table" aria-label="Names you follow">
+      <div className="sr-only" role="row">
+        <span role="columnheader">Logo</span>
         <span role="columnheader">Name</span>
         <span role="columnheader">3 months</span>
         <span role="columnheader">Price</span>
@@ -64,24 +65,27 @@ export function NamesList({ rows, get, loading, clock, checking, inBrief, tonigh
       {rows.map((row) => {
         const series = get(row);
         const name = nameOf(row);
-        const label = secondLabel(row.symbol, row.asset_class, series);
+        const label = secondLabel(row.symbol, row.asset_class, series, row.name);
         // The page says once which close these are from; a price from any other day says so itself.
         const when = series && (series.live || (clock && series.asOf.slice(0, 10) !== clock.lastSession)) ? asOfLabel(series, clock) : null;
         const move = series ? lastMove(series) : null;
         return (
           <div key={row.id} className={t.row} role="row">
+            <div className={t.tile} role="cell"><AssetTile symbol={row.symbol} cls={row.asset_class} name={name} size={46} /></div>
             <div className={t.name} role="cell">
               <button
-                type="button" className={t.sym} data-long={name.length > 9 || undefined} disabled={isPending(row)}
+                type="button" className={t.sym} disabled={isPending(row)}
                 aria-label={`Open ${name}`} onClick={() => { haptic("light"); onOpen(row); }}
               >
                 {name}
               </button>
-              {inBrief(row) && <span className={t.mark} title="In today’s brief"><span className="sr-only">In today’s brief</span></span>}
-              {(label || (!wide && when)) && <span className={t.label}>{[label, !wide && when].filter(Boolean).join(" · ")}</span>}
+              <span className={t.label}>
+                {[label, !wide && when].filter(Boolean).join(" · ")}
+                {inBrief(row) && <span className={t.mark}>In today’s brief</span>}
+              </span>
             </div>
             <div className={t.spark} role="cell">
-              {series && <Sparkline points={series.points} days={THREE_MONTHS} width={wide ? 116 : 64} height={wide ? 36 : 26} />}
+              {series && <Sparkline points={series.points} days={THREE_MONTHS} width={wide ? 116 : 58} height={wide ? 40 : 30} />}
             </div>
             <div className={t.price} role="cell">
               {series
@@ -107,7 +111,8 @@ export function TableSkeleton({ rows = 5, menu = true }: { rows?: number; menu?:
     <div className={t.table} data-menu={menu} aria-hidden="true">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className={t.row} data-menu={menu}>
-          <div className={t.name}>{bar(58)}</div>
+          <div className={t.tile}><span className="ui-skel" style={{ display: "block", width: 46, height: 46, borderRadius: 14 }} /></div>
+          <div className={t.name}>{bar(86)}</div>
           <div className={t.spark}>{bar(64)}</div>
           <div className={t.price}>{bar(64)}</div>
           <div className={t.move}>{bar(44)}</div>

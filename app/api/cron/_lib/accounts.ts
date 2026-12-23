@@ -156,9 +156,9 @@ export function briefPushBody(brief: Pick<OpportunityBrief, "items">): string {
 export function killPushMessage(alerts: { ticker: string; name?: string }[]): { title: string; body: string } {
   const label = (a: { ticker: string; name?: string }) => (a.ticker && a.ticker !== "—" ? shortName(a.ticker) : a.name || a.ticker);
   if (alerts.length === 1) {
-    return { title: "A kill condition may have triggered", body: `${label(alerts[0])} — re-check the thesis before relying on it.` };
+    return { title: `${label(alerts[0])} looks wrong now`, body: "What would prove the idea wrong may have happened. Look again before relying on it." };
   }
   const names = alerts.slice(0, 3).map(label).join(", ");
   const more = alerts.length > 3 ? ` and ${alerts.length - 3} more` : "";
-  return { title: `${alerts.length} kill conditions may have triggered`, body: `${names}${more} — re-check before relying on them.` };
+  return { title: `${alerts.length} ideas look wrong now`, body: `${names}${more}. Look again before relying on them.` };
 }

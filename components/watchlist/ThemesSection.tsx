@@ -57,7 +57,6 @@ export default function ThemesSection({ themesApi, settingsApi }: {
       const r = await apiFetch<{ theme?: ThemeRow }>("/api/themes", { body: { label } });
       themesApi.setData((d) => ({ themes: (d?.themes ?? []).map((t) => (t.id === tmp.id && r.theme ? r.theme : t)) }));
       invalidate("/api/themes");
-      invalidate("/api/activation");
     } catch (err) {
       themesApi.setData((d) => ({ themes: (d?.themes ?? []).filter((t) => t.id !== tmp.id) }));
       if (err instanceof ApiError && err.status === 409) { void themesApi.refresh(); return; }
@@ -119,7 +118,7 @@ export default function ThemesSection({ themesApi, settingsApi }: {
               </form>
               {suggestions.length > 0 && (
                 <p className={s.suggest}>
-                  <span>{themes.length ? "Or" : "Try"}</span>
+                  <span>{themes.length ? "You might also like" : "Popular"}</span>
                   {suggestions.slice(0, themes.length ? 4 : 6).map((t) => <button key={t} type="button" aria-label={`Follow ${t}`} onClick={() => void addTheme(t)}><Plus aria-hidden="true" />{t}</button>)}
                 </p>
               )}

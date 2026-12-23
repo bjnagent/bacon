@@ -31,6 +31,9 @@ export async function cachedJson<T = Record<string, unknown>>(url: string, ttlMs
   return p as Promise<T>;
 }
 
+/** What a URL last answered this session, however old; undefined when it hasn't been read. Never fetches. */
+export const peekJson = <T>(url: string): T | undefined => store.get(url)?.data as T | undefined;
+
 // Drop every cached entry (and any in-flight fetch's right to re-cache) whose URL
 // starts with the prefix (e.g. "/api/watchlist").
 export function invalidate(prefix: string): void {

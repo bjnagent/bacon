@@ -21,11 +21,10 @@ export default function PastCalls({ calls, series, spy, today, onRecord }: {
   const rows = all ? calls : calls.slice(0, SHOWN);
   return (
     <Section
-      title="Calls on this name"
-      sub="Moves are from the close on the day of each call"
+      title="Bacon’s past calls"
       action={<button type="button" className="section-action" onClick={onRecord}>Full record</button>}
     >
-      <table className={s.calls}>
+      <div className={s.callsCard}><table className={s.calls}>
         <thead>
           <tr><th scope="col">Call</th><th scope="col">Since</th><th scope="col">S&amp;P 500</th><th scope="col">Result</th></tr>
         </thead>
@@ -46,7 +45,7 @@ export default function PastCalls({ calls, series, spy, today, onRecord }: {
             );
           })}
         </tbody>
-      </table>
+      </table></div>
       {calls.length > SHOWN && !all && <Button size="sm" variant="tonal" className={s.more} onClick={() => setAll(true)}>Show all {calls.length}</Button>}
     </Section>
   );

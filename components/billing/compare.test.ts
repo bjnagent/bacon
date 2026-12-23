@@ -17,7 +17,7 @@ describe("suggestedPlan", () => {
 describe("headline", () => {
   it("states the reason first, then what would change it", () => {
     expect(headline({ reason: "limit", meter: "analysis", limit: 3, suggested: "pro", resetsAt: "2027-01-01T12:00:00Z" }, "free", "en-US")).toEqual({
-      title: "You've used this month's 3 deep dives",
+      title: "You've used this month's 3 full reports",
       body: `You get more on Jan 1. Pro gives you ${PLANS.pro.limits.analysis} a month.`,
     });
     expect(headline({ reason: "feature", feature: "redteam", suggested: "desk" }, "pro").title).toBe("Red team is part of Desk");
