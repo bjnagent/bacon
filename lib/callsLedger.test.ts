@@ -208,6 +208,29 @@ describe("gradeCalls", () => {
     expect(unknown).toMatchObject({ graded_symbol: "void", actual_pct: null });
   });
 
+  it("asks about letters written with a remark too: crude is not Colgate", async () => {
+    h.series["CL=F"] = line("CL=F", 95, 80);
+    h.series.CL = line("CL", 90, 100);
+    db.tables.daily_briefs = [{ user_id: "u", brief_date: "2026-09-01", items: [{ name: "Oil (crude futures)", ticker: "CL (Dec contract)", cls: "Commodity" }] }];
+    const old = { actual_pct: 7.4, direction_hit: true, graded_at: "2026-12-01T22:00:00Z", created_at: "2026-09-08T13:00:00Z" };
+    const known = add({ ...old, instrument: "CL (Dec contract)", created_at: "2026-09-01T13:00:00Z" });
+    const unknown = add({ ...old, instrument: "CL (front contract)" }), plain = add({ ...old, instrument: "CL (crude oil futures)" });
+    await gradeCalls(db.client);
+    expect(known).toMatchObject({ graded_symbol: "CL=F", direction_hit: false });
+    expect(unknown).toMatchObject({ graded_symbol: "void", actual_pct: null, graded_at: null });
+    expect(plain).toMatchObject({ graded_symbol: "CL=F", direction_hit: false });
+  });
+  it("corrects an open call already marked as the wrong meaning, and leaves the rest as marked", async () => {
+    h.series["HG=F"] = line("HG=F", 4, 5);
+    h.series.HG = line("HG", 20, 10);
+    db.tables.daily_briefs = [{ user_id: "u", brief_date: "2026-09-01", items: [{ name: "Copper", ticker: "HG (futures)", cls: "Commodity" }, { name: "Hamilton Insurance", ticker: "HG", cls: "Equity" }] }];
+    const marked = { graded_symbol: "HG", actual_pct: -20, horizon_date: "2027-02-01" };
+    const copper = add({ ...marked, instrument: "HG (futures)" }), insurer = add({ ...marked, instrument: "HG" });
+    const unsaid = add({ ...marked, instrument: "HG", created_at: "2026-09-08T13:00:00Z" });
+    await gradeCalls(db.client);
+    expect(copper).toMatchObject({ graded_symbol: "HG=F", direction_hit: true });
+    for (const r of [insurer, unsaid]) expect(r).toMatchObject({ graded_symbol: "HG", direction_hit: false });
+  });
   it("keeps an old grade it can't redo if it was on the right symbol, and withdraws it if it wasn't", async () => {
     const right = add({ instrument: "GONE", actual_pct: 5, direction_hit: true, graded_at: "2026-12-02T22:00:00Z" });
     const wrong = add({ instrument: "EUR/USD", actual_pct: 70, direction_hit: true, graded_at: "2026-12-02T22:00:00Z" });

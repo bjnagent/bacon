@@ -233,15 +233,23 @@ function targetError(row: CallRow, actualPct: number, exitClose: number): number
 const UNGRADED = { actual_pct: null, bench_pct: null, direction_hit: null, target_err_pct: null, graded_at: null };
 
 /**
- * For old rows filed as bare letters that mean two things ("HG" is copper and an
- * insurer), what the same day's brief or analysis said it was.
+ * Could these letters mean two things, with nothing in the text to say which?
+ * "HG" is copper and an insurer, and a remark needn't settle it: "CL (Dec
+ * contract)" still reads as Colgate, where "CL (WTI)" can only be crude.
+ */
+const isUnclear = (instrument: string): boolean => needsClass(instrument) || needsClass(resolveInstrument(instrument)?.priced);
+
+/**
+ * For rows filed as such letters, what the same day's brief or analysis said it
+ * was. Rows already marked as the company are asked about again, because some
+ * were marked before anyone asked.
  */
 async function classHints(admin: SupabaseClient, rows: CallRow[]): Promise<Map<string, { name?: string; cls?: string }>> {
   const out = new Map<string, { name?: string; cls?: string }>();
-  const unclear = rows.filter((r) => !r.graded_symbol && r.source !== "property" && needsClass(r.instrument));
+  const unclear = rows.filter((r) => r.source !== "property" && isUnclear(r.instrument) && (!r.graded_symbol || needsClass(r.graded_symbol)));
   if (!unclear.length) return out;
   const users = [...new Set(unclear.map((r) => r.user_id))], days = [...new Set(unclear.map((r) => String(r.created_at).slice(0, 10)))];
-  const same = (a: unknown, b: string) => String(a ?? "").trim().toUpperCase() === b.trim().toUpperCase();
+  const same = (a: unknown, b: string) => String(a ?? "").trim().slice(0, 60).trim().toUpperCase() === b.trim().toUpperCase();   // instruments are filed cut to 60
   try {
     const { data: briefs } = await admin.from("daily_briefs").select("user_id,brief_date,items").in("user_id", users).in("brief_date", days);
     for (const r of unclear) {
@@ -263,8 +271,8 @@ async function classHints(admin: SupabaseClient, rows: CallRow[]): Promise<Map<s
 
 /** The symbol to price a row on. Letters that could mean two things, with nothing to say which, are void: a coin toss is not a grade. */
 function symbolOf(row: CallRow, hint: { name?: string; cls?: string } | undefined): string {
-  if (row.graded_symbol) return row.graded_symbol;
-  if (row.source !== "property" && !hint && needsClass(row.instrument)) return VOID;
+  if (row.graded_symbol && !hint) return row.graded_symbol;
+  if (row.source !== "property" && !hint && isUnclear(row.instrument)) return VOID;
   return gradedSymbolFor({ source: row.source as NewCall["source"], instrument: row.instrument, name: hint?.name, cls: hint?.cls });
 }
 
