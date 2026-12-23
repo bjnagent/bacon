@@ -123,9 +123,11 @@ describe("standing ideas", () => {
       { name: "Gold", ticker: "GC=F", verb: "Watch", firstFlagged: "2026-12-21", run: 1, kill: "", since: null, asOf: null },
     ] });
     expect(out).toContain("- Frontline (FRO): Accumulate, first flagged Dec 15, carried by 5 briefs in a row; price +4.2% since then, to the Dec 21 close. Kill: Rates fall below $40,000 a day");
+    expect(out).toContain("LAST BRIEF (ideas the reader has already seen");
+    expect(out).not.toMatch(/standing/i);
     expect(out).toContain("- Gold (GC=F): Watch, first flagged Dec 21, carried by 1 brief in a row\n");
   });
-  it("is absent when nothing stands", () => expect(bundle({ standing: [] })).not.toContain("STANDING IDEAS"));
+  it("is absent when nothing stands", () => expect(bundle({ standing: [] })).not.toContain("LAST BRIEF"));
 });
 
 describe("readBriefOutput", () => {

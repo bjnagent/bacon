@@ -50,6 +50,21 @@ describe("narration", () => {
       "Let's Encrypt is not a listed company.",
     ]) expect(isNarration(s), s).toBe(false);
   });
+  it("recognises a report on the brief itself, and leaves the market's own words alone", () => {
+    for (const s of [
+      "Nothing new converged on construction.",
+      "No signals converged on uranium today.",
+      "There was no convergence in small banks.",
+      "Standing copper and energy Watch calls lack confirmation, and gold miners remain the steadiest case.",
+    ]) expect(isNarration(s), s).toBe(true);
+    for (const s of [
+      "Nothing moved copper more than the strike.",
+      "No new tariffs were announced, and the dollar fell.",
+      "Standing at $93.90, Brent is at its highest since June.",
+      "US and German yields converged after the ECB meeting.",
+      "Gold holds near $3,600 as yields stay high.",
+    ]) expect(isNarration(s), s).toBe(false);
+  });
   it("drops an exact repeat", () => {
     expect(stripNarration("Copper is short of supply again. Gold rose. Copper is short of supply again.")).toBe("Copper is short of supply again. Gold rose.");
   });
@@ -132,6 +147,16 @@ describe("shortName", () => {
     ["Tiffany & Co", "TIF", "Tiffany & Co"],
     ["", "HG=F", "Copper"],
   ])("%s", (raw, ticker, want) => { expect(shortName(raw, resolveInstrument(ticker))).toBe(want); });
+  it("names a commodity for what it is, not for the companies that sell it", () => {
+    const of = (name: string, ticker: string, cls: string) => shortName(name, resolveInstrument(ticker, name, cls));
+    expect(of("Oil producers (WTI)", "CL=F", "Commodity")).toBe("WTI crude");
+    expect(of("Copper miners", "HG=F", "Commodity")).toBe("Copper");
+    expect(of("Natural gas suppliers", "NG", "Commodity")).toBe("Natural gas");
+    // A fund or a share of those companies is what it says.
+    expect(of("Gold miners (GDX)", "GDX", "ETF")).toBe("Gold miners");
+    expect(of("Oil producers", "XLE", "ETF")).toBe("Oil producers");
+    expect(of("Crude oil", "CL=F", "Commodity")).toBe("Crude oil");
+  });
   it("never exceeds the limit or ends on a joining word", () => {
     const n = shortName("The International Association of Extremely Long Company Names");
     expect(n.length).toBeLessThanOrEqual(28);

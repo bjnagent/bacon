@@ -21,6 +21,14 @@ describe("toDailyBrief: one brief", () => {
     });
   });
 
+  it("shows the brief of Dec 23 without its asides, and oil as oil", () => {
+    const b = toDailyBrief(row("2026-12-23", [{ ...FRO, name: "Oil producers (WTI)", ticker: "CL=F", cls: "Commodity" }], {
+      intro: "Middle East shipping fears push oil up again on Tuesday.\nOil rose on Tuesday, with Brent up 3.6 percent to $93.90, as shipping security worries grew. Standing copper and energy Watch calls lack confirmation, and gold miners remain the steadiest case. Nothing new converged on construction.",
+    }));
+    expect(b.headline).toBe("Middle East shipping fears push oil up again on Tuesday");
+    expect(b.read).toBe("Oil rose on Tuesday, with Brent up 3.6 percent to $93.90, as shipping security worries grew.");
+    expect(b.items[0]).toMatchObject({ name: "WTI crude", symbol: "CL=F" });
+  });
   it("prints a ticker that leads back to the same instrument", () => {
     const show = (ticker: string, cls: string, name = "X") => { const i = toDailyBrief(row("2026-12-22", [item(name, ticker, { cls })])).items[0]; return [i.ticker, i.symbol]; };
     expect(show("HG", "Commodity", "Copper")).toEqual(["HG=F", "HG=F"]);      // bare HG alone is an insurer

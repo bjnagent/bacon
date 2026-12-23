@@ -87,8 +87,14 @@ const SELF = /^(?:ok(?:ay)?|alright|great|good|perfect|sure|now|first|next|then|
 const WORK = /\b(?:search(?:es|ing)?|verif(?:y|ies|ied|ying|ication)|check(?:s|ing)?|look(?:ing)? (?:up|for|into)|pull(?:ing)?|gather(?:ing|ed)?|confirm(?:ing|ed)?|writ(?:e|ing)|draft(?:ing)?|compil(?:e|ing)|commit(?:ting)?|assembl(?:e|ing)|synthesi[sz](?:e|ing)|identif(?:y|ying)|picture|proceed|orient(?:ing)?|dig(?:ging)?|enough|sufficient|brief|format|output)\b/i;
 const PLAIN_NARRATION = /^(?:searching (?:for|the)|running (?:a few|some|targeted)|based on (?:my|these|the) (?:search|research)|here(?:['’]s| is) (?:the|today['’]s|your|my) (?:brief|opportunity brief|output)|with (?:that|these) (?:searches|checks|results))/i;
 
+// A report on the brief instead of the market: "Nothing new converged on
+// construction", "Standing copper calls lack confirmation". The instructions
+// forbid it; this is for the day they are ignored. Kept narrow, because "No new
+// tariffs were announced" and "yields converged" are news.
+const DESK_TALK = /^(?:(?:there (?:is|was|were) )?(?:nothing|none|no)\s+(?:[\w'’-]+\s+){0,4}converg|(?:(?:the|our|yesterday['’]s) )?standing\s+(?!at\b)(?:[\w'’/-]+,?\s+){0,6}(?:calls?|ideas?)\b)/i;
+
 export const isNarration = (sentence: string): boolean =>
-  PLAIN_NARRATION.test(sentence.trim()) || (SELF.test(sentence.trim()) && WORK.test(sentence));
+  PLAIN_NARRATION.test(sentence.trim()) || DESK_TALK.test(sentence.trim()) || (SELF.test(sentence.trim()) && WORK.test(sentence));
 
 /** Drop sentences where the model narrates its own process, and exact repeats. */
 export function stripNarration(text: string): string {
@@ -235,6 +241,8 @@ export const MAX_NAME = 28;
 /** Legal tails that never help a reader. "Co", "Group" and "Holdings" are often part of the name, so they go only when it is too long. */
 const LEGAL = /[,\s]+(?:inc|incorporated|corp|corporation|ltd|limited|plc|n\.?v|s\.?a|ag|llc|lp)\.?$/i;
 const LOOSE_TAIL = /[,\s]+(?:co|company|holdings?|group)\.?$/i;
+/** Companies, where the thing priced is the commodity: "Oil producers" on CL=F. */
+const COMPANIES = /\b(?:producers?|miners?|drillers?|explorers?|refiners?|suppliers?|growers?|companies|firms|stocks|shares|equities)\b/i;
 const DANGLING = /\s+(?:of|and|the|for|to|in|on|with|&|via|or|vs\.?|a|an)$/i;
 
 /**
@@ -242,7 +250,8 @@ const DANGLING = /\s+(?:of|and|the|for|to|in|on|with|&|via|or|vs\.?|a|an)$/i;
  *
  * Commentary in brackets or after a dash goes; of "A / B" the first is kept,
  * except for a currency pair, which has a proper name. An asset we can identify
- * takes that name when what was written is still too long.
+ * takes that name when what was written is still too long, or names the
+ * companies that sell it: the call is priced on the oil, not on its producers.
  */
 export function shortName(raw: string | null | undefined, ins?: ResolvedInstrument | null): string {
   const written = oneLine(raw ?? "").replace(/^["“]|["”]$/g, "");
@@ -257,7 +266,7 @@ export function shortName(raw: string | null | undefined, ins?: ResolvedInstrume
   s = s.replace(/^(.{3,}?)\s+(?:longs?|shorts?|underweight|overweight)(?:\s+(?:via|on|into|with|as)\b.*)?$/i, "$1").trim();
   if (!s) return asset?.label ?? clip(written, MAX_NAME);
   while (LEGAL.test(s) && words(s) > 1) s = s.replace(LEGAL, "").trim();
-  if (s.length > MAX_NAME && asset) return asset.label;
+  if (asset && (s.length > MAX_NAME || COMPANIES.test(s))) return asset.label;
   while (s.length > MAX_NAME && LOOSE_TAIL.test(s)) s = s.replace(LOOSE_TAIL, "").trim();
   // "Community banks with insider clusters" is a name and then a description.
   if (s.length > MAX_NAME) s = s.match(/^(.{6,}?)\s+(?:with|exposed|via|amid|after|into|on|in|for|facing|benefiting)\s/i)?.[1] ?? s;

@@ -34,9 +34,25 @@ describe("opportunityBriefPrompt", () => {
     for (const p of [research, advice]) {
       expect(p).toContain("Read CALENDAR first");
       expect(p).toContain("A monthly figure is");
-      expect(p).toContain("STANDING IDEAS");
+      expect(p).toContain("LAST BRIEF");
       expect(p).toContain("Every signal ends with its source or date");
     }
+  });
+});
+
+describe("what the brief must not say", () => {
+  it("asks for silence about dropped ideas, and never for a reason in the read", () => {
+    for (const p of [research, advice]) {
+      expect(p).toContain("leave it out and do not mention it anywhere");
+      expect(p).not.toContain("give the reason in READ");
+      expect(p).not.toContain("what changed since the last brief");
+    }
+  });
+  it("uses the desk's own words only to ban them: the model repeats the framing it is given", () => {
+    for (const p of [research, advice]) for (const line of p.split("\n").filter((l) => /converg|standing/i.test(l))) expect(line).toMatch(/^- (?:No jargon|Never write about the brief itself)/);
+  });
+  it("ties the name to the ticker", () => {
+    for (const p of [research, advice]) expect(p).toContain('CL=F is "Crude oil", never "Oil producers"');
   });
 });
 

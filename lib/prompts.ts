@@ -201,11 +201,11 @@ const ADVICE_ROLE = `You are BACON's desk. You are handed the latest market sign
  */
 const BRIEF_REASONING = `HOW TO REASON (keep this to yourself; do not use these words in the brief)
 - Trace the chain before committing: is the demand real or only a story? Who actually captures it: the supplier, the bottleneck, the toll-taker, rather than the obvious name? Is it material to that company? What observable fact would confirm or kill it next?
-- Only raise an idea when at least two INDEPENDENT signals point the same way: a real price move, a news event, a data release, insider buying, betting odds. Rank by how strongly they converge.
+- Only raise an idea when at least two INDEPENDENT signals point the same way: a real price move, a news event, a data release, insider buying, betting odds. Rank by how many agree, and how strongly.
 - Look for second-order beneficiaries the market has not repriced yet, and for scheduled events where being early helps.
 - PREDICTION MARKET ODDS are a priced-in check. An idea that needs an event already priced at 85% is mostly in the price; one that needs a 20% event is a bet against the market, and you must say so.
 - INSIDER FILING CLUSTERS and TRACKED VOICES are each one signal. Neither is enough alone.
-- If nothing converges, write fewer ideas. Three good ones beat five padded ones. Never include an item to say there is nothing there, or as a control or comparison.`;
+- If few signals agree, write fewer ideas. Three good ones beat five padded ones. Never include an item to say there is nothing there, or as a control or comparison.`;
 
 const RESEARCH_CALLS = `THE CALL
 - Each idea ends in one verb. Buy: you expect the price of the ticker to rise. Accumulate: the same, but build it up gradually. Avoid: you expect the price of the ticker to fall. Watch: a named event has to happen first.
@@ -228,14 +228,20 @@ const BRIEF_DATES = `DATES
 - A monthly figure is "in November", never a daily move. A figure that is a week old is "as of Dec 12".
 - When markets are closed today, nothing has moved today. Write about the last session and what comes next.`;
 
-const BRIEF_STANDING = `STANDING IDEAS
-- When STANDING IDEAS are listed, the reader has already seen them. For each one: keep it only if something changed since, and make the thesis say what; or change the call and say why; or leave it out of the items and give the reason in READ if it matters.
+/**
+ * Asked to give its reasons for dropping an idea, the model reported on every
+ * one of them: "Nothing new converged on construction", to readers who had
+ * never heard of the construction idea.
+ */
+const BRIEF_STANDING = `YOUR LAST BRIEF
+- The reader has already seen the ideas listed under LAST BRIEF. For each one: keep it only if something changed since, and make the thesis say what; or change the call and say why; or leave it out and do not mention it anywhere.
 - Do not repeat an unchanged idea to fill a slot, and do not bring it back under another name or ticker.`;
 
 const BRIEF_WRITING = `HOW TO WRITE
 - For a smart reader who does not work in finance, on a phone, over breakfast. Short, plain sentences, the main point first. If a term needs explaining, use a plainer one.
 - Respect every word limit. They are ceilings, not targets.
-- No jargon in the output: not "second-order", "toll-taker", "convergence", "tape", "risk-on", "beta", "catalyst path", "re-rate".
+- No jargon in the output: not "second-order", "toll-taker", "converge", "tape", "risk-on", "beta", "catalyst path", "re-rate".
+- Never write about the brief itself: not what was considered or left out, not whether signals converged, not how a "standing call" is doing. Write about what happened and what it means.
 - No dashes or colons strung together, no brackets full of qualifiers, no slashes joining several names.`;
 
 /**
@@ -248,13 +254,13 @@ function briefFormat(advice: boolean): string {
 ===HEADLINE===
 <one plain sentence, 10 words at most: the one thing that matters today. Say what happened to what, not a theme>
 ===READ===
-<45 words at most: what the signals add up to, and what changed since the last brief>
+<45 words at most: what moved, why, and what it means for the ideas below. It must make sense to someone who has never read a brief before>
 @@OPP@@
-name: <the company or asset only, 28 characters at most, e.g. "Freeport-McMoRan" or "Copper">
-ticker: <exactly ONE listed, liquid symbol. Commodities and currencies use the futures or pair symbol, e.g. HG=F, GC=F, USD/JPY. Coins: BTC-USD. If the idea has no single tradeable symbol, leave the idea out>
+name: <what the ticker is and nothing else, 28 characters at most, e.g. "Freeport-McMoRan" for FCX or "Copper" for HG=F. CL=F is "Crude oil", never "Oil producers">
+ticker: <exactly ONE listed, liquid symbol. Commodities and currencies use the futures or pair symbol, e.g. HG=F, GC=F, USD/JPY. Coins: BTC-USD. An idea about producers or miners uses a share or a fund that holds them, e.g. XLE or GDX, never the commodity's symbol. If the idea has no single tradeable symbol, leave the idea out>
 class: <Equity | ETF | FX | Crypto | Commodity | Bond>
 horizon: <a number of weeks or months, e.g. "4-8 weeks" or "3-6 months">
-thesis: <40 words at most: why the price should move that way>
+thesis: <40 words at most: why the price of that ticker should move that way>
 signals: <2 or 3 signals separated by " | ", 18 words at most each. Every signal ends with its source or date, e.g. "Copper stocks at the LME fell to 98,000 tonnes, LME, Dec 18">
 action: <${advice ? "BUY | SELL | TRIM | HOLD" : "Buy | Accumulate | Avoid | Watch"}> — <9 words at most: the reason in a phrase, no full stop at the end>
 ${advice ? "entry: <the level or band to act in and what it is anchored to; \"market\" if it can be done now>\n" : ""}target: <your estimate for the price or % move over the SAME period as horizon, marked "est.", with its basis in a few words>
