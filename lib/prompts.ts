@@ -226,7 +226,8 @@ const BRIEF_DATES = `DATES
 - Read CALENDAR first. Every figure you are given carries its date and how often it is published. Keep that date when you use the figure.
 - Say "today" or "in one day" only for a move the signals mark as a one-session move from the last completed session. If that session was not today, name the day: "on Friday".
 - A monthly figure is "in November", never a daily move. A figure that is a week old is "as of Dec 12".
-- When markets are closed today, nothing has moved today. Write about the last session and what comes next.`;
+- Say markets are closed only when CALENDAR says CLOSED. Before the open on a trading day, write about the last session and what to watch when trading starts.
+- Whether something rose or fell comes from its listed price. When a headline tells it differently, the listed price is right.`;
 
 /**
  * Asked to give its reasons for dropping an idea, the model reported on every
@@ -241,7 +242,7 @@ const BRIEF_WRITING = `HOW TO WRITE
 - For a smart reader who does not work in finance, on a phone, over breakfast. Short, plain sentences, the main point first. If a term needs explaining, use a plainer one.
 - Respect every word limit. They are ceilings, not targets.
 - No jargon in the output: not "second-order", "toll-taker", "converge", "tape", "risk-on", "beta", "catalyst path", "re-rate".
-- Never write about the brief itself: not what was considered or left out, not whether signals converged, not how a "standing call" is doing. Write about what happened and what it means.
+- Never write about the brief itself: not what was considered or left out, not whether signals converged, not how a "standing call" is doing. An earlier brief is not a signal: never cite one, and never say an idea was flagged. Write about what happened and what it means.
 - No dashes or colons strung together, no brackets full of qualifiers, no slashes joining several names.`;
 
 /**

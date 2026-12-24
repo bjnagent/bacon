@@ -51,6 +51,14 @@ describe("what the brief must not say", () => {
   it("uses the desk's own words only to ban them: the model repeats the framing it is given", () => {
     for (const p of [research, advice]) for (const line of p.split("\n").filter((l) => /converg|standing/i.test(l))) expect(line).toMatch(/^- (?:No jargon|Never write about the brief itself)/);
   });
+  it("lets the calendar and the prices settle what a headline muddles", () => {
+    for (const p of [research, advice]) {
+      expect(p).toContain("Say markets are closed only when CALENDAR says CLOSED");
+      expect(p).toContain("the listed price is right");
+      expect(p).toContain("An earlier brief is not a signal");
+      expect(p).not.toContain("nothing has moved today");
+    }
+  });
   it("ties the name to the ticker", () => {
     for (const p of [research, advice]) expect(p).toContain('CL=F is "Crude oil", never "Oil producers"');
   });

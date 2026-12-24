@@ -68,12 +68,22 @@ const SUNDAY = new Date("2026-12-20T13:00:00Z"), CHRISTMAS = new Date("2026-12-2
 describe("the calendar", () => {
   const calendar = (now: Date) => bundle({ now }).split("\n\n")[0];
   it("comes first and says what day it is and what the last session was", () => {
-    expect(calendar(TUE_MORNING)).toBe('CALENDAR\n- Today: Tuesday, December 22, 2026 (New York)\n- US markets have not opened yet today, so nothing has moved "today".\n- Last completed session: Monday, December 21, 2026');
+    expect(calendar(TUE_MORNING)).toBe('CALENDAR\n- Today: Tuesday, December 22, 2026 (New York)\n- Today is a trading day. The session has not started: US markets open at 9:30 am New York time and close at 4 pm. The latest prices are from the last completed session.\n- Last completed session: Monday, December 21, 2026');
   });
   // Briefs ran on weekends as if the market were open.
   it("says markets are closed on a weekend and on a holiday", () => {
     expect(calendar(SUNDAY)).toMatch(/CLOSED today \(weekend\)[\s\S]*Last completed session: Friday, December 18/);
     expect(calendar(CHRISTMAS)).toMatch(/CLOSED today \(exchange holiday\)[\s\S]*Last completed session: Thursday, December 24/);
+  });
+  // Told that nothing had moved yet, three briefs of three said "US markets are closed today" on Dec 24, a half day.
+  it("never mentions closing down before the open, and says when the day is a short one", () => {
+    const eve = calendar(new Date("2026-12-24T13:00:00Z"));
+    expect(eve).toContain("Today is a trading day");
+    expect(eve).toContain("close early, at 1 pm");
+    expect(eve).not.toMatch(/closed|nothing has moved/i);
+    expect(eve).toContain("Last completed session: Wednesday, December 23");
+    expect(calendar(new Date("2026-12-24T16:00:00Z"))).toMatch(/OPEN right now, until 1 pm/);
+    expect(calendar(new Date("2026-12-24T19:00:00Z"))).toMatch(/closed for the day[\s\S]*Thursday, December 24/);
   });
   it("tells an unfinished session from a finished one", () => {
     expect(calendar(TUE_MIDDAY)).toMatch(/OPEN right now[\s\S]*dated Dec 22 is part-way[\s\S]*Monday, December 21/);
@@ -88,7 +98,16 @@ describe("dates on every figure", () => {
 
   it("gives a level its date, its one-session move and its month", () => {
     const out = bundle({ levels: [hg] });
-    expect(out).toContain("- Copper (HG=F): $5.1020 at the Dec 21 close, \u22120.4% on that session, +3.1% over the past month");
+    expect(out).toContain("- Copper (HG=F): $5.1020 at the Dec 21 close, down 0.4% on that session, up 3.1% over the past month");
+  });
+  // "+0.3%" beside a headline about a three-week low became "gold slipped".
+  it("says which way a level moved in words", () => {
+    const out = bundle({ levels: [
+      { ...hg, label: "Gold", symbol: "GC=F", value: "$3,619", asOf: "2026-12-23", session: "+0.3%", month: "0.0%" },
+      { ...hg, group: "market", label: "10-year Treasury yield", symbol: "^TNX", value: "5.03%", asOf: "2026-12-23", session: "+0.02 points", month: null },
+    ] });
+    expect(out).toContain("- Gold (GC=F): $3,619 at the Dec 23 close, up 0.3% on that session, unchanged over the past month");
+    expect(out).toContain("5.03% at the Dec 23 close, up 0.02 points on that session\n");
   });
   it("never shows two coppers: FRED stands in only when the daily closes are missing", () => {
     expect(bundle({ levels: [hg], commodities: [copperMonthly, brent] })).not.toContain("FRED");
@@ -122,10 +141,10 @@ describe("standing ideas", () => {
       { name: "Frontline", ticker: "FRO", verb: "Accumulate", firstFlagged: "2026-12-15", run: 5, kill: "Rates fall below $40,000 a day", since: 4.23, asOf: "2026-12-21" },
       { name: "Gold", ticker: "GC=F", verb: "Watch", firstFlagged: "2026-12-21", run: 1, kill: "", since: null, asOf: null },
     ] });
-    expect(out).toContain("- Frontline (FRO): Accumulate, first flagged Dec 15, carried by 5 briefs in a row; price +4.2% since then, to the Dec 21 close. Kill: Rates fall below $40,000 a day");
+    expect(out).toContain("- Frontline (FRO): Accumulate, in your briefs since Dec 15 (5 in a row); price up 4.2% since then, to the Dec 21 close. Kill: Rates fall below $40,000 a day");
     expect(out).toContain("LAST BRIEF (ideas the reader has already seen");
     expect(out).not.toMatch(/standing/i);
-    expect(out).toContain("- Gold (GC=F): Watch, first flagged Dec 21, carried by 1 brief in a row\n");
+    expect(out).toContain("- Gold (GC=F): Watch, in your briefs since Dec 21 (1 in a row)\n");
   });
   it("is absent when nothing stands", () => expect(bundle({ standing: [] })).not.toContain("LAST BRIEF"));
 });
