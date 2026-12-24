@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dayLabel, addSessions, barsAhead, closeLabel, isTradingDay, lastFinishedBar, localDate, marketClock, nyseHolidays, sessionOnOrBefore } from "./marketClock";
+import { dayLabel, addSessions, barsAhead, closeLabel, isEarlyClose, isTradingDay, lastFinishedBar, localDate, marketClock, nyseHolidays, sessionOnOrBefore } from "./marketClock";
 
 /** A wall-clock time in New York, winter (EST, −5) or summer (EDT, −4). */
 const est = (s: string) => new Date(`${s}:00-05:00`);
@@ -27,6 +27,23 @@ describe("nyseHolidays", () => {
   it("knows Juneteenth only from 2022", () => {
     expect(isTradingDay("2020-06-19")).toBe(true);
     expect(isTradingDay("2023-06-19")).toBe(false);
+  });
+});
+
+describe("half days", () => {
+  it("matches the exchange's published early closes", () => {
+    const days = (year: number) => Array.from({ length: 366 }, (_, i) => new Date(Date.UTC(year, 0, 1 + i)).toISOString().slice(0, 10)).filter((d) => d.startsWith(String(year)) && isEarlyClose(d));
+    expect(days(2025)).toEqual(["2025-07-03", "2025-11-28", "2025-12-24"]);
+    expect(days(2026)).toEqual(["2026-11-27", "2026-12-24"]);   // July 3 is the holiday itself
+    expect(days(2027)).toEqual(["2027-11-26"]);
+    expect(days(2028)).toEqual(["2028-07-03", "2028-11-24"]);
+  });
+  it("ends the session at 1pm, not 4pm", () => {
+    expect(marketClock(est("2026-12-24T12:59"))).toMatchObject({ isOpen: true, lastSession: "2026-12-23" });
+    expect(marketClock(est("2026-12-24T13:00"))).toMatchObject({ isOpen: false, lastSession: "2026-12-24", closeLabel: "Today’s close" });
+    expect(marketClock(est("2026-12-23T13:00"))).toMatchObject({ isOpen: true, lastSession: "2026-12-22" });
+    expect(lastFinishedBar("AAPL", est("2026-12-24T13:10"))).toBe("2026-12-23");
+    expect(lastFinishedBar("AAPL", est("2026-12-24T13:20"))).toBe("2026-12-24");
   });
 });
 

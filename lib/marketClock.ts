@@ -2,10 +2,7 @@
 //
 // Nothing in the product used to know whether the market was open, so a brief
 // written on a Sunday said "today" about Friday's prices. Holidays are computed
-// by the NYSE's own rules rather than listed, so this doesn't expire. Early
-// closes (1pm on the day after Thanksgiving and some Christmas Eves) are
-// treated as full days: the worst that does is call a finished session open for
-// three hours.
+// by the NYSE's own rules rather than listed, so this doesn't expire.
 
 import type { MarketClock } from "./marketTypes";
 import { yahooOnly } from "./instruments";
@@ -13,6 +10,7 @@ import { yahooOnly } from "./instruments";
 const DAY_MS = 86_400_000;
 const OPEN_MIN = 9 * 60 + 30;
 const CLOSE_MIN = 16 * 60;
+const EARLY_CLOSE_MIN = 13 * 60;
 /** Providers take a few minutes to publish the closing auction price. */
 const SETTLE_MIN = 20;
 
@@ -82,6 +80,13 @@ export function isTradingDay(date: string): boolean {
   return !isWeekend(date) && !nyseHolidays(Number(date.slice(0, 4))).has(date);
 }
 
+/** Sessions that end at 1pm: the day after Thanksgiving, and July 3 and Christmas Eve when they are trading days. */
+export function isEarlyClose(date: string): boolean {
+  if (!isTradingDay(date)) return false;
+  return /-(?:07-03|12-24)$/.test(date) || date === addDays(nth(Number(date.slice(0, 4)), 11, 4, 4), 1);
+}
+const closeMinute = (date: string) => (isEarlyClose(date) ? EARLY_CLOSE_MIN : CLOSE_MIN);
+
 /** The last trading day on or before `date`. */
 export function sessionOnOrBefore(date: string): string {
   let d = date;
@@ -124,11 +129,11 @@ const NEW_YORK = "America/New_York";
 export function marketClock(now: Date = new Date()): MarketClock {
   const { date: today, minute } = localParts(now, NEW_YORK);
   const trading = isTradingDay(today);
-  const lastSession = trading && minute >= CLOSE_MIN ? today : sessionOnOrBefore(addDays(today, -1));
+  const lastSession = trading && minute >= closeMinute(today) ? today : sessionOnOrBefore(addDays(today, -1));
   return {
     today,
     lastSession,
-    isOpen: trading && minute >= OPEN_MIN && minute < CLOSE_MIN,
+    isOpen: trading && minute >= OPEN_MIN && minute < closeMinute(today),
     closeLabel: closeLabel(lastSession, today),
   };
 }
@@ -172,7 +177,7 @@ export function lastFinishedBar(priced: string, now: Date = new Date()): string 
     return backToWeekday(minute >= venue[1] + SETTLE_MIN ? date : addDays(date, -1));
   }
   const { date, minute } = localParts(now, NEW_YORK);
-  return sessionOnOrBefore(minute >= CLOSE_MIN + SETTLE_MIN ? date : addDays(date, -1));
+  return sessionOnOrBefore(minute >= closeMinute(date) + SETTLE_MIN ? date : addDays(date, -1));
 }
 
 /** The date `n` of this instrument's own trading days ahead of `date`. */

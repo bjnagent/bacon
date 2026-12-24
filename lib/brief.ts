@@ -13,7 +13,7 @@ import { isMonthlyLevel, type InstrumentQuote } from "./commodities";
 import { resolveInstrument } from "./instruments";
 import type { Level, LevelGroup } from "./levels";
 import { swallowed } from "./log";
-import { isTradingDay, marketClock } from "./marketClock";
+import { isEarlyClose, isTradingDay, marketClock } from "./marketClock";
 import { formatPrice } from "./marketTypes";
 import type { StandingIdea } from "./standing";
 import type { MarketOdds } from "./polymarket";
@@ -74,27 +74,38 @@ const shortDate = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3
 const longDate = (d: string) => `${WEEKDAYS[new Date(`${d}T00:00:00Z`).getUTCDay()]}, ${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;
 const monthOf = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 
+// Before the open, the day is described by what will happen in it. "Have not
+// opened yet, so nothing has moved" was read as closed: on a trading day, every
+// brief written that morning told readers "US markets are closed today".
 function calendarBlock(now: Date): string {
-  const c = marketClock(now);
+  const c = marketClock(now), early = isEarlyClose(c.today);
   const weekend = [0, 6].includes(new Date(`${c.today}T00:00:00Z`).getUTCDay());
   const state = c.isOpen
-    ? `US markets are OPEN right now. A figure dated ${shortDate(c.today)} is part-way through the session, not a close.`
+    ? `US markets are OPEN right now, until ${early ? "1 pm (a short session)" : "4 pm"} New York time. A figure dated ${shortDate(c.today)} is part-way through the session, not a close.`
     : c.lastSession === c.today
       ? "US markets have closed for the day."
       : isTradingDay(c.today)
-        ? "US markets have not opened yet today, so nothing has moved \"today\"."
+        ? `Today is a trading day. The session has not started: US markets open at 9:30 am New York time and close ${early ? "early, at 1 pm" : "at 4 pm"}. The latest prices are from the last completed session.`
         : `US markets are CLOSED today (${weekend ? "weekend" : "exchange holiday"}), so nothing has moved "today".`;
   return `CALENDAR\n- Today: ${longDate(c.today)} (New York)\n- ${state}\n- Last completed session: ${longDate(c.lastSession)}`;
 }
 
 const GROUPS: [LevelGroup, string][] = [["market", "US MARKET"], ["commodity", "COMMODITIES"], ["fx", "CURRENCIES"], ["crypto", "CRYPTO"]];
 
+/**
+ * "+0.3%" as "up 0.3%". The model repeats the framing it is given: handed the
+ * bare sign beside a headline about gold's three-week low, it wrote that gold
+ * had slipped.
+ */
+const inWords = (move: string): string =>
+  !/[1-9]/.test(move) ? "unchanged" : /^[−-]/.test(move) ? `down ${move.slice(1)}` : `up ${move.replace(/^\+/, "")}`;
+
 function levelBlocks(levels: Level[]): string[] {
   return GROUPS.flatMap(([group, title]) => {
     const rows = levels.filter((l) => l.group === group);
     if (!rows.length) return [];
     return [`${title} (daily closes; symbol to use in brackets):\n` + rows.map((l) =>
-      `- ${l.label} (${l.symbol}): ${l.value} at the ${shortDate(l.asOf)} close${l.session ? `, ${l.session} on that session` : ""}${l.month ? `, ${l.month} over the past month` : ""}`).join("\n")];
+      `- ${l.label} (${l.symbol}): ${l.value} at the ${shortDate(l.asOf)} close${l.session ? `, ${inWords(l.session)} on that session` : ""}${l.month ? `, ${inWords(l.month)} over the past month` : ""}`).join("\n")];
   });
 }
 
@@ -122,7 +133,7 @@ function moversBlock(title: string, rows: Mover[]): string {
 
 function standingBlock(ideas: StandingIdea[]): string {
   return "LAST BRIEF (ideas the reader has already seen. For each, keep it only if something changed and say what, change the call and say why, or leave it out without mentioning it):\n"
-    + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, first flagged ${shortDate(o.firstFlagged)}, carried by ${o.run} brief${o.run === 1 ? "" : "s"} in a row${o.since != null && o.asOf ? `; price ${signedPct(o.since)} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}`).join("\n");
+    + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, in your briefs since ${shortDate(o.firstFlagged)} (${o.run} in a row)${o.since != null && o.asOf ? `; price ${inWords(signedPct(o.since))} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}`).join("\n");
 }
 
 export function buildSignalBundle(b: SignalBundle): string {
