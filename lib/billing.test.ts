@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
-  claimEvent, decideWrite, invoiceSubscriptionId, isLive, isUuid, mapStripeStatus, planForStripePrice,
+  allStripePricesSet, claimEvent, decideWrite, invoiceSubscriptionId, isLive, isUuid, mapStripeStatus, planForStripePrice,
   processRevenueCatEvent, processStripeEvent, releaseEvent, revenueCatEventToState, revenueCatProducts,
   revenueCatUserId, safeEqual, sanitizeReturnPath, siteOrigin, stripeCustomerOf, stripePriceFor,
   stripeSubscriptionToState, DEFAULT_REVENUECAT_PRODUCTS,
@@ -390,6 +390,8 @@ describe("revenueCatEventToState", () => {
     const row = appRow({ current_period_end: new Date(FUTURE + 30 * DAY).toISOString() });
     expect(map(rc({ type: "EXPIRATION", expiration_at_ms: FUTURE }), row).ok).toBe(false);
     expect(map(rc({ type: "RENEWAL", expiration_at_ms: FUTURE }), row).ok).toBe(false);
+    // The failed payment was for the period they have since renewed.
+    expect(map(rc({ type: "BILLING_ISSUE", expiration_at_ms: FUTURE }), row).ok).toBe(false);
     // A different App Store subscription (new original transaction) isn't stale.
     expect(map(rc({ type: "INITIAL_PURCHASE", original_transaction_id: "otx_2", expiration_at_ms: FUTURE }), row).ok).toBe(true);
   });
@@ -404,6 +406,14 @@ describe("revenueCatEventToState", () => {
     expect(map(rc({ app_user_id: "$RCAnonymousID:1", original_app_user_id: "$RCAnonymousID:1" })).ok).toBe(false);
     expect(map(rc({ type: "TEST" })).ok).toBe(false);
     expect(map(rc({ type: "NON_RENEWING_PURCHASE" })).ok).toBe(false);
+  });
+});
+
+describe("allStripePricesSet", () => {
+  it("needs a price for every plan and period", () => {
+    expect(allStripePricesSet(ENV)).toBe(true);
+    expect(allStripePricesSet({ ...ENV, STRIPE_PRICE_DESK_YEARLY: "" })).toBe(false);
+    expect(allStripePricesSet({})).toBe(false);
   });
 });
 

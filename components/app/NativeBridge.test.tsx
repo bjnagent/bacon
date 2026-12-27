@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, cleanup, act } from "@testing-library/react";
 import { AppCtx, type AppApi } from "./AppContext";
 import NativeBridge from "./NativeBridge";
+import { invalidate } from "@/lib/clientCache";
+import { onRefreshStale } from "@/lib/client/stale";
 import PwaRegister, { OPEN_URL_EVENT, pathFromOpenUrl } from "@/components/PwaRegister";
 
 vi.mock("@/lib/clientCache", () => ({ cachedJson: vi.fn(async () => ({ settings: { push_enabled: true } })), invalidate: vi.fn() }));
@@ -136,6 +138,18 @@ describe("native shell glue", () => {
     const ev2 = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
     internal.dispatchEvent(ev2);
     expect(P.Browser.open).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens a tapped notification's screen and reads everything again, however recent", async () => {
+    const navigate = renderBridge();
+    vi.mocked(invalidate).mockClear();
+    const refreshed = vi.fn(() => expect(invalidate).toHaveBeenCalledWith("/api/"));
+    const off = onRefreshStale(refreshed);
+    await act(async () => { await vi.waitFor(() => expect(listeners["PushNotifications.pushNotificationActionPerformed"]).toBeTruthy(), { timeout: 4000 }); });
+    act(() => emit("PushNotifications.pushNotificationActionPerformed", { notification: { data: { path: "/", kind: "brief" } } }));
+    off();
+    expect(navigate).toHaveBeenCalledWith("/");
+    expect(refreshed).toHaveBeenCalledTimes(1);
   });
 
   it("never prompts for notifications on launch", async () => {

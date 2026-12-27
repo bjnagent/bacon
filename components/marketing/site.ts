@@ -27,7 +27,7 @@ export const GOVERNING_LAW = "Singapore";
 export const REFUND_WINDOW_DAYS = 14;
 
 /** Shown on every legal page. Bump when the text materially changes. */
-export const LEGAL_UPDATED = "2026-10-11";
+export const LEGAL_UPDATED = "2026-12-27";
 
 /** Public App Store listing, once the iOS app is live. Unset = no badge. */
 export const APP_STORE_URL = process.env.NEXT_PUBLIC_APP_STORE_URL || "";

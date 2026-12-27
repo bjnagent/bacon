@@ -26,6 +26,14 @@ import s from "./Watchlist.module.css";
 
 type Editable = Pick<WatchRow, "thesis" | "conviction" | "note">;
 
+// The member's own words that haven't been saved, by row. In sessionStorage too,
+// so they are still here after a reload or a trip to the sign-in page.
+type Unsaved = Record<string, Partial<Editable>>;
+const UNSAVED_KEY = "bacon-unsaved-notes";
+const readUnsaved = (): Unsaved => {
+  try { return JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? "{}") as Unsaved; } catch { return {}; }
+};
+
 /** The order of the list. A native select, so it is the platform's own picker on a phone. */
 function SortPicker({ value, onChange }: { value: SortKey; onChange: (v: SortKey) => void }) {
   return (
@@ -59,7 +67,17 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
 
   // Field-level edits (thesis, conviction, note, a fresh update) since the
   // shell last fetched the list. Cleared after a refetch, which then carries them.
-  const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>({});
+  const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>(readUnsaved);
+  // Which of those are the member's own words and haven't reached the server.
+  // They stay on screen and go with the next save of that row.
+  const [unsaved, setUnsaved] = useState<Record<string, (keyof Editable)[]>>(() =>
+    Object.fromEntries(Object.entries(readUnsaved()).map(([id, p]) => [id, Object.keys(p) as (keyof Editable)[]])));
+  const waiting: Unsaved = useMemo(() => Object.fromEntries(
+    Object.entries(unsaved).filter(([, f]) => f.length).map(([id, f]) => [id, Object.fromEntries(f.map((k) => [k, patches[id]?.[k]]))]),
+  ), [unsaved, patches]);
+  useEffect(() => {
+    try { sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(waiting)); } catch { /* storage blocked: they last as long as the page */ }
+  }, [waiting]);
   const [checking, setChecking] = useState<Record<string, boolean>>({});
   const [notesId, setNotesId] = useState<string | null>(null);
 
@@ -108,34 +126,41 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const firstNonce = useRef(refreshNonce);
   const { refreshWatchlist } = app;
   const { refresh: refreshPicks } = picksApi;
+  const dropSavedPatches = useEvent(() => setPatches(waiting));
   useEffect(() => {
     if (refreshNonce === firstNonce.current) return;
     void (async () => {
       await refreshWatchlist();
-      setPatches({});
+      dropSavedPatches();
     })();
     void refreshPicks();
-  }, [refreshNonce, refreshWatchlist, refreshPicks]);
+  }, [refreshNonce, refreshWatchlist, refreshPicks, dropSavedPatches]);
 
   const patchRow = useCallback((id: string, p: Partial<WatchRow>) => {
     setPatches((all) => ({ ...all, [id]: { ...all[id], ...p } }));
   }, []);
 
-  const save = useCallback(async (row: NameRow, p: Partial<Editable>, what: string) => {
-    const before: Partial<WatchRow> = {};
-    for (const k of Object.keys(p) as (keyof Editable)[]) (before as Record<string, unknown>)[k] = row[k];
-    patchRow(row.id, p);
+  // useEvent: "Try again" runs seconds later, and must send what the row says then.
+  const saveAgain = useRef<(id: string, what: string) => void>(() => {});
+  const save = useEvent(async (id: string, p: Partial<Editable>, what: string): Promise<void> => {
+    const body: Partial<Editable> = { ...waiting[id], ...p };
+    const fields = Object.keys(body) as (keyof Editable)[];
+    if (!fields.length || !rows.some((r) => r.id === id)) return; // an earlier try took it, or unfollowed
+    patchRow(id, p);
     try {
-      await apiFetch(`/api/watchlist/${row.id}`, { method: "PATCH", body: p });
+      await apiFetch(`/api/watchlist/${id}`, { method: "PATCH", body });
+      setUnsaved((all) => ({ ...all, [id]: (all[id] ?? []).filter((k) => !fields.includes(k)) }));
       invalidate("/api/watchlist");
       toast(what);
-      return true;
-    } catch (err) {
-      patchRow(row.id, before);
-      toast.error(err instanceof Error ? err.message : "Couldn’t save that. Try again.");
-      return false;
+    } catch {
+      setUnsaved((all) => ({ ...all, [id]: [...new Set([...(all[id] ?? []), ...fields])] }));
+      toast.error("That didn’t save. What you wrote is still here.", { label: "Try again", run: () => saveAgain.current(id, what) });
     }
-  }, [patchRow]);
+  });
+  useEffect(() => { saveAgain.current = (id, what) => void save(id, {}, what); }, [save]);
+  // Left over from before a reload or a sign-in: send them as soon as the list is back.
+  const sendLeftovers = useEvent(() => Object.keys(waiting).forEach((id) => void save(id, {}, "Notes saved")));
+  useEffect(() => { if (app.watchlistLoaded) sendLeftovers(); }, [app.watchlistLoaded, sendLeftovers]);
 
   // ---- checking the news: one name, or all of them -----------------------------------
   type Outcome = "ok" | "fail" | "upgrade";
@@ -319,7 +344,7 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
         <NotesSheet
           key={notes.id} row={notes} checking={!!checking[notes.id]}
           onClose={() => setNotesId(null)} onCheck={() => void check(notes)}
-          onSave={(p, what) => save(notes, p, what)} onOpen={() => app.openName(notes.symbol, notes.asset_class)}
+          unsaved={!!unsaved[notes.id]?.length} onSave={(p, what) => void save(notes.id, p, what)} onOpen={() => app.openName(notes.symbol, notes.asset_class)}
         />
       )}
       <AddNameSheet open={addOpen} onClose={onAddClose} />

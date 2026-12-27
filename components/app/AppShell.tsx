@@ -13,14 +13,17 @@ import { Toaster, toast, SkeletonCard } from "@/components/ui";
 import { AppCtx, type AppApi, type AnalyzeRequest, type MeState, type WatchItem } from "./AppContext";
 import OfflineBanner from "./OfflineBanner";
 import NativeBridge from "./NativeBridge";
-import { parsePath, paths, TABS, type TabId } from "@/lib/client/routes";
+import TrialNote from "./TrialNote";
+import { parsePath, paths, TABS, type AppRoute, type TabId } from "@/lib/client/routes";
 import { apiFetch, ApiError } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
+import { changeUrl } from "@/lib/client/sheets";
+import { STALE_MS, onRefreshStale, refreshStale } from "@/lib/client/stale";
 import { cachedJson, invalidate, peekJson } from "@/lib/clientCache";
 import type { DailyBriefResponse } from "@/lib/marketTypes";
 import { briefContext, deriveContext, type ChatContext } from "@/lib/chatContext";
 import { splitSymCls, mapClass } from "@/lib/lenses";
-import { sameInstrument } from "@/lib/client/tracked";
+import { mergeWatchlist, sameInstrument } from "@/lib/client/tracked";
 import { shortName } from "@/lib/displayName";
 import { track } from "@/lib/track";
 import { haptic, hideSplash } from "@/lib/native";
@@ -28,14 +31,15 @@ import type { Feature, Meter } from "@/lib/plans";
 
 // Code-split: only the screen you land on (and Today, the default) is in the
 // first download; the others load when first opened and then stay mounted.
-// Search and chat load on first use — most sessions open neither.
+// Search and chat load on first use — most sessions open neither. They need a
+// fallback of their own, or the first tap blanks the whole app while they load.
 const screenFallback = () => <div className="page" aria-busy="true"><SkeletonCard lines={4} /><SkeletonCard lines={3} /></div>;
 const WatchlistScreen = dynamic(() => import("@/components/screens/WatchlistScreen"), { loading: screenFallback });
 const AnalyzeScreen = dynamic(() => import("@/components/screens/AnalyzeScreen"), { loading: screenFallback });
 const RecordScreen = dynamic(() => import("@/components/screens/RecordScreen"), { loading: screenFallback });
 const AccountScreen = dynamic(() => import("@/components/screens/AccountScreen"), { loading: screenFallback });
-const CommandPalette = dynamic(() => import("@/components/CommandPalette"));
-const ChatSheet = dynamic(() => import("@/components/chat/ChatSheet"));
+const CommandPalette = dynamic(() => import("@/components/CommandPalette"), { loading: () => null });
+const ChatSheet = dynamic(() => import("@/components/chat/ChatSheet"), { loading: () => null });
 
 const TAB_ICON: Record<TabId, React.ComponentType<{ size?: number; strokeWidth?: number }>> = {
   today: Sunrise,
@@ -53,6 +57,9 @@ const TAB_TITLE: Record<TabId, string> = {
   account: "Account",
 };
 
+/** What a link back to this screen says. */
+const screenName = (r: AppRoute) => (r.sub === "news" ? "Headlines" : r.sub === "property" ? "Property" : TAB_TITLE[r.tab]);
+
 /** Account isn't a place you visit daily: it sits behind your initial instead. */
 const MAIN_TABS = TABS.filter((t) => t.id !== "account");
 
@@ -65,7 +72,7 @@ function PlanPill({ me, onUpgrade }: { me: MeState | null; onUpgrade: () => void
     return (
       <button type="button" className="app-plancard" onClick={onUpgrade}>
         <strong>{days === 0 ? "Last day of your trial" : `${days} day${days === 1 ? "" : "s"} left on your trial`}</strong>
-        Keep your own brief and alerts
+        {me.billingOpen ? "Keep your own brief and alerts" : "Then you’re on Free"}
       </button>
     );
   }
@@ -88,10 +95,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
 
   // ---- navigation -------------------------------------------------------
   const navigate = useCallback((path: string, opts?: { replace?: boolean }) => {
-    if (typeof window === "undefined") return;
-    if (path === window.location.pathname + window.location.search) return;
-    if (opts?.replace) window.history.replaceState(null, "", path);
-    else window.history.pushState(null, "", path);
+    if (typeof window !== "undefined") changeUrl(path, opts?.replace);
   }, []);
 
   // Keep visited tabs mounted; restore each tab's own scroll position.
@@ -100,7 +104,6 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   const prevTab = useRef<TabId>(tab);
   useLayoutEffect(() => {
     if (prevTab.current === tab) return;
-    scrollByTab.current[prevTab.current] = window.scrollY;
     prevTab.current = tab;
     setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab)));
     window.scrollTo(0, scrollByTab.current[tab] ?? 0);
@@ -108,7 +111,12 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
 
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 36);
+    const on = () => {
+      setScrolled(window.scrollY > 36);
+      // Between an address change and the next screen being drawn, the page is
+      // moved for the new screen while the old one is still up. Not its place.
+      if (parsePath(window.location.pathname).tab === prevTab.current) scrollByTab.current[prevTab.current] = window.scrollY;
+    };
     on();
     window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
@@ -123,7 +131,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
       // iOS convention: tapping the current tab returns to its top / root.
       haptic("light");
       if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: "smooth" });
-      else if (pathname !== target.path && id !== "today") navigate(target.path);
+      else if (pathname !== target.path) navigate(target.path);
       return;
     }
     haptic("selection");
@@ -133,12 +141,15 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
 
   // ---- account / plan ---------------------------------------------------
   const [me, setMe] = useState<MeState | null>(null);
-  const refreshMe = useCallback(async () => {
-    invalidate("/api/me");
+  const loadMe = useCallback(async (maxAge: number) => {
     // cachedJson doesn't throw on an error status, so check the shape: an
     // `{ error }` body must never become `me`.
-    try { const d = await cachedJson<MeState>("/api/me", 60_000); if (d && "plan" in d) setMe(d); } catch { /* keep last */ }
+    try { const d = await cachedJson<MeState>("/api/me", maxAge); if (d && "plan" in d) setMe(d); } catch { /* keep last */ }
   }, []);
+  const refreshMe = useCallback(async () => {
+    invalidate("/api/me");
+    await loadMe(60_000);
+  }, [loadMe]);
   useEffect(() => {
     let live = true;
     cachedJson<MeState>("/api/me", 60_000).then((d) => { if (live && d && "plan" in d) setMe(d); }).catch(() => {});
@@ -190,20 +201,24 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   // stale copy.
   const watchlistRef = useRef<WatchItem[]>([]);
   useEffect(() => { watchlistRef.current = watchlist; }, [watchlist]);
-  const applyWatchlist = useCallback((d: { items?: WatchItem[] } | null) => {
-    if (d && Array.isArray(d.items)) { setWatchlist(d.items); setWatchlistError(false); }
+  // `asked` is the list as it was when the request left: what changed here since
+  // then is newer than the answer.
+  const applyWatchlist = useCallback((d: { items?: WatchItem[] } | null, asked: WatchItem[]) => {
+    const { items } = d ?? {};
+    if (Array.isArray(items)) { setWatchlist((now) => mergeWatchlist(items, now, asked)); setWatchlistError(false); }
     else setWatchlistError(true);
   }, []);
   const refreshWatchlist = useCallback(async () => {
     invalidate("/api/watchlist");
-    try { applyWatchlist(await cachedJson<{ items?: WatchItem[] }>("/api/watchlist", 30_000)); }
+    const asked = watchlistRef.current;
+    try { applyWatchlist(await cachedJson<{ items?: WatchItem[] }>("/api/watchlist", 30_000), asked); }
     catch { setWatchlistError(true); }
     finally { setWatchlistLoaded(true); }
   }, [applyWatchlist]);
   useEffect(() => {
     let live = true;
     cachedJson<{ items?: WatchItem[] }>("/api/watchlist", 30_000)
-      .then((d) => { if (live) applyWatchlist(d); })
+      .then((d) => { if (live) applyWatchlist(d, []); })
       .catch(() => { if (live) setWatchlistError(true); })
       .finally(() => { if (live) setWatchlistLoaded(true); });
     return () => { live = false; };
@@ -211,50 +226,95 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   // By instrument, not by spelling: someone tracking HG is already tracking the
   // brief's HG=F, and shouldn't be offered it again.
   const isTracked = useCallback((s: string, cls?: string) => watchlist.some((w) => sameInstrument(w, s, cls)), [watchlist]);
+  // Follows still being saved, by their temporary id, each ending in the saved row.
+  const saving = useRef(new Map<string, Promise<WatchItem | null>>());
   const trackSymbol = useCallback(async (symbol: string, assetClass?: string) => {
     const sym = symbol.trim().toUpperCase();
     if (!sym) return false;
     if (watchlistRef.current.some((w) => sameInstrument(w, sym, assetClass))) return true;
     const optimistic: WatchItem = { id: `tmp-${sym}`, symbol: sym, asset_class: mapClass(assetClass) };
     setWatchlist((w) => [...w, optimistic]);
+    let saved: (item: WatchItem | null) => void = () => {};
+    saving.current.set(optimistic.id, new Promise((resolve) => { saved = resolve; }));
+    let item: WatchItem | null = null;
     try {
       const d = await apiFetch<{ item?: WatchItem }>("/api/watchlist", { body: { symbol: sym, asset_class: mapClass(assetClass) } });
-      setWatchlist((w) => w.map((x) => (x.id === optimistic.id && d.item ? d.item : x)));
+      item = d.item ?? null;
+      // A list that landed first may already hold the saved row.
+      setWatchlist((w) => (item && w.some((x) => x.id === item!.id)
+        ? w.filter((x) => x.id !== optimistic.id)
+        : w.map((x) => (x.id === optimistic.id && item ? item : x))));
       invalidate("/api/watchlist");
       track("action", "track", sym);
       toast(`Following ${d.item?.name || shortName(d.item?.symbol ?? sym, assetClass)}`, { action: { label: "View", run: () => navigate(paths.watchlist()) } });
       return true;
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) return true;
       setWatchlist((w) => w.filter((x) => x.id !== optimistic.id));
+      // Already followed, perhaps under another spelling: the server's row is the real one.
+      if (err instanceof ApiError && err.status === 409) { void refreshWatchlist(); return true; }
       if (!(err instanceof ApiError && err.isUpgrade)) toast.error(err instanceof Error ? err.message : "That didn’t save. Try again.");
       return false;
+    } finally {
+      saving.current.delete(optimistic.id);
+      saved(item);
     }
-  }, [navigate]);
+  }, [navigate, refreshWatchlist]);
   const untrackSymbol = useCallback(async (symbol: string, cls?: string) => {
-    const item = watchlistRef.current.find((w) => sameInstrument(w, symbol, cls));
+    let item = watchlistRef.current.find((w) => sameInstrument(w, symbol, cls));
     if (!item) return true;
-    setWatchlist((w) => w.filter((x) => x.id !== item.id));
+    // Still being saved, so the server has no row to remove yet.
+    const pending = saving.current.get(item.id);
+    if (pending) {
+      const row = await pending;
+      if (!row) return false;
+      item = row;
+    }
+    const gone = item;
+    setWatchlist((w) => w.filter((x) => x.id !== gone.id));
     try {
-      await apiFetch(`/api/watchlist/${item.id}`, { method: "DELETE" });
+      await apiFetch(`/api/watchlist/${gone.id}`, { method: "DELETE" });
       invalidate("/api/watchlist");
       return true;
     } catch {
-      setWatchlist((w) => [...w, item]);
+      setWatchlist((w) => [...w, gone]);
       toast.error("That wasn’t removed. Try again.");
       return false;
     }
   }, []);
 
+  // ---- coming back to the app --------------------------------------------
+  // It stays open for days on a phone. Screens refresh themselves on this signal
+  // (useApi, useSeries); the plan and the watchlist are the shell's own. A phone
+  // is often back on screen before it is back online, so both count.
+  useEffect(() => onRefreshStale(() => {
+    void loadMe(STALE_MS);
+    const asked = watchlistRef.current;
+    cachedJson<{ items?: WatchItem[] }>("/api/watchlist", STALE_MS).then((d) => { if (d?.items) applyWatchlist(d, asked); }).catch(() => {});
+  }), [loadMe, applyWatchlist]);
+  useEffect(() => {
+    const onShow = () => { if (document.visibilityState === "visible") refreshStale(); };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("online", onShow);
+    return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("online", onShow); };
+  }, []);
+
   // ---- analyze / chat / search -----------------------------------------
   const [analyzeRequest, setAnalyzeRequest] = useState<AnalyzeRequest | null>(null);
+  // A name's back link returns to the screen it was opened from. One name opened
+  // from another keeps the first one's.
+  const [nameFrom, setNameFrom] = useState<AppApi["nameFrom"]>(null);
+  const goToName = useCallback((asset: string) => {
+    if (route.tab !== "analyze") setNameFrom({ label: screenName(route), path: pathname });
+    else if (!route.symbol) setNameFrom(null);
+    navigate(paths.analyze(asset));
+  }, [navigate, route, pathname]);
   const openAnalyze = useCallback((t: { asset: string; cls?: string; run?: boolean }) => {
     const asset = t.asset.trim();
     if (!asset) return;
     track("action", "analyze", asset.slice(0, 120));
     setAnalyzeRequest({ asset, cls: mapClass(t.cls), run: t.run ?? true, nonce: Date.now() });
-    navigate(paths.analyze(asset));
-  }, [navigate]);
+    goToName(asset);
+  }, [goToName]);
 
   // Every ticker in the app leads to the same place: the name's own page, with
   // its price, what Bacon has said about it and any saved analysis. Opening it
@@ -264,9 +324,10 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
     if (!asset) return;
     track("action", "open-name", asset.slice(0, 80));
     setAnalyzeRequest({ asset, cls: mapClass(assetClass), run: false, nonce: Date.now() });
-    navigate(paths.analyze(asset));
+    goToName(asset);
+    scrollByTab.current.analyze = 0;
     window.scrollTo(0, 0);
-  }, [navigate]);
+  }, [goToName]);
 
   const [chatOpen, setChatOpen] = useState(false);
   // Mounted from first open onwards (so a conversation survives closing).
@@ -312,7 +373,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   useEffect(() => { track("view", route.tab === "today" ? (route.sub === "news" ? "news" : "today") : route.tab === "watchlist" ? (route.sub === "property" ? "property" : "watchlist") : route.tab); }, [route.tab, route.sub]);
 
   const api: AppApi = {
-    route, navigate, openName, openAnalyze, analyzeRequest, openChat, openSearch,
+    route, navigate, openName, nameFrom, openAnalyze, analyzeRequest, openChat, openSearch,
     email, isAdmin, me, refreshMe, can, remaining,
     watchlist, watchlistLoaded, watchlistError, refreshWatchlist, isTracked, trackSymbol, untrackSymbol,
   };
@@ -377,6 +438,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
           </header>
 
           <OfflineBanner />
+          {me && tab === "today" && route.sub !== "news" && <TrialNote key={me.plan.source} me={me} onOpen={() => navigate(paths.account("plan"))} />}
           <main className="app-content" id="main">
             {pane("today", <TodayScreen active={tab === "today"} />)}
             {pane("watchlist", <WatchlistScreen active={tab === "watchlist"} />)}

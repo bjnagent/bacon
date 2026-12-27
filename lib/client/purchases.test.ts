@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   activeEntitlements, findPackage, hasLiveWebSubscription, identifyPurchaser, isCancellation, productIdFor, purchase,
-  purchaseErrorMessage, resetPurchasesState, restore, signOutPurchaser,
+  purchaseErrorMessage, resetPurchasesState, restore, signOutPurchaser, storePrices,
 } from "./purchases";
 
 // A RevenueCat-shaped offerings payload, as the native plugin returns it.
@@ -217,6 +217,28 @@ describe("purchase", () => {
   it("throws if signed out", async () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: "Not signed in" }), { status: 401 }));
     await expect(purchase("pro", "month")).rejects.toThrow(/Sign in/);
+  });
+});
+
+describe("storePrices", () => {
+  const local = (id: string, productId: string, priceString: string, pricePerMonthString: string) => ({
+    ...pkg(id, productId, "ANNUAL", "default"), product: { identifier: productId, priceString, pricePerMonthString },
+  });
+
+  it("gives the App Store's own price strings, and null for what it doesn't sell", async () => {
+    Purchases.getOfferings.mockResolvedValue({ current: { identifier: "default", availablePackages: [local("$rc_annual", "bacon_pro_yearly", "S$142.98", "S$11.92")] }, all: {} });
+    expect(await storePrices({ user: { id: "user-1" } })).toEqual({
+      pro: { month: null, year: { price: "S$142.98", perMonth: "S$11.92" } },
+      desk: { month: null, year: null },
+    });
+    expect(sdk.appUserID).toBe("user-1");
+  });
+
+  it("is null when there is nothing to buy: no key, or nothing on sale", async () => {
+    Purchases.getOfferings.mockResolvedValue({ current: null, all: {} });
+    expect(await storePrices({ user: { id: "user-1" } })).toBeNull();
+    delete process.env.NEXT_PUBLIC_REVENUECAT_IOS_KEY;
+    expect(await storePrices({ user: { id: "user-1" } })).toBeNull();
   });
 });
 
