@@ -7,6 +7,7 @@
 // not learning.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { allRows } from "./allRows";
 import { isUuid } from "./billing";
 import { callAction, expectedDirection, wentAsCalled } from "./callDirection";
 import { withGradedSymbol } from "./gradedSymbol";
@@ -15,7 +16,7 @@ import { cleanTicker, closeOnOrBefore, type DailyBar, type DailySeries } from ".
 import { mapPool } from "./pool";
 import { getCachedSeries } from "./priceCache";
 import { getPropertySeries, marketByKey } from "./property";
-import { callKey, countedCalls, repeatTracker, RUN_GAP_DAYS, VOID } from "./recordStats";
+import { callKey, countedCalls, repeatTracker, VOID } from "./recordStats";
 import { orNull, swallowed } from "@/lib/log";
 
 export { callAction, expectedDirection };
@@ -113,13 +114,13 @@ export function gradedSymbolFor(c: Pick<NewCall, "source" | "instrument" | "name
   return ins && isGradeable(ins) ? ins.priced : VOID;
 }
 
-export interface RecentCall { source: string; instrument: string; action: string; graded_symbol?: string | null; call_date: string }
+export interface RecentCall { source: string; instrument: string; action: string; graded_symbol?: string | null; call_date: string; horizon_date: string }
 
 /**
  * Which of these calls to file. A pure rule, so it can be tested without a database.
  *
- * One idea is one call: a call that repeats one made in the last fortnight (same
- * instrument however it is spelled, same direction) is not filed again. Two
+ * One idea is one call: a call that repeats one still open (same instrument
+ * however it is spelled, same direction) is not filed again. Two
  * things always are: a change of direction, and a second pass at a call already
  * filed today, which replaces it, because the better-informed call is the one
  * to grade.
@@ -128,7 +129,7 @@ export function callsToFile(calls: NewCall[], recent: RecentCall[], today: strin
   const rowId = (c: { source: string; instrument: string }) => `${c.source}|${c.instrument}`;
   const filedToday = new Set(recent.filter((r) => r.call_date >= today).map(rowId));
   const isRepeat = repeatTracker();
-  for (const r of [...recent].sort((a, b) => (a.call_date < b.call_date ? -1 : 1))) isRepeat(callKey({ ...r, gradedSymbol: r.graded_symbol }), r.action, r.call_date);
+  for (const r of [...recent].sort((a, b) => (a.call_date < b.call_date ? -1 : 1))) isRepeat(callKey({ ...r, gradedSymbol: r.graded_symbol }), r.action, r.call_date, r.horizon_date);
 
   const out: (NewCall & { symbol: string })[] = [], batch = new Set<string>();
   for (const call of calls) {
@@ -148,13 +149,13 @@ export async function recordCalls(sb: SupabaseClient, userId: string, calls: New
   const callDate = new Date().toISOString().slice(0, 10); // UTC day — the dedup key
   // Calibration is additive: nothing here may block the caller.
   try {
-    const since = new Date(Date.now() - RUN_GAP_DAYS * 86_400_000).toISOString().slice(0, 10);
-    const recent = await withGradedSymbol<RecentCall[]>((col) => sb.from("calls")
-      .select(`source,instrument,action,call_date${col ? ",graded_symbol" : ""}`)
-      .eq("user_id", userId).gte("call_date", since)
-      .order("call_date", { ascending: false }).limit(300) as unknown as PromiseLike<{ data: RecentCall[] | null; error: null }>);
+    // Every call runs for at least 30 days, so the open ones include all of the last fortnight's.
+    const recent = await withGradedSymbol<RecentCall[]>((col) => allRows((from, to) => sb.from("calls")
+      .select(`source,instrument,action,call_date,horizon_date${col ? ",graded_symbol" : ""}`)
+      .eq("user_id", userId).gt("horizon_date", callDate)
+      .order("id").range(from, to) as unknown as PromiseLike<{ data: RecentCall[] | null; error: null }>));
     // Unreadable history means filing a possible repeat, which the record folds away anyway.
-    if (recent.error) swallowed("calls: recent history", recent.error);
+    if (recent.error) swallowed("calls: open calls", recent.error);
 
     const filing = callsToFile(calls, recent.data ?? [], callDate).map((c) => {
       const t = parseTargets(c.targetText);
@@ -522,17 +523,17 @@ export function buildCalibrationMemo(calls: GradedCall[]): string {
 }
 
 /** Stored rows in the shape lib/recordStats collapses. */
-const asFiled = <T extends { instrument: string; action: string; source: string; created_at: string; graded_symbol?: string | null }>(r: T) =>
-  ({ ...r, calledAt: String(r.created_at).slice(0, 10), gradedSymbol: r.graded_symbol });
+const asFiled = <T extends { instrument: string; action: string; source: string; created_at: string; horizon_date: string; graded_symbol?: string | null }>(r: T) =>
+  ({ ...r, calledAt: String(r.created_at).slice(0, 10), horizonDate: r.horizon_date, gradedSymbol: r.graded_symbol });
 
 // Fetch + build, for prompt injection. Empty string until enough history exists.
 // One idea is one lesson: fourteen filings of the same yen call used to weigh
 // fourteen times in what the desk was told about itself.
 export async function getCalibrationMemo(sb: SupabaseClient): Promise<string> {
   try {
-    type Row = GradedCall & { instrument: string; created_at: string; target_text: string | null; graded_symbol?: string | null };
+    type Row = GradedCall & { instrument: string; created_at: string; horizon_date: string; target_text: string | null; graded_symbol?: string | null };
     const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
-      .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at${col ? ",graded_symbol" : ""}`)
+      .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at,horizon_date${col ? ",graded_symbol" : ""}`)
       .not("actual_pct", "is", null)
       .order("created_at", { ascending: false }).limit(400) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
     return buildCalibrationMemo(countedCalls((data ?? []).map(asFiled)).counted.map((r) => ({ ...r, target_err_pct: targetErrorOf(r) })));
@@ -605,9 +606,9 @@ export async function getInstrumentMemo(sb: SupabaseClient, rawInstrument: strin
     if (!raw) return "";
     const ins = resolveInstrument(raw, null, cls);
     const spellings = [...new Set([raw.toUpperCase(), ins?.priced, ins?.label.toUpperCase()].filter((s): s is string => !!s).map(sanitizeInstrument))];
-    type Row = PastCall & { instrument: string; source: string; graded_symbol?: string | null };
+    type Row = PastCall & { instrument: string; source: string; horizon_date: string; graded_symbol?: string | null };
     const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
-      .select(`instrument,source,action,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at${col ? ",graded_symbol" : ""}`)
+      .select(`instrument,source,action,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at,horizon_date${col ? ",graded_symbol" : ""}`)
       .or([...spellings.map((c) => `instrument.ilike."${c}"`), ...(col && ins ? [`graded_symbol.eq."${ins.priced}"`] : [])].join(","))
       .order("created_at", { ascending: false })
       .limit(40) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);

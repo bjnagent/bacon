@@ -36,7 +36,8 @@ class Table implements PromiseLike<{ data: unknown; error: unknown }> {
   gt(c: string, v: string) { this.tests.push((r) => String(r[c]) > v); return this; }
   gte(c: string, v: string) { this.tests.push((r) => String(r[c]) >= v); return this; }
   or(f: string) { this.cols += f; if (f.startsWith("graded_symbol.is.null")) this.tests.push((r) => r.graded_symbol !== "void"); return this; }
-  order(c: string, o: { ascending: boolean }) { this.sort ??= (a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (o.ascending ? 1 : -1); return this; }
+  order(c: string, o = { ascending: true }) { this.sort ??= (a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (o.ascending ? 1 : -1); return this; }
+  range(a: number, b: number) { this.skip = a; return this.limit(b - a + 1); }
   limit(n: number) { this.max = Math.min(n, 1000); return this; }
   then<A, B>(ok?: ((v: { data: unknown; error: unknown }) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) { return Promise.resolve(this.run()).then(ok, bad); }
   private run() {
@@ -97,7 +98,7 @@ describe("gradedSymbolFor", () => {
 
 describe("callsToFile", () => {
   const call = (p: Partial<NewCall> = {}): NewCall => ({ source: "brief", instrument: "USD/JPY", action: "Buy — rates", horizonDays: 90, ...p });
-  const past = (p: Partial<RecentCall> = {}): RecentCall => ({ source: "brief", instrument: "USD/JPY", action: "buy", call_date: "2026-12-18", graded_symbol: "JPY=X", ...p });
+  const past = (p: Partial<RecentCall> = {}): RecentCall => ({ source: "brief", instrument: "USD/JPY", action: "buy", call_date: "2026-12-18", horizon_date: "2026-12-20", graded_symbol: "JPY=X", ...p });
   const filed = (calls: NewCall[], recent: RecentCall[]) => callsToFile(calls, recent, TODAY).map((c) => c.instrument);
 
   it("files an idea once per run, however it is spelled", () => {
@@ -109,6 +110,20 @@ describe("callsToFile", () => {
   it("files again once the last one is over a fortnight old", () => {
     expect(filed([call()], [past({ call_date: "2026-12-08" })])).toEqual([]);
     expect(filed([call()], [past({ call_date: "2026-12-07" })])).toEqual(["USD/JPY"]);
+  });
+  it("doesn't file it again while the last one is still open", () => {
+    expect(filed([call()], [past({ call_date: "2026-10-01", horizon_date: "2026-12-23" })])).toEqual([]);
+    expect(filed([call()], [past({ call_date: "2026-10-01", horizon_date: TODAY })])).toEqual(["USD/JPY"]);
+    expect(filed([call({ action: "Avoid — rates" })], [past({ call_date: "2026-10-01", horizon_date: "2027-01-23" })])).toEqual(["USD/JPY"]);
+  });
+  it("files an idea held for ninety days once per horizon, not once a fortnight", () => {
+    const days = (horizonDays: number) => {
+      const recent: RecentCall[] = [], at = (i: number) => new Date(Date.parse("2026-09-01") + i * 86_400_000).toISOString().slice(0, 10);
+      for (let i = 0; i < 90; i++) if (callsToFile([call({ horizonDays })], recent.filter((r) => r.horizon_date > at(i)), at(i)).length) recent.push(past({ call_date: at(i), horizon_date: at(i + horizonDays) }));
+      return recent.length;
+    };
+    expect(days(180)).toBe(1);
+    expect(days(56)).toBe(2);
   });
   it("still updates a call filed earlier today", () => {
     expect(filed([call()], [past({ call_date: "2026-12-15" }), past({ call_date: TODAY, action: "watch" })])).toEqual(["USD/JPY"]);
@@ -133,12 +148,21 @@ describe("recordCalls", () => {
     expect(db.tables.calls[0].action).toBe("accumulate");
   });
   it("does not file it again the next day", async () => {
-    db.tables.calls = [{ user_id: "u", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21" }];
+    db.tables.calls = [{ user_id: "u", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21", horizon_date: "2027-02-15" }];
     await recordCalls(db.client, "u", [copper]);
     expect(db.tables.calls).toHaveLength(1);
   });
+  it("does not file it again months later while it is open, however much was filed since", async () => {
+    const open = { user_id: "u", source: "brief", action: "buy", horizon_date: "2027-02-15" };
+    db.tables.calls = [
+      ...Array.from({ length: 1200 }, (_, i) => ({ ...open, instrument: `N${i}`, graded_symbol: `N${i}`, call_date: "2026-12-01" })),
+      { ...open, instrument: "HG=F", graded_symbol: "HG=F", call_date: "2026-08-20" },
+    ];
+    await recordCalls(db.client, "u", [copper]);
+    expect(db.tables.calls).toHaveLength(1201);
+  });
   it("ignores another account's calls", async () => {
-    db.tables.calls = [{ user_id: "other", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21" }];
+    db.tables.calls = [{ user_id: "other", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21", horizon_date: "2027-02-15" }];
     await recordCalls(db.client, "u", [copper]);
     expect(db.tables.calls).toHaveLength(2);
   });
