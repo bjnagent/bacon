@@ -71,9 +71,10 @@ const FAQ: FaqEntry[] = [
     q: "How does it grade itself?",
     a: (
       <p>
-        Every call is dated and filed. Thirty days later it&apos;s priced against the same money in the S&amp;P 500, using
-        the fund SPY, and the result is final when the idea&apos;s own time frame is up. The house account&apos;s record is
-        public, misses included. <Link href="/record">See the record</Link>
+        Every call is dated and filed. A call to buy or sell is priced thirty days later against the same money in the
+        S&amp;P 500, using the fund SPY, and the result is final when the idea&apos;s own time frame is up. Ideas that only
+        say watch or hold are listed, not graded. Bacon&apos;s own record is public, misses included.{" "}
+        <Link href="/record">See the record</Link>
       </p>
     ),
   },
@@ -173,7 +174,7 @@ export default function WelcomePage() {
               <Trophy aria-hidden="true" />
               <h3>It keeps score in public</h3>
               <div>
-                <p>Every call is checked against the S&amp;P 500 after 30 days. The misses stay up. <Link href="/record" className={m.link}>See the record</Link></p>
+                <p>Calls to buy or sell are checked against the S&amp;P 500 after 30 days. Ideas that say watch or hold are listed, not graded. The misses stay up. <Link href="/record" className={m.link}>See the record</Link></p>
                 <Suspense fallback={null}>
                   <Score />
                 </Suspense>

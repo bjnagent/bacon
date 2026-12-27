@@ -260,7 +260,7 @@ export function resultText(x: ScoredCall, today: string): string {
   if (x.outcome === "ungraded") return "Not graded";
   // Past its end date but not final yet: tonight's run hasn't reached it. Never
   // print "open until" a day that has gone.
-  return x.call.horizonDate > today ? `Open until ${fmtDay(x.call.horizonDate)}` : "Settling soon";
+  return x.call.horizonDate > today ? `Open until ${fmtAhead(x.call.horizonDate, today)}` : "Settling soon";
 }
 
 /** Right and settled counts for the calls each day's brief filed, by date. */
@@ -420,6 +420,8 @@ const valid = (d: Date) => Number.isFinite(d.getTime());
 export const fmtDay = (d: string) => { const x = parseDay(d); return valid(x) ? DAY.format(x) : d; };
 /** "Oct 9, 2026" */
 export const fmtDate = (d: string) => { const x = parseDay(d); return valid(x) ? DATE.format(x) : d; };
+/** A day still to come: "Oct 9", or with its year when it is so far off that the day alone reads as this week. */
+export const fmtAhead = (d: string, today: string) => (d > addDays(today, 335) ? fmtDate(d) : fmtDay(d));
 /** "Thu, Oct 9" */
 export const fmtWeekday = (d: string) => { const x = parseDay(d); return valid(x) ? WEEKDAY.format(x) : d; };
 

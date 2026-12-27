@@ -160,6 +160,8 @@ describe("reading the list", () => {
     expect(text(done("A", 5, 2, true))).toBe("Right");
     expect(text(done("A", 5, 2, false))).toBe("Wrong");
     expect(text(call({ horizonDate: "2027-01-14" }))).toBe("Open until Jan 14");
+    // Almost a year away, the day alone would read as this week.
+    expect(resultText(recordView([call({ calledAt: "2026-12-27", horizonDate: "2027-12-27" })]).all[0], "2026-12-27")).toBe("Open until Dec 27, 2027");
     expect(text(call({ horizonDate: "2026-10-01" }))).toBe("Settling soon");
     expect(text(call({ action: "watch" }))).toBe("Not graded");
     expect(resultText(recordView([call({ calledAt: "2026-08-02" }), call({ calledAt: "2026-08-01" })]).all[0], "2026-10-11")).toBe("Repeat of Aug 1");

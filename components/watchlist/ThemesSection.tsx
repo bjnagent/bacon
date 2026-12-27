@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Check, CircleAlert, Plus } from "lucide-react";
 import { Button, Callout, Chip, Section, Skeleton, toast } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
@@ -46,6 +46,9 @@ export default function ThemesSection({ themesApi, settingsApi }: {
     error: `You’re following ${themes.length} of ${max ?? themes.length} themes on ${PLANS[plan].name}.`,
   });
 
+  // Themes still being saved, by their temporary id, each ending in the saved row.
+  const saving = useRef(new Map<string, Promise<ThemeRow | null>>());
+
   const addTheme = async (raw: string) => {
     const label = raw.trim().slice(0, 80);
     if (!label) return;
@@ -53,22 +56,30 @@ export default function ThemesSection({ themesApi, settingsApi }: {
     if (atCap) { upgrade(); return; }
     const tmp: ThemeRow = { id: `tmp-${label}`, label, created_at: new Date().toISOString() };
     themesApi.setData((d) => ({ themes: [...(d?.themes ?? []), tmp] }));
+    const post = apiFetch<{ theme?: ThemeRow }>("/api/themes", { body: { label } });
+    saving.current.set(tmp.id, post.then((r) => r.theme ?? null, () => null));
     try {
-      const r = await apiFetch<{ theme?: ThemeRow }>("/api/themes", { body: { label } });
-      themesApi.setData((d) => ({ themes: (d?.themes ?? []).map((t) => (t.id === tmp.id && r.theme ? r.theme : t)) }));
+      const { theme } = await post;
+      themesApi.setData((d) => ({ themes: (d?.themes ?? []).map((t) => (t.id === tmp.id && theme ? theme : t)) }));
       invalidate("/api/themes");
     } catch (err) {
       themesApi.setData((d) => ({ themes: (d?.themes ?? []).filter((t) => t.id !== tmp.id) }));
       if (err instanceof ApiError && err.status === 409) { void themesApi.refresh(); return; }
       if (!(err instanceof ApiError && err.isUpgrade)) toast.error(err instanceof Error ? err.message : "Couldn’t add that theme. Try again.");
+    } finally {
+      saving.current.delete(tmp.id);
     }
   };
 
   // The Undo action runs seconds later, so it must use the current list.
   const addThemeNow = useEvent((label: string) => addTheme(label));
 
-  const removeTheme = async (t: ThemeRow) => {
-    themesApi.setData((d) => ({ themes: (d?.themes ?? []).filter((x) => x.id !== t.id) }));
+  const removeTheme = async (chip: ThemeRow) => {
+    themesApi.setData((d) => ({ themes: (d?.themes ?? []).filter((x) => x.id !== chip.id) }));
+    // Still being saved, so the server has no row to remove yet.
+    const pending = saving.current.get(chip.id);
+    const t = pending ? await pending : chip;
+    if (!t) return;
     try {
       await apiFetch("/api/themes", { method: "DELETE", body: { id: t.id } });
       invalidate("/api/themes");

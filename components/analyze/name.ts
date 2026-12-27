@@ -115,6 +115,15 @@ export const tagFor = (id: Pick<Identity, "ins" | "shown">, name: string): strin
 export const typedName = (it: { symbol: string; query?: string | null }): string =>
   it.query && symbolKey(it.query) !== symbolKey(it.symbol) && !/[=^]|-USD$/i.test(it.query) ? it.query : "";
 
+/**
+ * Something people say ("Stripe", "European banks"), which can be worth a report
+ * though nothing trades under it. A ticker that isn't one, an emoji, markup or a
+ * mashed keyboard can't.
+ */
+export const readsLikeName = (id: Pick<Identity, "symbol" | "ins">): boolean =>
+  !id.ins && /^[\p{L}\p{N} &.,'’()/+-]+$/u.test(id.symbol)
+  && id.symbol.split(/[^\p{L}\p{N}]+/u).some((w) => w.length <= 20 && /\p{L}{3}/u.test(w) && !/^[B-DF-HJ-NP-TV-XZ\d]+$/.test(w));
+
 // ---------------------------------------------------------------- matching
 
 const keyOf = (s: string | null | undefined) => symbolKey(s);

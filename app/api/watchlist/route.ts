@@ -2,12 +2,19 @@ import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
 import { mapClass } from "@/lib/lenses";
 import { WATCH_COLUMNS } from "@/lib/types";
-import { findListing } from "@/lib/listing";
+import { findListing, type Found, type Listing } from "@/lib/listing";
 import { raceAbort } from "@/lib/raceAbort";
 import { nameRows } from "./names";
 import { overCap, isDuplicate } from "./caps";
 
 export const maxDuration = 20;
+
+/** "Couldn't find “APPL”. Did you mean Apple or Applied Materials?" */
+function notListed(typed: string, near: Listing[] = []): string {
+  const names = [...new Set(near.map((c) => c.name))].slice(0, 3);
+  if (!names.length) return `Couldn’t find “${typed}”. Try the company’s full name or its ticker.`;
+  return `Couldn’t find “${typed}”. Did you mean ${new Intl.ListFormat("en", { type: "disjunction" }).format(names)}?`;
+}
 
 // GET: the signed-in member's tracked names. POST: track one more (RLS-scoped).
 export async function GET() {
@@ -33,9 +40,9 @@ export async function POST(req: Request) {
   // "Nike" is NKE. Saved as typed it could never be priced, so it is looked up
   // first; if the lookup can't be reached the typed text is kept, and the next
   // load puts it right (./names).
-  const { listing, missing } = await raceAbort((signal) => findListing(typed, asset_class, signal), 5000, { listing: null, missing: false });
+  const { listing, missing, near } = await raceAbort<Found>((signal) => findListing(typed, asset_class, signal), 5000, { listing: null, missing: false });
   if (!listing && missing && asset_class === "Equity / Stock") {
-    return fail(422, `Couldn’t find “${typed}”. Try the company’s full name or its ticker.`, { code: "not_listed" });
+    return fail(422, notListed(typed, near), { code: "not_listed" });
   }
   const symbol = (listing?.symbol ?? typed).toUpperCase();
 

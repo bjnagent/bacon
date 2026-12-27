@@ -1,5 +1,5 @@
 import { Move } from "@/components/ui/Price";
-import { count, fmtDay, listOf, nextSettleDate, TOO_FEW, type Average, type GradableCall, type RecordView } from "./recordModel";
+import { count, fmtAhead, listOf, nextSettleDate, TOO_FEW, type Average, type GradableCall, type RecordView } from "./recordModel";
 import s from "./Record.module.css";
 
 // The answer, first, as a sentence. The same words whether the number is good
@@ -79,7 +79,7 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
           </p>
         ) : (
           <p className={s.lede}>
-            {next ? <>The first settles {fmtDay(next)}. </> : null}
+            {next ? <>The first settles {fmtAhead(next, today)}. </> : null}
             {view.soFar.priced > 0
               ? <>So far {view.soFar.right} of the {view.soFar.priced} with a price {view.soFar.right === 1 ? "is" : "are"} going the right way, and that can still change.</>
               : view.open > 0 ? <>Each call is first priced 30 days after it&apos;s made, then every night until it settles.</> : null}

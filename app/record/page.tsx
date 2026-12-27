@@ -25,8 +25,8 @@ import { recordView, TOO_FEW } from "@/components/record/recordModel";
 
 export const dynamic = "force-dynamic";
 
-const TITLE = "Bacon's track record: every call, right or wrong";
-const DESCRIPTION = "Every call Bacon files on its own account is priced against real closes and the S&P 500, then published here, right or wrong.";
+const TITLE = "Bacon's track record, right or wrong";
+const DESCRIPTION = "Every buy or sell call Bacon files on its own account is priced against real closes and the S&P 500, then published here, right or wrong. Ideas that say watch or hold are listed, not graded.";
 
 export async function generateMetadata(): Promise<Metadata> {
   // A shared link should carry the live score, not a promise. Same cached
@@ -54,7 +54,7 @@ export default async function RecordPage() {
         <HouseRecordBody configured={configured} summary={summary} calls={calls} today={todayIso()} />
       </div>
       <ClosingLine title="Keep a record of your own">
-        Bacon files a call for every new idea in your brief and grades it exactly like this.
+        Bacon files every new idea in your brief and grades the calls to buy or sell exactly like this.
       </ClosingLine>
     </MarketingShell>
   );

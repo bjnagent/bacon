@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   const body = await readJson<{ returnPath?: unknown }>(req);
   const returnPath = sanitizeReturnPath(body?.returnPath);
 
-  if (!stripeConfigured()) return fail(503, "Billing isn't configured yet.", { code: "billing_unconfigured" });
+  if (!stripeConfigured()) return fail(503, "Paid plans aren't open yet.", { code: "billing_unconfigured" });
 
   let row: ExistingRow | null = null;
   try {
