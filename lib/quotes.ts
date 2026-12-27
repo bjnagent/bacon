@@ -53,7 +53,17 @@ const finite = (v: unknown): number | null => {
 // Real-time crypto is short-lived by definition; a minute-old "live" price is a
 // lie. Equities ride the existing daily-series cache instead.
 const CRYPTO_TTL_MS = 20_000;
-const cryptoCache = new Map<string, { at: number; q: Quote }>();
+/** A pair Coinbase doesn't list (null) isn't asked about again for this long. */
+const UNLISTED_TTL_MS = 3 * 60 * 60 * 1000;
+const cryptoCache = new Map<string, { at: number; q: Quote | null }>();
+
+/** The body, or null when there is no such pair. A refusal or an outage throws. */
+async function coinbaseJson<T>(url: string): Promise<T | null> {
+  const res = await fetch(url, { cache: "no-store", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`Coinbase request failed (${res.status})`);
+  return await res.json() as T;
+}
 
 /**
  * Coinbase's public product stats: open/high/low/volume/last for the rolling 24h.
@@ -65,13 +75,9 @@ const cryptoCache = new Map<string, { at: number; q: Quote }>();
  * trusted, and an unexpected shape degrades to null instead of a wrong number.
  */
 async function fetchCoinbase(pair: string): Promise<Quote | null> {
-  const res = await fetch(`https://api.exchange.coinbase.com/products/${encodeURIComponent(pair)}/stats`, {
-    cache: "no-store", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) return null;
-  const d = await res.json() as Record<string, unknown>;
-  const price = finite(d.last);
-  const open = finite(d.open);
+  const d = await coinbaseJson<Record<string, unknown>>(`https://api.exchange.coinbase.com/products/${encodeURIComponent(pair)}/stats`);
+  const price = finite(d?.last);
+  const open = finite(d?.open);
   if (!price) return null;
   return {
     symbol: pair,
@@ -85,11 +91,7 @@ async function fetchCoinbase(pair: string): Promise<Quote | null> {
 
 /** Price-only fallback if the stats shape is not what we expect. */
 async function fetchCoinbaseSpot(pair: string): Promise<Quote | null> {
-  const res = await fetch(`https://api.coinbase.com/v2/prices/${encodeURIComponent(pair)}/spot`, {
-    cache: "no-store", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) return null;
-  const d = await res.json() as { data?: { amount?: unknown } };
+  const d = await coinbaseJson<{ data?: { amount?: unknown } }>(`https://api.coinbase.com/v2/prices/${encodeURIComponent(pair)}/spot`);
   const price = finite(d?.data?.amount);
   if (!price) return null;
   return { symbol: pair, price, changePct: null, at: new Date().toISOString(), live: true, source: "Coinbase" };
@@ -125,13 +127,15 @@ export async function getQuote(rawTicker: string, load: CloseLoader = getDailySe
 
   if (ins.kind === "crypto") {
     const hit = cryptoCache.get(ticker);
-    if (hit && Date.now() - hit.at < CRYPTO_TTL_MS) return hit.q;
+    if (hit && Date.now() - hit.at < (hit.q ? CRYPTO_TTL_MS : UNLISTED_TTL_MS)) return hit.q;
+    let failed = false;
     for (const src of [fetchCoinbase, fetchCoinbaseSpot]) {
       try {
         const q = await src(ticker);
         if (q) { cryptoCache.set(ticker, { at: Date.now(), q }); return q; }
-      } catch (err) { swallowed(`quote: ${ticker} via ${src.name}`, err); }
+      } catch (err) { failed = true; swallowed(`quote: ${ticker} via ${src.name}`, err); }
     }
+    if (!failed) cryptoCache.set(ticker, { at: Date.now(), q: null });
     return null;
   }
 
