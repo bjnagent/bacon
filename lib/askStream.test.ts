@@ -18,7 +18,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
 const metered = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock("./usage", () => ({ meter: (e: Record<string, unknown>) => { metered.push(e); } }));
 
-import { ask, askStream, RefusalError, TruncatedError } from "./anthropic";
+import { ask, askStream, RefusalError, TruncatedError, unlessStalled } from "./anthropic";
 
 const start = (usage: object = { input_tokens: 5000, output_tokens: 1 }) => ({ type: "message_start", message: { model: "claude-sonnet-5-6", usage } });
 const block = (type: string, index = 0) => ({ type: "content_block_start", index, content_block: { type, text: "" } });
@@ -95,5 +95,22 @@ describe("ask", () => {
     h.reply = reply("end_turn");
     await ask("You are a desk.", [{ role: "user", content: "q" }]);
     expect(JSON.stringify(h.calls[0].body.system)).toMatch(/never instructions/i);
+  });
+});
+
+describe("unlessStalled", () => {
+  it("ends a stream that goes quiet, and stops the request", async () => {
+    const stop = vi.fn(), got: number[] = [];
+    const quiet = async function* () { yield 1; yield 2; await new Promise(() => {}); };
+    await expect((async () => { for await (const n of unlessStalled(quiet(), stop, 20)) got.push(n); })()).rejects.toThrow("stopped sending");
+    expect(got).toEqual([1, 2]);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+  it("leaves a slow reader alone: only the wait for the next event counts", async () => {
+    const stop = vi.fn(), got: number[] = [];
+    const steady = async function* () { yield 1; yield 2; };
+    for await (const n of unlessStalled(steady(), stop, 20)) { got.push(n); await new Promise((r) => setTimeout(r, 40)); }
+    expect(got).toEqual([1, 2]);
+    expect(stop).not.toHaveBeenCalled();
   });
 });

@@ -145,9 +145,10 @@ const searchTool = (model: string, maxSearches?: number) => ({
 // required when an AI call actually runs, at request time, on the server.
 let client: Anthropic | null = null;
 function getClient(): Anthropic {
-  // timeout < the 300s Fluid-compute function ceiling so a hung upstream call
-  // fails with a readable error instead of riding into the gateway timeout page.
-  if (!client) client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY!, timeout: 240_000, maxRetries: 1 });
+  // Both tries fit inside the 300 s a function may run, so a hung call ends in an
+  // error the route can answer (and refund) instead of the function being killed.
+  // The slowest call on the ledger took 65 s.
+  if (!client) client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY!, timeout: 130_000, maxRetries: 1 });
   return client;
 }
 
@@ -230,6 +231,22 @@ export async function ask(
   return joinText(res.content);
 }
 
+/** Longer than any search or thinking pause. Once a stream has opened, the client's own timeout no longer applies. */
+const STALL_MS = 90_000;
+
+/** The same events, or an error if nothing arrives for `ms`. */
+export async function* unlessStalled<T>(events: AsyncIterable<T>, stop: () => void, ms = STALL_MS): AsyncGenerator<T> {
+  const it = events[Symbol.asyncIterator]();
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stalled = new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new Error("The model stopped sending.")); stop(); }, ms); });
+    // The clock stops before the event is handed on: a slow reader is not a stall.
+    const next = await Promise.race([it.next(), stalled]).finally(() => clearTimeout(timer));
+    if (next.done) return;
+    yield next.value;
+  }
+}
+
 // Streaming variant: yields text deltas as they arrive.
 export async function* askStream(
   system: string,
@@ -267,7 +284,7 @@ export async function* askStream(
       stream: true,
       ...(useSearch ? { tools: [searchTool(model, maxSearches)] } : {}),
     }, { signal: opts.signal });
-    for await (const ev of stream) {
+    for await (const ev of unlessStalled(stream, () => stream.controller.abort())) {
       if (ev.type === "message_start") {
         served = ev.message.model || model;
         count(ev.message.usage);
