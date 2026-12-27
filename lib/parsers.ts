@@ -261,7 +261,11 @@ export function parseTrackingUpdate(text: string): TrackingUpdate {
     const v = (parts[i + 1] || "").trim();
     if (k === "UPDATE") out.update = v;
     else if (k === "WATCH") out.watch = v;
-    else if (k === "LEAN") { const head = v.split(/[—-]/)[0]; out.lean = normStance(head); out.leanReason = v.replace(/^[^—-]*[—-]\s*/, "").trim(); }
+    else if (k === "LEAN") {
+      const dash = /\s*[—–]\s*|\s+-\s+/.exec(v);   // a plain hyphen needs its spaces: "Limited-data" is one word
+      out.lean = normStance(dash ? v.slice(0, dash.index) : v);
+      out.leanReason = dash ? v.slice(dash.index + dash[0].length).trim() : "";
+    }
   }
   return out;
 }

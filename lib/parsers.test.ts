@@ -357,6 +357,11 @@ Constructive — momentum building`);
     expect(out.lean).toBe("constructive");
     expect(out.leanReason).toBe("momentum building");
   });
+  it("reads a label that has a hyphen in it", () => {
+    for (const dash of ["—", "–", "-"]) expect(parseTrackingUpdate(`===UPDATE===\nQuiet.\n===LEAN===\nLimited-data ${dash} thin coverage, no follow-up`)).toMatchObject({ lean: "limited-data", leanReason: "thin coverage, no follow-up" });
+    expect(parseTrackingUpdate("===LEAN===\nCautious—rates are rising")).toMatchObject({ lean: "cautious", leanReason: "rates are rising" });
+    expect(parseTrackingUpdate("===LEAN===\nLimited-data")).toMatchObject({ lean: "limited-data", leanReason: "" });
+  });
 });
 
 describe("toPoints", () => {
