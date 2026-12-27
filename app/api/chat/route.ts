@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, badRequest } from "@/lib/api";
 import { gate } from "@/lib/entitlements";
-import { askStream } from "@/lib/anthropic";
+import { askStream, TruncatedError } from "@/lib/anthropic";
 import { chatSystemPrompt } from "@/lib/prompts";
 import { withinQuota } from "@/lib/quota";
 import { swallowed } from "@/lib/log";
@@ -76,54 +76,46 @@ export async function POST(req: Request) {
 
   const askedAt = new Date().toISOString();
   const question = messages[messages.length - 1].content;
-  const gen = askStream(chatSystemPrompt(context), messages, true, 1024, 5, { route: "chat", userId: user.id });
+  const stopped = new AbortController();
+  const gen = askStream(chatSystemPrompt(context), messages, true, 1024, 5, { route: "chat", userId: user.id }, undefined, { signal: stopped.signal, whole: true });
   const encoder = new TextEncoder();
-  let cancelled = false;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let full = "";
-      let ok = true;
       try {
         for await (const chunk of gen) {
-          if (cancelled) break;
-          if (!chunk) continue;
           full += chunk;
           controller.enqueue(encoder.encode(chunk));
         }
       } catch (err) {
-        ok = false;
-        if (!cancelled) {
-          swallowed("chat: stream", err);
-          // The client recognises this marker and shows a retry; the reason
-          // stays in our logs rather than in the user's conversation.
-          try { controller.enqueue(encoder.encode("\n\n[error: stream failed]")); } catch { /* client gone */ }
-        }
-      } finally {
-        if (cancelled) ok = false;
-        // The allowance pays for answers received. Nothing came back — an
-        // upstream failure, or the user stopped before the first word — so
-        // give the unit back.
-        if (!full.trim()) await g.refund();
-        // Save the exchange only when the reply completed: a truncated answer
-        // must not be resumed later as if it were finished, and an unanswered
-        // question would be saved twice when the client retries it.
-        if (ok && full.trim()) {
-          const { error } = await sb.from("chat_messages").insert([
-            { user_id: user.id, conversation_id: conversationId, role: "user", content: question, context, created_at: askedAt },
-            // Its own timestamp, so the pair can never sort out of order on resume.
-            { user_id: user.id, conversation_id: conversationId, role: "assistant", content: full, context, created_at: new Date().toISOString() },
-          ]);
-          if (error) swallowed("chat: save exchange", error);
-        }
-        try { controller.close(); } catch { /* already closed by a cancel */ }
+        if (stopped.signal.aborted) return;
+        swallowed("chat: stream", err);
+        // The client recognises this marker, says the reply was cut off and
+        // shows a retry; the reason stays in our logs.
+        controller.enqueue(encoder.encode("\n\n[error: stream failed]"));
+        // Not saved: half an answer must not be resumed later as if it were
+        // finished, and the question would be saved twice when it is retried.
+        await (err instanceof TruncatedError ? g.refundUnusable(full) : g.refund());
+        controller.close();
+        return;
       }
+      // Stopped by the reader: what they read was paid for, and it isn't a finished exchange.
+      if (stopped.signal.aborted) return;
+      if (!full.trim()) await g.refund();
+      else {
+        const { error } = await sb.from("chat_messages").insert([
+          { user_id: user.id, conversation_id: conversationId, role: "user", content: question, context, created_at: askedAt },
+          // Its own timestamp, so the pair can never sort out of order on resume.
+          { user_id: user.id, conversation_id: conversationId, role: "assistant", content: full, context, created_at: new Date().toISOString() },
+        ]);
+        if (error) swallowed("chat: save exchange", error);
+      }
+      controller.close();
     },
-    cancel() {
-      // The client stopped or went away: stop paying for tokens nobody reads.
-      cancelled = true;
-      gen.return(undefined).catch(() => { /* already finished */ });
-    },
+    // The reader stopped or went away: end the request, so nobody pays for
+    // tokens nobody reads. The unit isn't given back; the model had started.
+    cancel() { stopped.abort(); },
   });
 
   return new Response(stream, {
