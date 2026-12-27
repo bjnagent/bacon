@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { claimEvent, processStripeEvent, releaseEvent, STRIPE_EVENTS } from "@/lib/billing";
-import { retrieveSubscription, verifyStripeSignature, type StripeEvent } from "@/lib/stripe";
+import { claimEvent, findLiveStripeSubscription, processStripeEvent, releaseEvent, STRIPE_EVENTS } from "@/lib/billing";
+import { cancelSubscription, retrieveSubscription, verifyStripeSignature, type StripeEvent } from "@/lib/stripe";
 
 // Stripe webhook. Point a Stripe webhook endpoint at /api/billing/webhook with
 // these events: checkout.session.completed, customer.subscription.created,
@@ -60,7 +60,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    const res = await processStripeEvent(db, event, { retrieveSubscription: (id) => retrieveSubscription(id) });
+    const res = await processStripeEvent(db, event, {
+      retrieveSubscription: (id) => retrieveSubscription(id),
+      cancelSubscription: (id) => cancelSubscription(id),
+      findLiveStripeSubscription,
+    });
     const o = res.outcome;
     console.info(`[billing] stripe ${event.type} ${event.id}: ${o ? `${o.applied ? "applied" : "skipped"} for ${o.userId} — ${o.reason}` : res.note ?? "no-op"}`);
     return NextResponse.json({ ok: true, handled: res.handled, applied: o?.applied ?? false });

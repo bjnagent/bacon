@@ -16,14 +16,16 @@
 //   2. Same provider → write. Exception: a NOT-live state for a DIFFERENT
 //      subscription id than the live one on the row is a late event about a
 //      subscription that was since replaced (old sub's `deleted` arriving after
-//      the new sub's `created`) → ignore.
+//      the new sub's `created`) → ignore. So is a lower plan while a higher one
+//      on another Stripe subscription is live (someone paying twice).
 //   3. Different provider, and the row's subscription is not live → write.
 //   4. Different provider, the row is live and the incoming state is not →
 //      IGNORE. A Stripe cancellation can never downgrade an active App Store
 //      plan, and an App Store expiry can never downgrade an active Stripe plan.
 //   5. Both live on different channels (someone paying twice) → the incoming
 //      one wins only if it is a HIGHER plan — or, against a 'manual' comp, an
-//      equal-or-higher one (a paid plan supersedes a comp).
+//      equal-or-higher one (a paid plan supersedes a comp). A comp ends on its
+//      date, without the grace period: there is no payment to wait for.
 //
 // "Live" is exactly what entitlements treats as paid (status active/trialing/
 // past_due and not past its period end + grace) — computed by calling
@@ -39,7 +41,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { PLAN_ORDER, isPlanId, type PlanId } from "./plans";
 import { resolvePlan } from "./entitlements";
-import { idOf, type StripeCheckoutSession, type StripeEvent, type StripeInvoice, type StripeSubscription } from "./stripe";
+import { idOf, isOpenSubscription, listSubscriptions, type StripeCheckoutSession, type StripeEvent, type StripeInvoice, type StripeSubscription } from "./stripe";
 
 export type PaidPlan = Exclude<PlanId, "free">;
 export type Interval = "month" | "year";
@@ -147,6 +149,10 @@ export function decideWrite(existing: ExistingRow | null, incoming: Subscription
     if (curLive && !newLive && a && b && a !== b) {
       return { apply: false, reason: `ignored: ${b} is not live and the row holds a different live ${existing.provider} subscription (${a})` };
     }
+    // Stripe only: when the higher one ends, the other can be looked up again.
+    if (incoming.provider === "stripe" && curLive && newLive && a !== b && planRank(incoming.plan) < planRank(existing.plan)) {
+      return { apply: false, reason: `ignored: live stripe ${existing.plan} (${a}) outranks a second live subscription, ${incoming.plan} (${b})` };
+    }
     return { apply: true, reason: `${incoming.provider} update` };
   }
   if (!curLive) return { apply: true, reason: `current ${existing.provider} subscription is not live` };
@@ -154,7 +160,9 @@ export function decideWrite(existing: ExistingRow | null, incoming: Subscription
     return { apply: false, reason: `ignored: ${incoming.provider} state "${incoming.status}" would downgrade a live ${existing.provider} subscription` };
   }
   const up = planRank(incoming.plan), cur = planRank(existing.plan);
-  if (up > cur || (existing.provider === "manual" && up >= cur)) {
+  const comp = existing.provider === "manual";
+  const compOver = comp && !!existing.current_period_end && Date.parse(existing.current_period_end) <= now.getTime();
+  if (up > cur || compOver || (comp && up >= cur)) {
     return { apply: true, reason: `${incoming.provider} ${incoming.plan} supersedes ${existing.provider} ${existing.plan}` };
   }
   return { apply: false, reason: `ignored: live ${existing.provider} ${existing.plan} outranks ${incoming.provider} ${incoming.plan}` };
@@ -207,6 +215,8 @@ export function mapStripeStatus(status: string | null | undefined): string {
 }
 
 const LIVE_STRIPE = new Set(["active", "trialing", "past_due"]);
+export const findLiveStripeSubscription = async (customer: string): Promise<StripeSubscription | null> =>
+  (await listSubscriptions(customer)).data.find((s) => LIVE_STRIPE.has(s.status)) ?? null;
 const toIso = (sec: number | null | undefined) =>
   typeof sec === "number" && Number.isFinite(sec) && sec > 0 ? new Date(sec * 1000).toISOString() : null;
 
@@ -481,9 +491,17 @@ export function stripeCustomerOf(row: ExistingRow | null | undefined): string | 
   return null;
 }
 
+/** Remember an account's Stripe customer, whatever plan its row holds (or none yet). */
+export async function linkStripeCustomer(db: Db, userId: string, customer: string): Promise<void> {
+  const { error } = await db.from("subscriptions").upsert({ user_id: userId, stripe_customer_id: customer }, { onConflict: "user_id" });
+  if (error) throw dbError("subscriptions link customer", error);
+}
+
 export interface WriteOutcome {
   userId: string;
   applied: boolean;
+  /** The account was deleted, so there is nobody to write a plan for. */
+  gone?: boolean;
   reason: string;
   state: SubscriptionState;
 }
@@ -511,7 +529,7 @@ export async function writeSubscription(
     const { error } = await db.from("subscriptions").upsert(row, { onConflict: "user_id" });
     if (error) {
       // FK violation: the account was deleted (late webhook after DELETE /api/account).
-      if (error.code === "23503") return { userId, applied: false, reason: "account no longer exists", state: incoming };
+      if (error.code === "23503") return { userId, applied: false, gone: true, reason: "account no longer exists", state: incoming };
       throw dbError("subscriptions upsert", error);
     }
   } else if (cus && existing && existing.stripe_customer_id !== cus) {
@@ -532,6 +550,9 @@ export interface ProcessResult {
 export interface StripeDeps {
   /** Fresh read of a subscription — makes processing independent of event order. */
   retrieveSubscription: (id: string) => Promise<StripeSubscription>;
+  cancelSubscription: (id: string) => Promise<unknown>;
+  /** Someone who paid twice still has a plan when one of the two ends. */
+  findLiveStripeSubscription: (customerId: string) => Promise<StripeSubscription | null>;
   env?: Env;
   now?: Date;
 }
@@ -549,6 +570,13 @@ export async function stripeUserFor(db: Db, sub: StripeSubscription): Promise<st
   return byRow.data?.length ? (byRow.data[0] as { user_id: string }).user_id : null;
 }
 
+/** A Stripe subscription the customer still pays for, to fall back to when another plan ends. */
+async function otherLiveState(cus: string, deps: Pick<RevenueCatDeps, "env" | "now" | "findLiveStripeSubscription">): Promise<SubscriptionState | null> {
+  const live = await deps.findLiveStripeSubscription?.(cus);
+  const state = live ? stripeSubscriptionToState(live, deps.env) : null;
+  return state?.ok && isLive(state.value, deps.now) ? state.value : null;
+}
+
 async function applyStripeSubscription(db: Db, userId: string, sub: StripeSubscription, deps: StripeDeps): Promise<ProcessResult> {
   const cus = idOf(sub.customer);
   const mapped = stripeSubscriptionToState(sub, deps.env);
@@ -562,7 +590,20 @@ async function applyStripeSubscription(db: Db, userId: string, sub: StripeSubscr
     }
     return { handled: false, note: mapped.reason };
   }
-  const outcome = await writeSubscription(db, userId, mapped.value, { now: deps.now, stripeCustomerId: cus });
+  let outcome = await writeSubscription(db, userId, mapped.value, { now: deps.now, stripeCustomerId: cus });
+  // Paid for after the account was deleted: nobody is left who could cancel it.
+  if (outcome.gone && isOpenSubscription(sub)) {
+    await deps.cancelSubscription(sub.id);
+    console.error(`[billing] MANUAL ACTION: refund Stripe customer ${cus}: ${sub.id} was paid for after its account (${userId}) was deleted, and is now canceled`);
+  }
+  if (outcome.applied && cus && !isLive(mapped.value, deps.now)) {
+    const other = await otherLiveState(cus, deps);
+    if (other) {
+      outcome = await writeSubscription(db, userId, other, {
+        now: deps.now, stripeCustomerId: cus, force: `${sub.id} is ${sub.status}; live subscription ${other.provider_subscription_id} restored`,
+      });
+    }
+  }
   return { handled: true, outcome };
 }
 
@@ -633,13 +674,12 @@ export async function processRevenueCatEvent(db: Db, event: RevenueCatEvent, dep
   // The App Store side is lapsing on a row it owns — if they also pay on the
   // web, write that instead of leaving them on free until Stripe next speaks.
   const cus = stripeCustomerOf(existing);
-  if (!isLive(mapped.value, now) && existing?.provider === "app_store" && cus && deps.findLiveStripeSubscription) {
+  if (!isLive(mapped.value, now) && existing?.provider === "app_store" && cus) {
     try {
-      const live = await deps.findLiveStripeSubscription(cus);
-      const fallback = live ? stripeSubscriptionToState(live, deps.env) : null;
-      if (fallback?.ok && isLive(fallback.value, now)) {
-        const outcome = await writeSubscription(db, userId, fallback.value, {
-          now, existing, stripeCustomerId: cus, force: `App Store ${mapped.value.status}; live Stripe subscription ${fallback.value.provider_subscription_id} restored`,
+      const other = await otherLiveState(cus, { ...deps, now });
+      if (other) {
+        const outcome = await writeSubscription(db, userId, other, {
+          now, existing, stripeCustomerId: cus, force: `App Store ${mapped.value.status}; live Stripe subscription ${other.provider_subscription_id} restored`,
         });
         return { handled: true, outcome };
       }

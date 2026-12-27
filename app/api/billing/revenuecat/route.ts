@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  claimEvent, processRevenueCatEvent, releaseEvent, REVENUECAT_EVENTS, safeEqual, type RevenueCatEvent,
+  claimEvent, findLiveStripeSubscription, processRevenueCatEvent, releaseEvent, REVENUECAT_EVENTS, safeEqual, type RevenueCatEvent,
 } from "@/lib/billing";
-import { listSubscriptions, stripeConfigured } from "@/lib/stripe";
+import { stripeConfigured } from "@/lib/stripe";
 
 // App Store subscriptions, via RevenueCat's webhook (Project → Integrations →
 // Webhooks). The iOS app logs in to RevenueCat with the Supabase user id, so
@@ -24,8 +24,6 @@ import { listSubscriptions, stripeConfigured } from "@/lib/stripe";
 // makes TestFlight purchases unlock nothing).
 
 export const maxDuration = 30;
-
-const LIVE_STRIPE = new Set(["active", "trialing", "past_due"]);
 
 export async function POST(req: Request) {
   const expected = process.env.REVENUECAT_WEBHOOK_AUTH;
@@ -64,9 +62,7 @@ export async function POST(req: Request) {
 
   try {
     const res = await processRevenueCatEvent(db, event, {
-      findLiveStripeSubscription: stripeConfigured()
-        ? async (customer) => (await listSubscriptions(customer)).data.find((s) => LIVE_STRIPE.has(s.status)) ?? null
-        : undefined,
+      findLiveStripeSubscription: stripeConfigured() ? findLiveStripeSubscription : undefined,
     });
     const o = res.outcome;
     console.info(`[billing] revenuecat ${event.type} ${event.id} (${event.environment ?? "?"}): ${o ? `${o.applied ? "applied" : "skipped"} for ${o.userId} — ${o.reason}` : res.note ?? "no-op"}`);
