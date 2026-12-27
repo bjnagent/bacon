@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safeNext";
@@ -21,8 +22,18 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
   const { data } = await sb.auth.getClaims();
   const claims = data?.claims as { sub?: string; email?: string; amr?: unknown } | undefined;
   if (!claims?.sub) redirect("/login?error=reset");
-  // Signed in, but not from a link just now: Account asks for the current password.
-  if (!openedLinkRecently(claims)) redirect("/account/password");
+  // Signed in already, but not by a link just now: this one was stale too.
+  if (!openedLinkRecently(claims)) {
+    return (
+      <AuthFrame>
+        <div className={s.head}>
+          <h1>That link has expired</h1>
+          <p>You&apos;re still signed in. You can change your password in Account, or get a new link there.</p>
+        </div>
+        <Link href="/account/password" className={s.textLink}>Change password in Account</Link>
+      </AuthFrame>
+    );
+  }
 
   return (
     <AuthFrame>
