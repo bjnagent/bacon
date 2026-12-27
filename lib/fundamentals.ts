@@ -13,6 +13,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "./supabase/admin";
 import { companyName, type Company } from "./companies";
+import type { Split } from "./market";
 
 export const FUNDAMENTALS_SOURCE = "SEC EDGAR (XBRL company facts)";
 
@@ -32,12 +33,13 @@ export interface XbrlPoint {
   fy?: number;
   fp?: string;   // FY | Q1 | Q2 | Q3
   form?: string; // 10-K | 10-Q | ...
+  filed?: string;
 }
 
 export interface Fundamentals {
   ticker: string;
   cik: string;
-  fiscalYear: number | null;      // FY the flow figures are from
+  fiscalYear: number | null;      // the FY every flow figure below is from
   asOf: string | null;            // latest balance-sheet date
   revenue: number | null;
   revenuePrior: number | null;
@@ -49,7 +51,9 @@ export interface Fundamentals {
   operatingMarginPct: number | null;
   netMarginPct: number | null;
   epsDiluted: number | null;      // latest FY diluted EPS
+  epsFiled?: string | null;       // when that EPS was filed; a later split isn't in it
   sharesOutstanding: number | null;
+  sharesAsOf?: string | null;
   assets: number | null;
   liabilities: number | null;
   equity: number | null;
@@ -62,23 +66,28 @@ export interface Valuation {
   peTrailing: number | null;
   pegRatio: number | null;        // P/E ÷ growth% (earnings growth, revenue fallback)
   pegBasis: "earnings" | "revenue" | null;
+  /** A split since the EPS / the share count was filed: the ratios built on it are left out. */
+  epsSplit: Split | null;
+  sharesSplit: Split | null;
 }
 
 // ---------- pure helpers (unit-tested) ----------
 
 const DAY = 86_400_000;
-const isFullYear = (p: XbrlPoint): boolean => {
-  if (!p.start) return false;
-  const days = (new Date(p.end).getTime() - new Date(p.start).getTime()) / DAY;
+const yearApart = (from: string, to: string): boolean => {
+  const days = (new Date(to).getTime() - new Date(from).getTime()) / DAY;
   return days >= 330 && days <= 400;
 };
+const isFullYear = (p: XbrlPoint): boolean => !!p.start && yearApart(p.start, p.end);
+
+interface Annual { fy: number; end: string; val: number; filed?: string }
 
 // Latest two distinct fiscal years of an ANNUAL flow concept (revenue, net
 // income, EPS…), newest first. Restricts to full-year windows from annual
 // filings so a quarter is never mistaken for a year; dedupes by fiscal year.
-export function annualSeries(points: XbrlPoint[] | undefined): { fy: number; end: string; val: number }[] {
+export function annualSeries(points: XbrlPoint[] | undefined): Annual[] {
   if (!Array.isArray(points)) return [];
-  const byFy = new Map<string, { fy: number; end: string; val: number; i: number }>();
+  const byFy = new Map<string, Annual & { i: number }>();
   points.forEach((p, i) => {
     if (!(Number.isFinite(p.val) && isFullYear(p) && (p.fp === "FY" || (p.form || "").startsWith("10-K")))) return;
     const key = p.fy != null ? String(p.fy) : p.end.slice(0, 4);
@@ -86,11 +95,11 @@ export function annualSeries(points: XbrlPoint[] | undefined): { fy: number; end
     // Per fiscal year keep the latest period-end; on an identical end (a
     // restatement/amendment) keep the one filed later — i.e. later in the array.
     if (!prev || p.end > prev.end || (p.end === prev.end && i > prev.i)) {
-      byFy.set(key, { fy: p.fy ?? Number(p.end.slice(0, 4)), end: p.end, val: p.val, i });
+      byFy.set(key, { fy: p.fy ?? Number(p.end.slice(0, 4)), end: p.end, val: p.val, filed: p.filed, i });
     }
   });
   return [...byFy.values()]
-    .map(({ fy, end, val }) => ({ fy, end, val }))
+    .map(({ fy, end, val, filed }) => ({ fy, end, val, filed }))
     .sort((a, b) => (a.end < b.end ? 1 : -1));
 }
 
@@ -132,17 +141,23 @@ const marginPct = (part: number | null, whole: number | null): number | null =>
 
 // Derive the price-dependent valuation from filed fundamentals + a live close.
 // Pure so it's unit-tested; the route supplies the price it already fetched.
-export function deriveValuation(f: Fundamentals, price: number): Valuation | null {
+//
+// Prices are restated for a split the day it happens; filings only from the next
+// one. In between, price ÷ EPS is off by the whole split, so it isn't worked out.
+export function deriveValuation(f: Fundamentals, price: number, splits: Split[] = []): Valuation | null {
   if (!(price > 0)) return null;
-  const marketCap = f.sharesOutstanding && f.sharesOutstanding > 0 ? price * f.sharesOutstanding : null;
-  const peTrailing = f.epsDiluted && f.epsDiluted > 0 ? price / f.epsDiluted : null;
+  const splitSince = (date: string | null | undefined) => splits.find((s) => !date || s.date > date) ?? null;
+  const epsSplit = f.epsDiluted != null ? splitSince(f.epsFiled) : null;
+  const sharesSplit = f.sharesOutstanding != null ? splitSince(f.sharesAsOf) : null;
+  const marketCap = !sharesSplit && f.sharesOutstanding && f.sharesOutstanding > 0 ? price * f.sharesOutstanding : null;
+  const peTrailing = !epsSplit && f.epsDiluted && f.epsDiluted > 0 ? price / f.epsDiluted : null;
   // PEG needs a positive growth rate; prefer earnings growth, fall back to revenue.
   let pegBasis: Valuation["pegBasis"] = null;
   let growth: number | null = null;
   if (f.earningsGrowthPct != null && f.earningsGrowthPct > 0) { growth = f.earningsGrowthPct; pegBasis = "earnings"; }
   else if (f.revenueGrowthPct != null && f.revenueGrowthPct > 0) { growth = f.revenueGrowthPct; pegBasis = "revenue"; }
   const pegRatio = peTrailing != null && growth != null && growth > 0 ? peTrailing / growth : null;
-  return { price, marketCap, peTrailing, pegRatio, pegBasis: pegRatio != null ? pegBasis : null };
+  return { price, marketCap, peTrailing, pegRatio, pegBasis: pegRatio != null ? pegBasis : null, epsSplit, sharesSplit };
 }
 
 // Assemble a Fundamentals object from the raw concept point-arrays. Kept pure and
@@ -166,31 +181,31 @@ export function assembleFundamentals(
   const equity = latestInstant(concepts.equity);
 
   // Need at least one hard flow figure to be worth grounding; else let search handle it.
-  if (!rev.length && !ni.length && !eps.length) return null;
+  const newest = [rev, ni, eps].flatMap((s) => s.slice(0, 1)).sort((a, b) => (a.end < b.end ? 1 : -1))[0];
+  if (!newest) return null;
 
-  const revenue = rev[0]?.val ?? null;
-  const revenuePrior = rev[1]?.val ?? null;
-  const netIncome = ni[0]?.val ?? null;
-  const netIncomePrior = ni[1]?.val ?? null;
-  const fiscalYear = rev[0]?.fy ?? ni[0]?.fy ?? eps[0]?.fy ?? null;
-
-  // Align gross/operating profit to the same fiscal year as revenue when possible.
-  const grossSameFy = gp.find((g) => g.fy === fiscalYear)?.val ?? gp[0]?.val ?? null;
-  const opSameFy = oi.find((o) => o.fy === fiscalYear)?.val ?? oi[0]?.val ?? null;
+  // One year for every figure. A company can stop reporting a line, and its last
+  // value from years ago must not be set against this year's profit.
+  const latest = (s: Annual[]) => s.find((p) => p.end === newest.end) ?? null;
+  const prior = (s: Annual[]) => (latest(s) && s.find((p) => yearApart(p.end, newest.end))?.val) ?? null;
+  const revenue = latest(rev)?.val ?? null, revenuePrior = prior(rev);
+  const netIncome = latest(ni)?.val ?? null, netIncomePrior = prior(ni);
 
   return {
     ticker, cik,
-    fiscalYear,
+    fiscalYear: newest.fy,
     asOf: assets?.end ?? shares?.end ?? null,
     revenue, revenuePrior,
     revenueGrowthPct: growthPct(revenue, revenuePrior),
     netIncome, netIncomePrior,
     earningsGrowthPct: growthPct(netIncome, netIncomePrior),
-    grossMarginPct: marginPct(grossSameFy, revenue),
-    operatingMarginPct: marginPct(opSameFy, revenue),
+    grossMarginPct: marginPct(latest(gp)?.val ?? null, revenue),
+    operatingMarginPct: marginPct(latest(oi)?.val ?? null, revenue),
     netMarginPct: marginPct(netIncome, revenue),
-    epsDiluted: eps[0]?.val ?? null,
+    epsDiluted: latest(eps)?.val ?? null,
+    epsFiled: latest(eps)?.filed ?? null,
     sharesOutstanding: shares?.val ?? null,
+    sharesAsOf: shares?.end ?? null,
     assets: assets?.val ?? null,
     liabilities: liabilities?.val ?? null,
     equity: equity?.val ?? null,
@@ -219,9 +234,12 @@ export function formatFundamentals(f: Fundamentals, v: Valuation | null): string
   if (f.grossMarginPct != null) rows.push(`- Gross margin: ${f.grossMarginPct.toFixed(1)}%`);
   if (f.operatingMarginPct != null) rows.push(`- Operating margin: ${f.operatingMarginPct.toFixed(1)}%`);
   if (f.netMarginPct != null) rows.push(`- Net margin: ${f.netMarginPct.toFixed(1)}%`);
-  if (f.epsDiluted != null) rows.push(`- Diluted EPS (${fyLabel}): $${f.epsDiluted.toFixed(2)}`);
+  const leftOut = (what: string, s: Split) => rows.push(`- ${what}: left out. The shares split ${s.ratio} on ${s.date}, after this was filed, so the filed figure no longer matches today's price. Do not work it out from the filings.`);
+  if (v?.epsSplit) leftOut("Diluted EPS, P/E and PEG", v.epsSplit);
+  else if (f.epsDiluted != null) rows.push(`- Diluted EPS (${fyLabel}): $${f.epsDiluted.toFixed(2)}`);
   if (f.debtToEquity != null) rows.push(`- Liabilities/equity: ${f.debtToEquity.toFixed(2)}×`);
-  if (v?.marketCap != null) rows.push(`- Market cap (live price × shares): ${money(v.marketCap)}`);
+  if (v?.sharesSplit) leftOut("Market cap", v.sharesSplit);
+  else if (v?.marketCap != null) rows.push(`- Market cap (live price × shares): ${money(v.marketCap)}`);
   if (v?.peTrailing != null) rows.push(`- Trailing P/E (live price ÷ EPS): ${v.peTrailing.toFixed(1)}×`);
   if (v?.pegRatio != null) rows.push(`- PEG (P/E ÷ ${v.pegBasis} growth): ${v.pegRatio.toFixed(2)}`);
   if (!rows.length) return "";
@@ -350,15 +368,19 @@ export async function tickerForName(rawName: string, signal?: AbortSignal): Prom
   return idx?.byName.get(k) ?? null;
 }
 
-// Pull one us-gaap (or dei) concept's observations, trying tag fallbacks in order.
+// Pull one us-gaap (or dei) concept's observations. A company can move a line from
+// one tag to another, so of the candidates the one reported most recently is used;
+// on a tie, the first.
 interface ConceptResponse { units?: Record<string, XbrlPoint[]> }
 async function concept(cik: string, tags: string[], unit: string, signal?: AbortSignal, taxonomy = "us-gaap"): Promise<XbrlPoint[] | undefined> {
+  let best: XbrlPoint[] | undefined, newest = "";
   for (const tag of tags) {
     const data = await secJson<ConceptResponse>(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/${taxonomy}/${tag}.json`, signal);
     const points = data?.units?.[unit];
-    if (Array.isArray(points) && points.length) return points;
+    const end = annualSeries(points)[0]?.end ?? latestInstant(points)?.end ?? "";
+    if (end > newest) { best = points; newest = end; }
   }
-  return undefined;
+  return best;
 }
 
 const fundCache = new Map<string, { at: number; data: Fundamentals | null }>();

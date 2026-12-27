@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
-  annualSeries, latestInstant, sumLatestInstant, assembleFundamentals, deriveValuation, formatFundamentals,
+  annualSeries, latestInstant, sumLatestInstant, assembleFundamentals, deriveValuation, formatFundamentals, getFundamentals,
   type XbrlPoint, nameKey } from "./fundamentals";
 
 // Revenue: two full fiscal years + one quarter that must be excluded.
@@ -125,6 +125,59 @@ describe("deriveValuation", () => {
 
   it("guards a non-positive price", () => {
     expect(deriveValuation(f, 0)).toBeNull();
+  });
+});
+
+describe("figures from different years", () => {
+  const fy = (year: number, val: number): XbrlPoint => ({ start: `${year}-01-01`, end: `${year}-12-31`, val, fy: year, fp: "FY", form: "10-K" });
+
+  it("are never set against each other or given one label", () => {
+    const f = assembleFundamentals("T", "1", { revenue: [fy(2017, 90e9), fy(2018, 100e9)], grossProfit: [fy(2018, 40e9)], netIncome: [fy(2024, 50e9), fy(2025, 60e9)] })!;
+    expect(f).toMatchObject({ fiscalYear: 2025, netIncome: 60e9, revenue: null, revenueGrowthPct: null, netMarginPct: null, grossMarginPct: null });
+    expect(formatFundamentals(f, null)).not.toMatch(/Revenue|2018|margin/);
+  });
+
+  it("don't make a year-on-year change out of a gap", () => {
+    const f = assembleFundamentals("T", "1", { revenue: [fy(2018, 100e9), fy(2025, 200e9)] })!;
+    expect(f).toMatchObject({ revenue: 200e9, revenuePrior: null, revenueGrowthPct: null });
+  });
+
+  it("are avoided by reading the tag the company reports under now", async () => {
+    const tags: Record<string, XbrlPoint[]> = { RevenueFromContractWithCustomerExcludingAssessedTax: [fy(2018, 100e9)], Revenues: [fy(2024, 300e9), fy(2025, 400e9)], NetIncomeLoss: [fy(2025, 60e9)] };
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("company_tickers")) return new Response(JSON.stringify({ 0: { cik_str: 7, ticker: "TAGS", title: "Tags Inc" } }));
+      const points = tags[url.match(/([A-Za-z]+)\.json$/)![1]];
+      return points ? new Response(JSON.stringify({ units: { USD: points } })) : new Response("", { status: 404 });
+    });
+    expect(await getFundamentals("TAGS")).toMatchObject({ fiscalYear: 2025, revenue: 400e9, netIncome: 60e9, netMarginPct: 15 });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+});
+
+describe("a split since the last filing", () => {
+  const filed = "2025-02-20";
+  const f = assembleFundamentals("ACME", "1", {
+    revenue: REVENUE, netIncome: NET_INCOME, eps: EPS.map((p) => ({ ...p, filed })), shares: SHARES,   // shares counted 2025-01-15
+  })!;
+
+  it("leaves out what the split moved, and says why", () => {
+    const v = deriveValuation(f, 5, [{ date: "2025-06-10", ratio: "10-for-1" }])!;
+    expect(v).toMatchObject({ marketCap: null, peTrailing: null, pegRatio: null });
+    const out = formatFundamentals(f, v);
+    expect(out).not.toMatch(/Diluted EPS \(|Trailing P\/E \(|PEG \(/);
+    expect(out).toContain("split 10-for-1 on 2025-06-10");
+    expect(out).toContain("Revenue (FY2024)");
+  });
+
+  it("leaves out only what is still counted the old way", () => {
+    const newer = assembleFundamentals("ACME", "1", { eps: EPS.map((p) => ({ ...p, filed })), shares: [{ end: "2025-07-20", val: 100_000 }] })!;
+    expect(deriveValuation(newer, 5, [{ date: "2025-06-10", ratio: "10-for-1" }])).toMatchObject({ marketCap: 500_000, peTrailing: null });
+  });
+
+  it("changes nothing once both filings are newer than the split", () => {
+    const v = deriveValuation(f, 50, [{ date: "2024-06-10", ratio: "10-for-1" }])!;
+    expect(v).toMatchObject({ marketCap: 500_000, peTrailing: 25 });
+    expect(formatFundamentals(f, v)).not.toContain("split");
   });
 });
 

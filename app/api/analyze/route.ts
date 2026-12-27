@@ -146,7 +146,7 @@ export async function POST(req: Request) {
   // live close (from the MA fetch) turns filed EPS/shares into a real P/E, market
   // cap and PEG instead of searched guesses.
   const fundCtx = fundamentals
-    ? formatFundamentals(fundamentals, ma?.price ? deriveValuation(fundamentals, ma.price) : null)
+    ? formatFundamentals(fundamentals, ma?.price ? deriveValuation(fundamentals, ma.price, ma.splits) : null)
     : "";
   const maCtx = ma
     ? `\n\nReal moving-average structure for the HEALTH (GF-DMA) lens (via market-data provider, as of ${ma.asOf}): last ${ma.price.toFixed(2)}; ${ma.smas.map((s) => `${s.period}D ${s.value.toFixed(2)} (${s.abovePct >= 0 ? "+" : ""}${s.abovePct.toFixed(1)}% vs price)`).join(", ")}. Mechanical read: ${ma.classification}. Use these real figures for the HEALTH lens.`
