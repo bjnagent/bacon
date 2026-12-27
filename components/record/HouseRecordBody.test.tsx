@@ -116,6 +116,14 @@ describe("HouseRecordBody", () => {
     expect(screen.getByText(/1 property call isn't drawn/)).toBeTruthy();
   });
 
+  it("describes the rules as they are: repeats aren't filed, and foreign shares keep their own currency", () => {
+    show(priced);
+    const method = screen.getByRole("region", { name: "How grading works" });
+    expect(method.textContent).toMatch(/Saying the same thing again while that call is open doesn't save another/);
+    expect(method.textContent).toMatch(/outside the US are measured in their own currency/);
+    expect(method.textContent).not.toMatch(/Every idea in a brief|within two weeks/);
+  });
+
   it("gives the picture a text alternative that points at the table", () => {
     show(drawn);
     expect(screen.getByRole("img", { name: /5 settled calls placed by how each finished against the S&P 500.*1 ahead, 4 behind.*listed in the table/ })).toBeTruthy();

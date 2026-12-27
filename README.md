@@ -142,7 +142,7 @@ read, and its graded calls are published at `/record` with no login.
 1. Create a dedicated account (not your personal one — its calls become public).
 2. Sign in as it once.
 3. Copy its `auth.users.id` into **`HOUSE_USER_ID`**. The sweep always runs it,
-   and `/api/cron/watch` grades its calls with everyone else's.
+   and `/api/cron/watch` grades its calls before everyone else's.
 
 What the page shows, and why it's structured this way:
 
