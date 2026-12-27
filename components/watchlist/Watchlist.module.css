@@ -20,6 +20,7 @@
 @media (hover: hover) { .sort:hover .sortText { text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1.5px; text-underline-offset: 5px; } }
 
 .filters { margin-bottom: 14px; }
+.chipGhost { flex: none; height: 40px; border-radius: 20px; }
 /* A pane that opens with its own title sits a little further from the switch. */
 .titled { padding-top: 14px; }
 

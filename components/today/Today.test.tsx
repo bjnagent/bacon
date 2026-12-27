@@ -123,6 +123,18 @@ describe("Hero", () => {
     expect(onIdea).toHaveBeenCalledWith(items[1]);
   });
 
+  it("says when the brief was written once the reader's day has moved on", () => {
+    render(hero(brief({ generatedAt: new Date("2026-12-21T21:02:00").toISOString() })));
+    expect(document.body.textContent).toMatch(/Written yesterday at 9:02/);
+  });
+
+  it("does not claim to be writing a brief it is only fetching", () => {
+    render(<Hero brief={null} market={null} now={now} loading onIdea={() => {}} onName={() => {}} />);
+    expect(title()).toBe("Today");
+    expect(document.body.textContent).not.toMatch(/writing/i);
+    expect(screen.getByRole("status").textContent).toBe("Getting your brief");
+  });
+
   it("still has a heading while a brief is being written, and announces progress", () => {
     render(hero(null, "Reading the movers"));
     expect(title()).toBe("Writing today’s brief");

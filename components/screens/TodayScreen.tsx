@@ -19,7 +19,7 @@ import Ideas, { type IdeaActions } from "@/components/today/Ideas";
 import MarketStrip from "@/components/today/MarketStrip";
 import PickThemes from "@/components/today/PickThemes";
 import YourNames from "@/components/today/YourNames";
-import { actOn, ago, briefSymbols, gist, ideaChatContext } from "@/components/today/brief";
+import { actOn, ago, briefSymbols, gist, ideaChatContext, writtenLabel } from "@/components/today/brief";
 import { upgradeForBrief, useBrief } from "@/components/today/useBrief";
 import { useNow } from "@/components/today/useNow";
 import s from "@/components/today/Today.module.css";
@@ -132,7 +132,7 @@ function Brief({ active }: { active: boolean }) {
           : (
             <Hero
               brief={shown} market={market.data} now={now}
-              writing={generating ? writingLine(items.length, !!shown?.headline) : b.loading ? "Getting this morning’s brief" : null}
+              writing={generating ? writingLine(items.length, !!shown?.headline) : null} loading={b.loading && !generating}
               note={house && hasBrief && !generating ? (
                 <>Everyone on the free plan gets this brief. <button type="button" onClick={upgradeForBrief}>Get your own</button></>
               ) : null}
@@ -160,7 +160,7 @@ function Brief({ active }: { active: boolean }) {
         <div className={s.main}>
           {firstRun && <ExampleIdeas />}
           {(items.length > 0 || generating || b.loading) && (
-            <Section title={generating || b.loading ? "Ideas" : `${items.length} ${items.length === 1 ? "idea" : "ideas"} today`} action={b.loading ? undefined : refresh}>
+            <Section title={generating || b.loading ? "Ideas" : `${items.length} ${items.length === 1 ? "idea" : "ideas"}${writtenLabel(shown, now) ? "" : " today"}`} action={b.loading ? undefined : refresh}>
               <Ideas items={items} get={prices.get} clock={clock} selected={selected} onSelect={select} actions={actions} writing={generating || b.loading} />
             </Section>
           )}
