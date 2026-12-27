@@ -7,6 +7,7 @@ import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
 import OutOfRefreshes from "@/components/watchlist/OutOfRefreshes";
 import { lastMove, nameOf, oneRefreshHint, priceKey } from "@/components/watchlist/logic";
+import { useUnfollow } from "@/components/watchlist/useUnfollow";
 import { apiFetch, ApiError, useApi } from "@/lib/client/api";
 import { refreshSeries, useSeries } from "@/lib/client/market";
 import { refreshStale, STALE_MS } from "@/lib/client/stale";
@@ -39,7 +40,8 @@ function HeadlineRow({ n, series, loading, now }: { n: Headline; series: PriceSe
   const tracked = sym ? app.isTracked(sym, cls) : false;
   const when = recencyLabel(n.when, n.createdAt, now);
   const move = series && lastMove(series);
-  const toggle = () => void (tracked ? app.untrackSymbol(sym!, cls) : app.trackSymbol(sym!, cls));
+  const unfollow = useUnfollow();
+  const toggle = () => void (tracked ? unfollow(sym!, cls, name!) : app.trackSymbol(sym!, cls));
   return (
     <li className={s.row} data-bare={!sym || undefined}>
       <div className={s.story}>

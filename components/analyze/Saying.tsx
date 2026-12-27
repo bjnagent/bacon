@@ -76,7 +76,7 @@ function Said({ title, sub, action, rows = [], calls, children }: {
  * else the last check on the watchlist, else a plain "nothing yet". With a
  * report on the page and nothing else to add, the report says it all.
  */
-export default function Saying({ idea, briefDate, now, watch, series, loading, name, reported, calls, onBrief }: {
+export default function Saying({ idea, briefDate, now, watch, series, loading, name, reported, failed, calls, onBrief, onRetry }: {
   idea: Idea | null;
   briefDate: string | null;
   now: number;
@@ -87,9 +87,12 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
   name: string;
   /** The report below is there, on its way or saying why it isn’t. Null until that is known. */
   reported: boolean | null;
+  /** Something that might hold what Bacon said didn’t load, so silence proves nothing. */
+  failed: boolean;
   /** The table of past calls, when there are any. */
   calls?: ReactNode;
   onBrief: () => void;
+  onRetry: () => void;
 }) {
   const title = "What Bacon says";
   const read = watch?.lean ? watch : null;
@@ -125,6 +128,13 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
         rows={[["Latest news", read.update_text], ["Watch for", read.watch_text]]}
       >
         <p className={s.case}><strong>{STANCE_WORD[normStance(read.lean)]}. </strong>{fullStop(undash(read.lean_reason || ""))}</p>
+      </Said>
+    );
+  }
+  if (failed) {
+    return (
+      <Said title={title} calls={calls}>
+        <p className={s.none}>Couldn’t load everything Bacon has said about {name}. <button type="button" className={s.link} onClick={onRetry}>Try again</button></p>
       </Said>
     );
   }

@@ -22,7 +22,7 @@ import s from "./Verdict.module.css";
  * The deep analysis as one section of the page: what it is and what it costs,
  * the run as it is written, then the answer and four ways to push on it.
  */
-export default function FullAnalysis({ api, name, asset, cls, series, allowance, older, now }: {
+export default function FullAnalysis({ api, name, asset, cls, series, allowance, older, unsure, now }: {
   api: ReturnType<typeof useAnalysis>;
   /** What to call it to a person. */
   name: string;
@@ -33,6 +33,8 @@ export default function FullAnalysis({ api, name, asset, cls, series, allowance,
   allowance: ReturnType<typeof useAllowance>;
   /** A run of this name too old to reopen by itself. */
   older: AnalysisListItem | null;
+  /** Still finding out whether this is a name at all: offer nothing to spend yet. */
+  unsure: boolean;
   now: number;
 }) {
   const app = useApp();
@@ -87,13 +89,13 @@ export default function FullAnalysis({ api, name, asset, cls, series, allowance,
         sub={sub}
         action={done ? <Button size="sm" variant="tonal" icon={<RefreshCw />} onClick={again}>Run again</Button> : undefined}
       >
-        {phase === "checking" && <div className={s.top} aria-hidden="true"><div><Skeleton height={32} width={250} /><Skeleton lines={3} style={{ marginTop: 18, maxWidth: 560 }} /></div></div>}
+        {(phase === "checking" || (phase === "none" && unsure)) && <div className={s.top} aria-hidden="true"><div><Skeleton height={32} width={250} /><Skeleton lines={3} style={{ marginTop: 18, maxWidth: 560 }} /></div></div>}
 
-        {phase === "none" && (
+        {phase === "none" && !unsure && (
           <div>
             <div className={s.offer}>
               <div className={s.offerText}>
-                <h3>Should you buy {name}?</h3>
+                <h3>What does the evidence say about {name}?</h3>
                 <p>Bacon looks at it eight ways, then gives you a verdict: buy, hold or sell, and what would prove it wrong. Takes about a minute.</p>
                 {allowance?.out && <p>You’ve used all {allowance.limit} this month. A recent one from another member may still open free. <button type="button" className={s.linkish} onClick={runNow}>Check for one</button></p>}
               </div>

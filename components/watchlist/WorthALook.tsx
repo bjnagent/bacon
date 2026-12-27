@@ -17,6 +17,7 @@ import type { ScoutPickRow } from "@/lib/types";
 import type { ScoutResult } from "@/lib/parsers";
 import OutOfRefreshes from "./OutOfRefreshes";
 import { useEvent } from "./useEvent";
+import { useUnfollow } from "./useUnfollow";
 import { lastMove, nameOf, parseMovePct, pickSymbol, plural, priceKey } from "./logic";
 import s from "./Watchlist.module.css";
 
@@ -55,8 +56,9 @@ function fromRow(p: ScoutPickRow): Pick {
 
 function FollowButton({ pick, small }: { pick: Pick; small?: boolean }) {
   const app = useApp();
+  const unfollow = useUnfollow();
   const on = app.isTracked(pick.symbol, pick.cls);
-  const toggle = () => void (on ? app.untrackSymbol(pick.symbol, pick.cls) : app.trackSymbol(pick.symbol, pick.cls));
+  const toggle = () => void (on ? unfollow(pick.symbol, pick.cls, pick.title) : app.trackSymbol(pick.symbol, pick.cls));
   const label = `${on ? "Following" : "Follow"} ${pick.title}`;
   if (small) return <IconButton label={label} aria-pressed={on} active={on} onClick={toggle}><Bookmark /></IconButton>;
   return <Button variant="tonal" icon={<Bookmark fill={on ? "var(--yolk)" : "none"} />} aria-pressed={on} onClick={toggle}>{on ? "Following" : "Follow"}</Button>;

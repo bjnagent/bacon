@@ -22,6 +22,8 @@ import YourNames from "@/components/today/YourNames";
 import { actOn, ago, briefCost, briefSymbols, gist, ideaChatContext, writtenLabel } from "@/components/today/brief";
 import { upgradeForBrief, useBrief } from "@/components/today/useBrief";
 import { useNow } from "@/components/today/useNow";
+import { useEvent } from "@/components/watchlist/useEvent";
+import { useUnfollow } from "@/components/watchlist/useUnfollow";
 import s from "@/components/today/Today.module.css";
 
 const icon = (e: Error | ApiError | null) => (e instanceof ApiError && e.code === "offline" ? <WifiOff /> : <CircleAlert />);
@@ -88,10 +90,12 @@ function Brief({ active }: { active: boolean }) {
   }, []);
 
   // ---- actions --------------------------------------------------------------
-  const trackIdea = useCallback(async (sym: string, cls: string) => {
-    if (app.isTracked(sym, cls)) { await app.untrackSymbol(sym, cls); return; }
-    await app.trackSymbol(sym, mapClass(cls));
-  }, [app]);
+  const unfollow = useUnfollow();
+  const trackIdea = useEvent(async (o: Idea) => {
+    const sym = actOn(o);
+    if (app.isTracked(sym, o.cls)) await unfollow(sym, o.cls, o.name || sym);
+    else await app.trackSymbol(sym, mapClass(o.cls));
+  });
   const shareIdea = useCallback(async (o: Idea) => {
     const sym = actOn(o).toUpperCase();
     track("action", "share", sym);
@@ -102,7 +106,7 @@ function Brief({ active }: { active: boolean }) {
   }, []);
   const actions: IdeaActions = useMemo(() => ({
     onOpen: (o) => { setSelected(null); app.openName(o.symbol ?? actOn(o), o.cls); },
-    onTrack: (o) => void trackIdea(actOn(o), o.cls),
+    onTrack: (o) => void trackIdea(o),
     onAsk: (o) => app.openChat(ideaChatContext(o)),
     onShare: (o) => void shareIdea(o),
     isTracked: (o) => app.isTracked(actOn(o), o.cls),
@@ -150,7 +154,12 @@ function Brief({ active }: { active: boolean }) {
               onName={(sym, cls) => app.openName(sym, cls)}
             />
           )}
-        <MarketStrip data={market.data} loading={market.loading} onOpen={(sym) => app.openName(sym)} />
+        {market.error && !market.data && !market.loading ? (
+          <Callout icon={icon(market.error)}>
+            <strong>Couldn’t load the markets.</strong>
+            <div className={s.calloutActions}><Button size="sm" onClick={() => void market.refresh()}>Try again</Button></div>
+          </Callout>
+        ) : <MarketStrip data={market.data} loading={market.loading} onOpen={(sym) => app.openName(sym)} />}
       </div>
 
       {b.loadError && (
@@ -180,7 +189,14 @@ function Brief({ active }: { active: boolean }) {
           )}
         </div>
         <aside className={s.rail}>
-          <YourNames get={prices.get} />
+          {app.watchlistLoaded && app.watchlistError ? (
+            <Section title="Following">
+              <Callout icon={<CircleAlert />}>
+                <strong>Couldn’t load the names you follow.</strong>
+                <div className={s.calloutActions}><Button size="sm" onClick={() => void app.refreshWatchlist()}>Try again</Button></div>
+              </Callout>
+            </Section>
+          ) : <YourNames get={prices.get} />}
           <HeadlinesPeek />
         </aside>
       </div>

@@ -18,17 +18,16 @@ import type { MenuItem } from "./RowMenu";
 import ThemesSection, { type SettingsData } from "./ThemesSection";
 import WorthALook from "./WorthALook";
 import { useEvent } from "./useEvent";
+import { useUnfollow, type Notes } from "./useUnfollow";
 import {
   checkAllPlan, classFilters, leanWord, nameOf, nightlyLine, oneRefreshHint, plural, POPULAR, priceKey, readSort, sameThing, sortRows, SORTS, writeSort,
   type NameRow, type SortKey,
 } from "./logic";
 import s from "./Watchlist.module.css";
 
-type Editable = Pick<WatchRow, "thesis" | "conviction" | "note">;
-
 // The member's own words that haven't been saved, by row. In sessionStorage too,
 // so they are still here after a reload or a trip to the sign-in page.
-type Unsaved = Record<string, Partial<Editable>>;
+type Unsaved = Record<string, Partial<Notes>>;
 const UNSAVED_KEY = "bacon-unsaved-notes";
 const readUnsaved = (): Unsaved => {
   try { return JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? "{}") as Unsaved; } catch { return {}; }
@@ -64,14 +63,15 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const app = useApp();
   const cap = useWatchlistCap();
   const wide = useMedia(WIDE);
+  const unfollow = useUnfollow();
 
   // Field-level edits (thesis, conviction, note, a fresh update) since the
   // shell last fetched the list. Cleared after a refetch, which then carries them.
   const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>(readUnsaved);
   // Which of those are the member's own words and haven't reached the server.
   // They stay on screen and go with the next save of that row.
-  const [unsaved, setUnsaved] = useState<Record<string, (keyof Editable)[]>>(() =>
-    Object.fromEntries(Object.entries(readUnsaved()).map(([id, p]) => [id, Object.keys(p) as (keyof Editable)[]])));
+  const [unsaved, setUnsaved] = useState<Record<string, (keyof Notes)[]>>(() =>
+    Object.fromEntries(Object.entries(readUnsaved()).map(([id, p]) => [id, Object.keys(p) as (keyof Notes)[]])));
   const waiting: Unsaved = useMemo(() => Object.fromEntries(
     Object.entries(unsaved).filter(([, f]) => f.length).map(([id, f]) => [id, Object.fromEntries(f.map((k) => [k, patches[id]?.[k]]))]),
   ), [unsaved, patches]);
@@ -142,15 +142,16 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
 
   // useEvent: "Try again" runs seconds later, and must send what the row says then.
   const saveAgain = useRef<(id: string, what: string) => void>(() => {});
-  const save = useEvent(async (id: string, p: Partial<Editable>, what: string): Promise<void> => {
-    const body: Partial<Editable> = { ...waiting[id], ...p };
-    const fields = Object.keys(body) as (keyof Editable)[];
+  const save = useEvent(async (id: string, p: Partial<Notes>, what: string): Promise<void> => {
+    const body: Partial<Notes> = { ...waiting[id], ...p };
+    const fields = Object.keys(body) as (keyof Notes)[];
     if (!fields.length || !rows.some((r) => r.id === id)) return; // an earlier try took it, or unfollowed
     patchRow(id, p);
     try {
       await apiFetch(`/api/watchlist/${id}`, { method: "PATCH", body });
       setUnsaved((all) => ({ ...all, [id]: (all[id] ?? []).filter((k) => !fields.includes(k)) }));
-      invalidate("/api/watchlist");
+      // Every screen that can unfollow reads the notes from the shared list, for its Undo.
+      void refreshWatchlist();
       toast(what);
     } catch {
       setUnsaved((all) => ({ ...all, [id]: [...new Set([...(all[id] ?? []), ...fields])] }));
@@ -222,47 +223,6 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     </Button>
   );
 
-  // ---- removing, with undo ---------------------------------------------------------------
-  // Undo re-tracks, then restores what the member had written once the new row
-  // (with its new id) arrives from the server.
-  const restoring = useRef<{ symbol: string; fields: Partial<Editable> } | null>(null);
-  useEffect(() => {
-    const r = restoring.current;
-    if (!r) return;
-    const item = app.watchlist.find((w) => w.symbol === r.symbol && !w.id.startsWith("tmp-"));
-    if (!item) return;
-    restoring.current = null;
-    if (Object.keys(r.fields).length) {
-      void apiFetch(`/api/watchlist/${item.id}`, { method: "PATCH", body: r.fields })
-        .then(() => { patchRow(item.id, r.fields); invalidate("/api/watchlist"); })
-        .catch(() => {});
-    }
-  }, [app.watchlist, patchRow]);
-
-  // The Undo action runs seconds later, after the shell's watchlist (and with
-  // it trackSymbol, which skips names it believes are already tracked) has
-  // moved on, so it must call the CURRENT shell API, not the one captured when
-  // the toast was raised.
-  const appRef = useRef(app);
-  useEffect(() => { appRef.current = app; }, [app]);
-
-  const remove = useCallback(async (row: NameRow) => {
-    if (!(await app.untrackSymbol(row.symbol))) return;
-    const fields: Partial<Editable> = {};
-    if (row.thesis) fields.thesis = row.thesis;
-    if (row.note) fields.note = row.note;
-    if (row.conviction) fields.conviction = row.conviction;
-    toast(`Stopped following ${nameOf(row)}`, {
-      action: {
-        label: "Undo",
-        run: () => {
-          restoring.current = { symbol: row.symbol, fields };
-          void appRef.current.trackSymbol(row.symbol, row.asset_class);
-        },
-      },
-    });
-  }, [app]);
-
   const ask = (row: NameRow) => app.openChat({
     kind: "tracked", asset: row.symbol, cls: row.asset_class, thesis: row.thesis || undefined, update: row.update_text || undefined,
     title: nameOf(row), sub: "On your watchlist",
@@ -273,7 +233,7 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     { id: "notes", label: "Your notes", hint: "And Bacon’s last read", icon: <NotebookPen />, run: () => setNotesId(row.id) },
     { id: "check", label: "Check the news now", hint: oneRefreshHint(left), icon: <RefreshCw />, disabled: !!checking[row.id], run: () => void check(row) },
     { id: "ask", label: `Ask Bacon about ${nameOf(row)}`, icon: <MessageCircle />, run: () => ask(row) },
-    { id: "remove", label: "Stop following", icon: <Trash2 />, run: () => void remove(row) },
+    { id: "remove", label: "Stop following", icon: <Trash2 />, run: () => void unfollow(row.symbol, row.asset_class, nameOf(row), row) },
   ];
 
   // ---- what the member sees ------------------------------------------------------------------
