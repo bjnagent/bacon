@@ -481,6 +481,125 @@ describe("GET /api/cron/watch", () => {
     expect(m.notifyUser).not.toHaveBeenCalled();
   });
 
+  describe("what it says, and how often", () => {
+    const day = (back: number) => ago(back * DAY).slice(0, 10);
+    const idea = (name: string, ticker: string, o: Row = {}): Row => ({ name, ticker, cls: "Equity / Stock", thesis: "t", checks: "Confirm: x · Kill: y", ...o });
+    const dated = (back: number, ...items: Row[]): Row => ({ id: `b${back}`, user_id: PRO, brief_date: day(back), kill_alert: null, items });
+    const alert = (ticker: string, why = "It happened: Reuters, Dec 20.") => `@@KILL@@\nticker: ${ticker}\nwhy: ${why}\n`;
+    const alertOf = (id: string) => db.rows("daily_briefs").find((b) => b.id === id)?.kill_alert;
+    const listed = () => m.askCheap.mock.calls.map((c) => (c[1] as { content: string }[])[0].content);
+    beforeEach(() => { db.tables.settings = [settings(PRO)]; db.tables.calls = []; });
+
+    it("tells a member once about one event, however many briefs carry the idea", async () => {
+      db.tables.daily_briefs = [dated(2, idea("Cameco", "CCJ"))];
+      await run(watch);
+      await run(watch);
+      for (const back of [1, 0]) { db.rows("daily_briefs").push(dated(back, idea("Cameco", "CCJ"))); await run(watch); }
+      expect(m.sendKillAlertEmail).toHaveBeenCalledTimes(1);
+      expect(m.notifyUser).toHaveBeenCalledTimes(1);
+      expect(alertOf("b0")).toMatchObject({ items: [{ ticker: "CCJ" }] });   // the app still shows it on today's brief
+    });
+
+    it("emails only what is new", async () => {
+      db.tables.daily_briefs = [{ ...dated(1, idea("Cameco", "CCJ")), kill_alert: { items: [{ ticker: "CCJ", name: "Cameco", why: "x" }] } }, dated(0, idea("Cameco", "CCJ"), idea("Nike", "NKE"))];
+      m.askCheap.mockResolvedValue(alert("CCJ") + alert("NKE"));
+      await run(watch);
+      expect(m.sendKillAlertEmail.mock.calls[0][1]).toEqual([{ ticker: "NKE", name: "Nike", why: "It happened: Reuters, Dec 20." }]);
+    });
+
+    it("stays quiet when the reply says nothing happened", async () => {
+      db.tables.daily_briefs = [dated(0, idea("Cameco", "CCJ"))];
+      m.askCheap.mockResolvedValue(alert("None", "No kill conditions were triggered.") + alert("CCJ", "Not triggered: output is unchanged."));
+      expect(await (await run(watch)).json()).toMatchObject({ watched: 1, alerts: 0, pushed: 0 });
+      expect(m.sendKillAlertEmail).not.toHaveBeenCalled();
+      expect(alertOf("b0")).toBeNull();
+    });
+
+    it("puts the news on the right idea when one ticker is inside another", async () => {
+      db.tables.daily_briefs = [dated(0, idea("Caterpillar", "CAT"), idea("Citigroup", "C"))];
+      m.askCheap.mockResolvedValue(alert("C"));
+      await run(watch);
+      expect(alertOf("b0")).toMatchObject({ items: [{ ticker: "C", name: "Citigroup" }] });
+    });
+
+    it("keeps watching an idea that left the brief while its call is open, in the one question", async () => {
+      db.tables.daily_briefs = [
+        dated(1, idea("Copper", "HG", { cls: "Commodity" })),
+        dated(3, idea("Copper", "HG", { cls: "Commodity" }), idea("Cameco", "CCJ"), idea("Nike", "NKE"), idea("Settled", "XOM")),
+      ];
+      const call = (instrument: string, o: Row = {}): Row => ({ user_id: PRO, instrument, graded_symbol: null, graded_at: null, horizon_date: ahead(40 * DAY).slice(0, 10), ...o });
+      db.tables.calls = [call("HG"), call("Cameco Corp", { graded_symbol: "CCJ" }), call("NKE"), call("XOM", { graded_at: ago(DAY) })];
+      expect(await (await run(watch)).json()).toMatchObject({ watched: 1, alerts: 1 });
+      expect(m.askCheap).toHaveBeenCalledTimes(1);
+      expect(listed()[0]).toMatch(/1\. Copper \(HG\)[^]*2\. Cameco \(CCJ\)[^]*3\. Nike \(NKE\)/);
+      expect(listed()[0]).not.toContain("XOM");
+      // On the brief that carried it, where a reader opening the alert will look.
+      expect(alertOf("b3")).toMatchObject({ items: [{ ticker: "CCJ", name: "Cameco" }] });
+      expect(alertOf("b1")).toBeNull();
+      expect(m.notifyUser).toHaveBeenCalledTimes(1);
+
+      // Told once: it isn't asked about, or announced, again.
+      await run(watch);
+      expect(listed()[1]).not.toContain("CCJ");
+      expect(m.notifyUser).toHaveBeenCalledTimes(1);
+      expect(alertOf("b3")).toMatchObject({ items: [{ ticker: "CCJ" }] });
+    });
+
+    it("watches at most twelve ideas, the newest", async () => {
+      const code = (n: number) => `Q${String.fromCharCode(65 + Math.floor(n / 26), 65 + (n % 26))}`;
+      db.tables.daily_briefs = Array.from({ length: 5 }, (_, b) => dated(b, ...Array.from({ length: 4 }, (_, i) => idea(`Name ${code(b * 4 + i)}`, code(b * 4 + i)))));
+      db.tables.calls = Array.from({ length: 20 }, (_, n) => ({ user_id: PRO, instrument: code(n), graded_symbol: null, graded_at: null, horizon_date: ahead(40 * DAY).slice(0, 10) }));
+      m.askCheap.mockResolvedValue("===ALERTS===\n===NOTE===\nNothing triggered.");
+      await run(watch);
+      expect(listed()[0].match(/^\d+\. .*$/gm)).toHaveLength(12);
+      expect(listed()[0]).toContain(code(11));
+      expect(listed()[0]).not.toContain(code(12));
+    });
+  });
+
+  describe("with more members than one run can check", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      seed();
+      db.tables.settings = [settings(HOUSE)];
+      const ids = addMembers(60);
+      db.tables.daily_briefs = [HOUSE, ...ids].map((id) => brief(id));
+    });
+    const checked = () => m.askCheap.mock.calls.map((c) => (c[5] as { userId: string }).userId);
+
+    it("stops in time, reports who is left, and starts somewhere else the next night", async () => {
+      m.askCheap.mockImplementation(async () => { vi.setSystemTime(Date.now() + 10_000); return killText; });
+      const reached = new Set<string>();
+      for (let night = 0; night < 4; night++) {
+        vi.setSystemTime(Date.parse("2026-12-20T22:00:00Z") + night * DAY);
+        m.askCheap.mockClear();
+        const body = await (await run(watch)).json();
+        expect(body.deferred).toBeGreaterThan(0);
+        expect(body.watched + body.deferred).toBe(61);
+        expect(checked()[0]).toBe(HOUSE);
+        checked().forEach((id) => reached.add(id));
+      }
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("left for tomorrow"));
+      expect(reached.size).toBe(61);
+    });
+
+    it("gives up on one that never answers, and leaves its alert as it was", async () => {
+      db.tables.settings = [settings(PRO)];
+      const before = { items: [{ ticker: "CCJ", name: "Cameco", why: "x" }] };
+      db.tables.daily_briefs = [brief(PRO, before)];
+      m.askCheap.mockImplementation(never);
+      const res = run(watch);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await (await res).json()).toMatchObject({ ok: true, watched: 0 });
+      expect(db.rows("daily_briefs")[0].kill_alert).toEqual(before);
+    });
+  });
+
+  it("reaches a member past the first thousand who switched it on", async () => {
+    db.tables.settings = [...strangers(1_200), settings(PRO)];
+    expect(await (await run(watch)).json()).toMatchObject({ watched: 1 });
+  });
+
   it("prunes the billing-event ledger past its retention", async () => {
     await run(watch);
     expect(db.rows("billing_events").map((r) => r.id)).toEqual(["evt_new"]);
