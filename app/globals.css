@@ -366,6 +366,10 @@ a { color: inherit; text-decoration: none; }
   .page-header:has(.page-actions) { min-height: 92px; }
   .page-header-text { align-self: flex-start; }
 }
+/* The account button sits at the top right of these widths, over the page header. */
+@media (min-width: 600px) and (max-width: 899px) {
+  .page-actions { margin-right: 56px; }
+}
 
 .section { display: flex; flex-direction: column; gap: 13px; min-width: 0; }
 .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); }
