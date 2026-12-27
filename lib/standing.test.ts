@@ -24,6 +24,13 @@ describe("standingFrom", () => {
   it("claims no move for an idea first flagged on the latest close", () => {
     expect(standingFrom([brief("2026-12-21", item("Frontline", "FRO"))], "2026-12-22", prices)[0].since).toBeNull();
   });
+  it("says which idea the reader has been told is wrong, and why", () => {
+    const [latest, ...older] = [brief("2026-12-21", { ...item("Copper", "HG"), cls: "Commodity" }, item("EQT", "EQT")), ...rows.slice(1)];
+    latest.kill_alert = { at: "2026-12-21T22:00:00Z", note: "Checked.", items: [{ ticker: "HG", name: "Copper", why: "Stocks rebuilt: Reuters, Dec 21." }] };
+    expect(standingFrom([latest, ...older], "2026-12-22", prices).map((o) => o.broken)).toEqual([{ date: "2026-12-21", why: "Stocks rebuilt: Reuters, Dec 21." }, null]);
+    // jsonb: checked, not trusted.
+    for (const odd of [{}, { items: "x" }, { items: [null, { ticker: 4 }] }, "x"]) expect(standingFrom([{ ...latest, kill_alert: odd }], "2026-12-22", prices)[0].broken).toBeNull();
+  });
   it("lets ideas lapse when there has been no brief for a fortnight", () => expect(standingFrom(rows, "2027-01-10", prices)).toEqual([]));
   it("is empty for a first brief", () => expect(standingFrom([], "2026-12-22", prices)).toEqual([]));
 });
