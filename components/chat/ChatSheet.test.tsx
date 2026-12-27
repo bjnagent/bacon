@@ -138,13 +138,15 @@ describe("ChatSheet", () => {
   });
 
   it("stopping before the first word un-sends the message back into the composer", async () => {
-    mount();
+    const { api } = mount({}, app({ remaining: () => 40 }));
     const s = deferredStream();
     fireEvent.change(composer(), { target: { value: "Long question" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Stop" })); });
     expect(s.signal()?.aborted).toBe(true);
     await waitFor(() => expect(composer().value).toBe("Long question"));
+    // It still used a message, so the count is asked for again.
+    expect(api.refreshMe).toHaveBeenCalled();
     expect(screen.queryByText("Long question", { selector: "div" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Ask about NVDA" })).toBeTruthy();
   });

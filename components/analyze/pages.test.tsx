@@ -177,6 +177,15 @@ describe("a name's page", () => {
     expect(posts[0].body).toMatchObject({ asset: "FRO", analysisId: "11111111-1111-4111-8111-111111111111" });
   });
 
+  it("asks it about the listing the report is on, not the words typed to find it", async () => {
+    stored = { meta: meta({ cache: "own", query: "FRO, should I buy it?" }), content: BODY, extras: {} };
+    setApp("FRO");
+    render(<AnalyzeScreen active />);
+    fireEvent.click(await screen.findByRole("button", { name: /better argument/ }));
+    expect(await screen.findByText("The bulls win, narrowly.")).toBeTruthy();
+    expect(posts[0].body).toMatchObject({ asset: "FRO" });
+  });
+
   it("offers an older run of the same name, free", async () => {
     setApp("MSFT");
     render(<AnalyzeScreen active />);

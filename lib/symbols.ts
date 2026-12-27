@@ -80,18 +80,29 @@ export function unverified(raw: string): Resolution {
 export async function resolveSymbol(raw: string, signal?: AbortSignal): Promise<Resolution> {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return { symbol: null, how: "unresolved", verified: false };
-  try {
+  const bySymbol = async (): Promise<Resolution | null> => {
     for (const c of candidates(trimmed)) {
       if (await isKnownTicker(c, signal)) return { symbol: c, how: "symbol", verified: true };
     }
-    const byName = await tickerForName(trimmed, signal);
-    if (byName) return { symbol: byName, how: "name", verified: true };
+    return null;
+  };
+  const byName = async (): Promise<Resolution | null> => {
+    const listed = await tickerForName(trimmed, signal);
+    if (listed) return { symbol: listed, how: "name", verified: true };
     // Listed, but not in the US: "China Mobile" is 0941.HK. A symbol that already
     // names its exchange needs no search.
-    if (/[a-z]{2}|\s/i.test(trimmed) && !/[.=^]/.test(trimmed)) {
-      const abroad = sameName(await searchListings(trimmed, signal) ?? [], trimmed);
-      if (abroad) return { symbol: abroad.symbol, how: "name", verified: true };
-    }
+    if (!/[a-z]{2}|\s/i.test(trimmed) || /[.=^]/.test(trimmed)) return null;
+    const abroad = sameName(await searchListings(trimmed, signal) ?? [], trimmed);
+    return abroad && { symbol: abroad.symbol, how: "name", verified: true };
+  };
+  try {
+    // Several words are a name first. OPEN, AIR and S are all tickers, and none
+    // of them is Open Text, Air Products or the S&P 500.
+    const words = /\s/.test(trimmed);
+    const ins = words ? resolveInstrument(trimmed) : null;
+    if (ins && ins.kind !== "equity" && ins.kind !== "etf") return unverified(trimmed);
+    const found = words ? await byName() ?? await bySymbol() : await bySymbol() ?? await byName();
+    if (found) return found;
   } catch { /* index unreachable — fall through to the syntactic guess */ }
   return unverified(trimmed);
 }

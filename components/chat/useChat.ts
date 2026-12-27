@@ -71,11 +71,11 @@ export interface UseChat {
   resume: () => void;
 }
 
-export function useChat({ open, context, onReply, onUnsend }: {
+export function useChat({ open, context, onSettled, onUnsend }: {
   open: boolean;
   context: ChatContext | null;
-  /** A reply finished — the allowance moved. */
-  onReply?: () => void;
+  /** A request ended, however it ended: the allowance may have moved. */
+  onSettled?: () => void;
   /** Stopped before a word came back: the message goes back to the composer. */
   onUnsend?: (text: string) => void;
 }): UseChat {
@@ -108,12 +108,12 @@ export function useChat({ open, context, onReply, onUnsend }: {
   const threadRef = useRef(thread);
   const savedRef = useRef(saved);
   const contextRef = useRef(context);
-  const cbRef = useRef({ onReply, onUnsend });
+  const cbRef = useRef({ onSettled, onUnsend });
   useLayoutEffect(() => {
     threadRef.current = thread;
     savedRef.current = saved;
     contextRef.current = context;
-    cbRef.current = { onReply, onUnsend };
+    cbRef.current = { onSettled, onUnsend };
   });
   const ctrlRef = useRef<AbortController | null>(null);
   // Which request the user stopped, as opposed to one cut off by switching threads.
@@ -165,7 +165,6 @@ export function useChat({ open, context, onReply, onUnsend }: {
       got = stripErrorMarker(full);
       if (!got.trim()) throw new ApiError(502, { error: "Empty reply" });
       patch(reply.id, (t) => ({ ...t, content: got, status: undefined }));
-      cbRef.current.onReply?.();
     } catch (err) {
       const partial = !!got.trim();
       if (ctrl.signal.aborted) {
@@ -184,6 +183,7 @@ export function useChat({ open, context, onReply, onUnsend }: {
         haptic("error");
       }
     } finally {
+      cbRef.current.onSettled?.();
       if (ctrlRef.current === ctrl) {
         ctrlRef.current = null;
         setStreaming(false);

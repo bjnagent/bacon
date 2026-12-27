@@ -109,13 +109,17 @@ describe("track-update", () => {
 
 describe("property outlook", () => {
   const market = PROPERTY_MARKETS[0].key;
-  it("asks for a whole reply and gives the unit back for anything less", async () => {
-    h.reply = fails(new TruncatedError());
+  it("asks for a whole reply, and refunds anything less the way the other tools do", async () => {
+    h.reply = fails(new Error("529"));
     await post(outlook, { market });
     expect(h.asked[0].opts).toEqual({ whole: true });
+    expect(h.refund).toHaveBeenCalledTimes(1);
+    h.reply = fails(new TruncatedError());
+    await post(outlook, { market });
     h.reply = () => "Prices rose.";
     await post(outlook, { market });
-    expect(h.refund).toHaveBeenCalledTimes(2);
+    expect(h.refundUnusable.mock.calls).toEqual([[""], ["Prices rose."]]);
+    expect(h.refund).toHaveBeenCalledTimes(1);
     expect(h.updated).toEqual([]);
   });
 });
