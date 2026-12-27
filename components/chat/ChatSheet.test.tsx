@@ -12,6 +12,8 @@ vi.mock("@/lib/client/api", async (orig) => {
   const real = await orig<typeof import("@/lib/client/api")>();
   return { ...real, apiFetch: vi.fn(), apiStream: vi.fn() };
 });
+const names: Record<string, string> = {};
+vi.mock("@/lib/client/companies", () => ({ useCompanyName: (symbol: string | null) => (symbol && names[symbol]) || null }));
 vi.mock("@/lib/client/paywall", () => ({ openPaywall: vi.fn(), onPaywall: vi.fn(() => () => {}) }));
 
 const NVDA: ChatContext = { kind: "asset", asset: "NVDA", title: "NVDA", sub: "multi-lens analysis" };
@@ -72,6 +74,17 @@ describe("ChatSheet", () => {
     expect(screen.getByRole("button", { name: "What's the best case for it, and against it?" })).toBeTruthy();
     expect(screen.getByText("Research, not investment advice.")).toBeTruthy();
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/chat", { paywall: false }));
+  });
+
+  it("calls a company by its name when all the page handed over was the ticker", () => {
+    names.NKE = "Nike";
+    mount({ context: { kind: "asset", asset: "NKE", title: "NKE" } });
+    expect(screen.getByRole("dialog", { name: "Nike" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Ask about Nike" })).toBeTruthy();
+    expect(composer().placeholder).toBe("Ask about Nike");
+    cleanup();
+    mount({ context: { kind: "asset", asset: "BTC-USD", title: "BTC-USD" } });
+    expect(screen.getByRole("dialog", { name: "Bitcoin" })).toBeTruthy();
   });
 
   it("sends a starter with the context and conversation id, shows typing, then the streamed reply", async () => {
