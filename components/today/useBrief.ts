@@ -6,6 +6,7 @@ import { useApp } from "@/components/app/AppContext";
 import { apiStream, ApiError, useApi } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
 import { previewBrief } from "@/lib/briefView";
+import { nextPlanFor } from "@/lib/plans";
 import { track } from "@/lib/track";
 import type { DailyBrief, DailyBriefResponse } from "@/lib/marketTypes";
 
@@ -38,6 +39,11 @@ export function useBrief(active: boolean) {
   const [draft, setDraft] = useState<DailyBrief | null>(null);
   const [genError, setGenError] = useState<ApiError | Error | null>(null);
   const busy = useRef(false);
+
+  const outOfBriefs = useCallback(() => {
+    const plan = app.me?.plan;
+    openPaywall({ reason: "limit", meter: "sweep", plan: plan?.plan, suggested: plan && nextPlanFor("sweep", plan.plan), resetsAt: plan?.resetsAt });
+  }, [app]);
 
   const generate = useCallback(async (from?: string) => {
     if (busy.current) return;
@@ -80,8 +86,8 @@ export function useBrief(active: boolean) {
   const loadError = !api.data ? api.error : null;
   return useMemo(() => ({
     shown: generating ? draft : saved, saved, house, hasBrief, canBuild, left,
-    generating, genError, generate, refresh, loading, loadError,
-  }), [generating, draft, saved, house, hasBrief, canBuild, left, genError, generate, refresh, loading, loadError]);
+    generating, genError, generate, outOfBriefs, refresh, loading, loadError,
+  }), [generating, draft, saved, house, hasBrief, canBuild, left, genError, generate, outOfBriefs, refresh, loading, loadError]);
 }
 
 export type BriefState = ReturnType<typeof useBrief>;

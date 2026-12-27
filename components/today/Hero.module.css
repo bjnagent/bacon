@@ -28,7 +28,7 @@
 .chip svg { width: 17px; height: 17px; flex-shrink: 0; color: var(--yolk); }
 
 .note { margin-top: 16px; font-size: 15px; }
-.note button { font-weight: 700; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.note button:not(:global(.ui-btn)) { font-weight: 700; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 
 .picture { align-self: end; margin-bottom: -34px; color: var(--lead-ink); }
 .picture p { position: absolute; right: 26px; top: 32px; font-size: 14px; font-weight: 600; color: var(--lead-text); opacity: 0.8; }
