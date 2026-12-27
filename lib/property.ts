@@ -18,6 +18,8 @@ import { closeOnOrBefore, type DailyBar, type DailySeries } from "./market";
 const FRED_KEY = process.env.FRED_API_KEY;
 /** A source that accepts the request and never answers must not hold up the page or the nightly grading. */
 const FETCH_TIMEOUT_MS = 8000;
+/** The Australian file is the whole dataset since 2012, so it gets longer. */
+const ABS_TIMEOUT_MS = 15_000;
 
 export interface PropertyMarket {
   key: string;
@@ -113,7 +115,7 @@ async function fetchAbsMeanPrice(marketKey: string): Promise<DailyBar[]> {
   const codes = ABS_STATE_CODES[marketKey];
   if (!codes) return [];
   const res = await fetch(`https://data.api.abs.gov.au/rest/data/${ABS_TVD_FLOW}/all?format=csv&startPeriod=2012-Q1`, {
-    cache: "no-store", headers: { Accept: "text/csv" }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    cache: "no-store", headers: { Accept: "text/csv" }, signal: AbortSignal.timeout(ABS_TIMEOUT_MS),
   });
   if (!res.ok) return [];
   const text = await res.text();

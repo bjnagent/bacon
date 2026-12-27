@@ -62,16 +62,12 @@ describe("getPropertySeries", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
   const stored = (row: unknown) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row }) }) }) }) }) as unknown as SupabaseClient;
 
-  it("gives every source a deadline", async () => {
+  it("gives up on a source that accepts the request and never answers", async () => {
     vi.stubEnv("FRED_API_KEY", "k");
-    const deadline = vi.spyOn(AbortSignal, "timeout");
-    const f = vi.fn<typeof fetch>(async () => new Response("", { status: 503 }));
-    vi.stubGlobal("fetch", f);
+    const deadline = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+    vi.stubGlobal("fetch", (_url: unknown, init?: RequestInit) => new Promise((_, reject) => { if (init?.signal?.aborted) reject(new Error("timed out")); }));
     const lib = await import("./property");
-    for (const m of PROPERTY_MARKETS) await lib.getPropertySeries(stored(null), m.key);
-    expect(f).toHaveBeenCalledTimes(PROPERTY_MARKETS.length);
-    for (const [, init] of f.mock.calls) expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(deadline).toHaveBeenCalledTimes(PROPERTY_MARKETS.length);
+    for (const m of PROPERTY_MARKETS) expect(await lib.getPropertySeries(stored({ bars, fetched_at: "2026-01-01T00:00:00Z" }), m.key)).toEqual({ ticker: m.key, bars });
     deadline.mockRestore();
   });
 
