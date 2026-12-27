@@ -186,7 +186,8 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
 
       <Saying
         idea={idea} briefDate={brief?.briefDate ?? null} now={now} watch={watch} series={series} name={said}
-        loading={(briefApi.loading && !briefApi.data) || (!!mine && watchApi.loading && !watchApi.data)}
+        reported={phase !== "none" && phase !== "checking"}
+        loading={(briefApi.loading && !briefApi.data) || (!!mine && watchApi.loading && !watchApi.data) || phase === "checking"}
         onBrief={() => app.navigate(paths.today())}
         calls={hasCalls ? (
           <PastCalls

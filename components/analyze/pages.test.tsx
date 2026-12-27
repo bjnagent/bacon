@@ -114,6 +114,21 @@ describe("a name's page", () => {
     await waitFor(() => expect(app.refreshMe).toHaveBeenCalled());
   });
 
+  it("stops saying nothing is written once a report is on the page", async () => {
+    setApp("MSFT");
+    const view = render(<AnalyzeScreen active />);
+    expect(await screen.findByText(/hasn’t written about/)).toBeTruthy();
+    fireEvent.click(await runButton());
+    expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
+    expect(screen.queryByText(/hasn’t written about/)).toBeNull();
+    view.unmount();
+    stored = { meta: meta({ symbol: "MSFT", query: "MSFT", cache: "own" }), content: BODY, extras: {} };
+    setApp("MSFT"); invalidate("");
+    render(<AnalyzeScreen active />);
+    expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "What Bacon says" })).toBeNull();
+  });
+
   it("says what a run costs", async () => {
     setApp("FRO");
     render(<AnalyzeScreen active />);

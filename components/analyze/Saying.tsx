@@ -73,9 +73,10 @@ function Said({ title, sub, action, rows = [], calls, children }: {
 
 /**
  * What Bacon has already written about this name: today's idea if there is one,
- * else the last check on the watchlist, else a plain "nothing yet".
+ * else the last check on the watchlist, else a plain "nothing yet". With a
+ * report on the page and nothing else to add, the report says it all.
  */
-export default function Saying({ idea, briefDate, now, watch, series, loading, name, calls, onBrief }: {
+export default function Saying({ idea, briefDate, now, watch, series, loading, name, reported, calls, onBrief }: {
   idea: Idea | null;
   briefDate: string | null;
   now: number;
@@ -84,6 +85,8 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
   loading: boolean;
   /** As it reads mid-sentence: "Copper", "the S&P 500". */
   name: string;
+  /** The full report below is written, being written, or saying why it isn’t. */
+  reported: boolean;
   /** The table of past calls, when there are any. */
   calls?: ReactNode;
   onBrief: () => void;
@@ -124,6 +127,7 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
       </Said>
     );
   }
+  if (reported && !calls) return null;
   return (
     <Said title={title} calls={calls} sub={calls && briefDate ? `Latest brief, ${shortDate(briefDate)}` : undefined}>
       <p className={s.none}>
