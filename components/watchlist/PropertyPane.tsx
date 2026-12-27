@@ -57,7 +57,7 @@ function HoldingRow({ h, market, wide, onOpen }: { h: Holding; market: Market | 
       <div className={t.price} role="cell">{v ? <span className="t-num">{money(v.value, market?.currency ?? "")}</span> : <span className={t.quiet}>No estimate</span>}</div>
       <div className={t.move} role="cell">{v && <Move value={v.deltaPct} />}</div>
       <div className={t.read} role="cell">
-        <span className={t.text}>{v ? `${quarter} index` : "No index for this market right now"}</span>
+        <span className={t.text}>{v ? `${quarter} index` : market?.stats ? "Bought before this index starts" : "No index for this market right now"}</span>
       </div>
     </div>
   );
