@@ -38,11 +38,12 @@ export async function POST(req: Request) {
   const g = await gate(sb, user, "scout");
   if (!g.ok) return g.response;
 
+  let text: string;
   try {
     // The cheap tier (Gemini with search grounding, falling back to the bulk
     // Claude model) — the same path the nightly scout already takes. Pricing
     // budgets ~$0.03 per refresh; Sonnet with six searches is several times that.
-    const text = await askCheap(
+    text = await askCheap(
       scoutPrompt(themes),
       [{ role: "user", content: `Themes: ${themes.join("; ") || "(none — scan broadly)"}\n\nScout current candidates to research, emphasizing recent catalysts.` }],
       true,
@@ -50,16 +51,15 @@ export async function POST(req: Request) {
       6,
       { route: "scout", userId: user.id },
     );
-    const result = parseScout(text);
-    // A reply with no parseable pick is a failed run, not an empty market:
-    // give the unit back rather than charge for a blank card.
-    if (!result.picks.length) {
-      await g.refund();
-      return fail(502, "Couldn't find ideas right now. Try again in a minute.", { code: "empty" });
-    }
-    return NextResponse.json({ result, remaining: g.remaining });
   } catch {
     await g.refund();
     return fail(502, "Scouting failed. Try again in a minute.", { code: "upstream" });
   }
+  const result = parseScout(text);
+  // A reply with no parseable pick is a failed run, not an empty market.
+  if (!result.picks.length) {
+    await g.refundUnusable(text);
+    return fail(502, "Couldn't find ideas right now. Try again in a minute.", { code: "empty" });
+  }
+  return NextResponse.json({ result, remaining: g.remaining });
 }

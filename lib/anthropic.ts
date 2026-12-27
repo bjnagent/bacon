@@ -88,7 +88,8 @@ export class RefusalError extends Error {
 const CUT_SHORT = new Set(["max_tokens", "pause_turn", "model_context_window_exceeded"]);
 
 export class TruncatedError extends Error {
-  constructor() { super("The reply was cut off before it finished."); this.name = "TruncatedError"; }
+  /** What had been written by then. */
+  constructor(readonly text = "") { super("The reply was cut off before it finished."); this.name = "TruncatedError"; }
 }
 
 export interface AskOptions {
@@ -225,7 +226,7 @@ export async function ask(
     });
   }
   if (res.stop_reason === "refusal") throw new RefusalError();
-  if (opts.whole && CUT_SHORT.has(res.stop_reason ?? "")) throw new TruncatedError();
+  if (opts.whole && CUT_SHORT.has(res.stop_reason ?? "")) throw new TruncatedError(joinText(res.content));
   return joinText(res.content);
 }
 
