@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isCronRequest } from "@/lib/cronAuth";
 import { askCheap } from "@/lib/ai";
 import { shortName } from "@/lib/displayName";
 import { dayLabel } from "@/lib/marketClock";
@@ -34,10 +35,7 @@ const BILLING_EVENTS_RETENTION_DAYS = 90;
 // Grading runs first and for EVERY account, whatever the plan: it is
 // deterministic arithmetic (no model), and the public record depends on it.
 export async function GET(req: Request) {
-  const auth = req.headers.get("authorization");
-  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!isCronRequest(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const admin = createAdminClient();
   const house = houseUserId();
 

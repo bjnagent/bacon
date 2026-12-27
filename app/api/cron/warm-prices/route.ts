@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isCronRequest } from "@/lib/cronAuth";
 import { resolveInstrument } from "@/lib/instruments";
 import { LEVEL_SYMBOLS } from "@/lib/levels";
 import { getCachedSeriesMany } from "@/lib/priceCache";
@@ -16,10 +17,7 @@ export const maxDuration = 300;
 const MAX_SYMBOLS = 100;
 
 export async function GET(req: Request) {
-  const auth = req.headers.get("authorization");
-  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!isCronRequest(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const admin = createAdminClient();
 
   // First in, so the cap can never push out what every screen shows.
