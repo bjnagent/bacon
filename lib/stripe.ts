@@ -1,5 +1,5 @@
 // A deliberately tiny Stripe client: fetch + form encoding + webhook signature
-// verification. No SDK — the surface Bacon uses is six endpoints, and the SDK
+// verification. No SDK — the surface Bacon uses is seven endpoints, and the SDK
 // would be the largest dependency in the server bundle for it.
 //
 // Server-only (node:crypto, the secret key). Every call pins `Stripe-Version`,
@@ -190,6 +190,10 @@ export interface StripeEvent<T = unknown> {
 export const idOf = (v: Expandable<{ id: string }> | null | undefined): string | null =>
   typeof v === "string" ? v : v && typeof v.id === "string" ? v.id : null;
 
+/** Not over yet: it is charging someone, or still could. */
+const OPEN = new Set(["active", "trialing", "past_due", "unpaid", "incomplete", "paused"]);
+export const isOpenSubscription = (sub: StripeSubscription): boolean => OPEN.has(sub.status);
+
 const seg = (id: string) => encodeURIComponent(id);
 
 export const retrieveSubscription = (id: string, opts?: StripeRequestOptions) =>
@@ -201,6 +205,9 @@ export const listSubscriptions = (customer: string, opts?: StripeRequestOptions)
 /** Cancel immediately (not at period end). */
 export const cancelSubscription = (id: string, opts?: StripeRequestOptions) =>
   stripeRequest<StripeSubscription>("DELETE", `/v1/subscriptions/${seg(id)}`, undefined, opts);
+
+export const createCustomer = (params: Record<string, FormValue>, opts?: StripeRequestOptions) =>
+  stripeRequest<{ id: string }>("POST", "/v1/customers", params, opts);
 
 export const createCheckoutSession = (params: Record<string, FormValue>, opts?: StripeRequestOptions) =>
   stripeRequest<StripeCheckoutSession>("POST", "/v1/checkout/sessions", params, opts);

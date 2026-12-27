@@ -3,25 +3,26 @@ import { cookies } from "next/headers";
 import { requireUser, isResponse, readJson, fail } from "@/lib/api";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isLive, readSubscription, stripeCustomerOf, type ExistingRow } from "@/lib/billing";
-import { cancelSubscription, listSubscriptions, stripeConfigured } from "@/lib/stripe";
+import { cancelSubscription, isOpenSubscription, listSubscriptions, stripeConfigured } from "@/lib/stripe";
 
 // Delete the signed-in account (App Store Guideline 5.1.1(v)).
 //
-//  1. Stop web billing: every not-yet-ended Stripe subscription on the
-//     account's customer is canceled immediately. Best effort — a Stripe outage
-//     must not trap someone in an account they want gone — but every failure is
-//     logged with the ids an operator needs to finish it by hand.
+//  1. Read which subscription the account has: deleting it erases that too.
 //  2. Delete the auth user. Every user table references auth.users with
 //     ON DELETE CASCADE (the AI cost ledger keeps its rows with user_id nulled).
-//  3. Sign out and expire the sb-* cookies.
+//  3. Stop web billing: every not-yet-ended Stripe subscription on the
+//     account's customer is canceled immediately. After the deletion, so a
+//     deletion that fails leaves them the plan they paid for. A Stripe outage
+//     must not trap someone in an account they want gone, but the response says
+//     the subscription is still open (`stillBilled`) so the client can tell
+//     them, and the ids to finish it by hand are logged.
+//  4. Sign out and expire the sb-* cookies.
 //
 // App Store subscriptions can't be canceled by us — Apple bills them. The
 // response says whether one was live so the client can tell the person to
 // cancel it in Settings.
 //
 // Guard: the body must be { "confirm": "DELETE" }.
-
-const OPEN_STRIPE = new Set(["active", "trialing", "past_due", "unpaid", "incomplete", "paused"]);
 
 export async function DELETE(req: Request) {
   const auth = await requireUser();
@@ -45,16 +46,20 @@ export async function DELETE(req: Request) {
   try {
     row = await readSubscription(admin, user.id);
   } catch (e) {
+    if (stripeConfigured()) {
+      console.error(`[account] delete ${user.id}: couldn't read subscription, so nothing was deleted: ${(e as Error).message}`);
+      return fail(503, "We couldn't check your subscription, so nothing was deleted. Please try again in a moment.", { code: "subscription_unknown" });
+    }
     console.warn(`[account] delete ${user.id}: couldn't read subscription — ${(e as Error).message}`);
   }
   const appStore = row?.provider === "app_store" && isLive(row);
-  const stripe = await cancelStripe(user.id, row);
 
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) {
     console.error(`[account] delete ${user.id} failed: ${error.message}`);
     return fail(500, "We couldn't delete your account. Please try again, or contact support.", { code: "delete_failed" });
   }
+  const stripe = await cancelStripe(user.id, row);
   console.info(`[account] deleted ${user.id} (stripe canceled ${stripe.canceled}, failed ${stripe.failed}; app store live: ${appStore})`);
 
   // The session belongs to a user that no longer exists: revoke it and clear
@@ -67,7 +72,7 @@ export async function DELETE(req: Request) {
     for (const c of store.getAll()) if (c.name.startsWith("sb-")) store.delete(c.name);
   } catch { /* nothing more to do */ }
 
-  return NextResponse.json({ ok: true, appStore });
+  return NextResponse.json({ ok: true, appStore, stillBilled: stripe.failed > 0 });
 }
 
 async function cancelStripe(userId: string, row: ExistingRow | null): Promise<{ canceled: number; failed: number }> {
@@ -84,7 +89,7 @@ async function cancelStripe(userId: string, row: ExistingRow | null): Promise<{ 
   if (customer) {
     try {
       const list = await listSubscriptions(customer);
-      for (const s of list.data) if (OPEN_STRIPE.has(s.status)) ids.add(s.id);
+      for (const s of list.data) if (isOpenSubscription(s)) ids.add(s.id);
     } catch (e) {
       failed++;
       console.error(`[account] MANUAL ACTION: couldn't list Stripe subscriptions for customer ${customer} (deleted user ${userId}): ${(e as Error).message}`);

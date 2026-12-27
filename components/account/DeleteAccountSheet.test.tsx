@@ -28,6 +28,21 @@ describe("DeleteAccountSheet", () => {
     expect(JSON.parse(String(init.body))).toEqual({ confirm: "DELETE" });
   });
 
+  it("says so when the account is gone but the web subscription couldn't be cancelled", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: true, stillBilled: true }), { status: 200 }))));
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    render(<DeleteAccountSheet open onClose={vi.fn()} appStoreSubscriber={false} />);
+    fireEvent.change(screen.getByLabelText(/Type DELETE/), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete my account" }));
+
+    expect(await screen.findByText(/couldn't cancel your subscription/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "support@bacon.app" }).getAttribute("href")).toMatch(/^mailto:/);
+    expect(assign).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(assign).toHaveBeenCalledWith("/welcome?deleted=1");
+  });
+
   it("warns App Store subscribers that Apple keeps billing", () => {
     render(<DeleteAccountSheet open onClose={vi.fn()} appStoreSubscriber />);
     expect(screen.getByText(/billed by Apple/)).toBeTruthy();
