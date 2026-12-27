@@ -121,9 +121,9 @@ CI runs the same on every push and pull request.
 
 | Cron | When (UTC) | What |
 |---|---|---|
-| `/api/cron/warm-prices` | 11:00 | Caches the day's market snapshot and price series once for everyone. |
+| `/api/cron/warm-prices` | 11:00, 22:30 | Caches the price series everyone shares: once before the brief, once after the US close, so the first reader in Asia's morning doesn't wait for them. |
 | `/api/cron/sweep` | 13:00, 13:20, 13:40 | Builds the nightly brief for accounts whose plan includes it (Pro, Desk, trial) **plus the house account, first**; refreshes their news and tracked names; sends the email / push. Bounded concurrency, per-user isolation, atomic claim. The later runs pick up whoever the first ones didn't reach or whose brief failed. |
-| `/api/cron/watch` | 22:00 | Grades every account's calls (whatever the plan); re-checks the kill conditions of open ideas from the last 30 days for plans with the kill watch, and emails / pushes new alerts. |
+| `/api/cron/watch` | 22:00 | Grades every account's calls (whatever the plan); re-checks the kill conditions of open ideas from the last 30 days for the house account and plans with the kill watch (closing prices by code, the rest by web search), and emails / pushes new alerts. |
 
 All require `Authorization: Bearer $CRON_SECRET` (Vercel sends it).
 

@@ -9,11 +9,12 @@ import type { StoredBriefItem } from "@/lib/brief";
 
 export const maxDuration = 300;
 
-// Pre-warm the shared price cache each morning: the market tape and the brief's
-// price levels, then everything in recent briefs and watchlists, fetched ONCE and
-// written through, so the first reader of the day gets charts from our own DB
-// instead of waiting on an external source. Idempotent: a series that already
-// holds the last completed session is not fetched again.
+// Pre-warm the shared price cache before the brief is written and again after the
+// US close: the market tape and the brief's price levels, then everything in
+// recent briefs and watchlists, fetched ONCE and written through, so the next
+// reader gets charts from our own DB instead of waiting on an external source.
+// Idempotent: a series that already holds the last completed session is not
+// fetched again.
 const MAX_SYMBOLS = 100;
 const MAX_PER_ACCOUNT = 10;
 
