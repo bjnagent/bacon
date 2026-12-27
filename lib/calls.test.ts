@@ -1,11 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { actionHead, expectedDirection, parseTargets, parseVerdictCall, horizonToDays, buildCalibrationMemo, buildInstrumentMemo, type GradedCall, type PastCall } from "./calls";
+import { callAction, expectedDirection, parseTargets, parseVerdictCall, horizonToDays, targetErrorOf, buildCalibrationMemo, buildInstrumentMemo, type GradedCall, type PastCall } from "./calls";
 
-describe("actionHead / expectedDirection", () => {
-  it("normalizes the action word out of free text", () => {
-    expect(actionHead("Buy — catalyst tonight")).toBe("buy");
-    expect(actionHead("Stay away")).toBe("stay");
-    expect(actionHead("  Accumulate · dips")).toBe("accumulate");
+describe("callAction / expectedDirection", () => {
+  it.each([
+    ["Buy — catalyst tonight", "buy"], ["  Accumulate · dips", "accumulate"], ["**Buy** · conviction 4/5", "buy"], ["Buy: tight supply", "buy"],
+    ["Buy, on weakness", "buy"], ["Accumulate.", "accumulate"], ["Buy/Accumulate — x", "buy"], ["__AVOID__", "avoid"], ["TRIM", "trim"], ["Hold", "hold"], ["“Sell” now", "sell"],
+    ["Wat", "watch"],   // one stored row was cut short
+  ])("reads the call in %j", (said, want) => expect(callAction(said)).toBe(want));
+  it.each(["", "Stay away", "Strong conviction", "Buyback story", "Verdict", "—", "123"])("finds no call in %j", (said) => expect(callAction(said)).toBeNull());
+  it("grades a call whatever is written around the word", () => {
+    expect(expectedDirection("**Buy** · conviction 4/5")).toBe(1);
+    expect(expectedDirection("Avoid: overheated")).toBe(-1);
   });
   it("maps actions to graded direction (watch/hold = not directional)", () => {
     expect(expectedDirection("Buy — now")).toBe(1);
@@ -38,6 +43,10 @@ describe("parseTargets", () => {
     expect(parseTargets("base $1.5M")).toEqual({ base: 1_500_000, kind: "price" });
     expect(parseTargets("base $450B target")).toEqual({ base: 450_000_000_000, kind: "price" });
   });
+  it.each([
+    ["est. +15-20%", 17.5], ["10-15%", 12.5], ["+8–12% over 3-6 months", 10], ["10% to 15% est.", 12.5], ["+10% – +15%", 12.5],
+    ["est. −10%", -10], ["est. -10%", -10], ["−10-15%", -12.5], ["-5 to -10%", -7.5], ["-5% to +5%", 0], ["12-18 months: +20%", 20], ["base - 12%", 12], ["+12% est., based on 8% growth", 12],
+  ])("reads the percentage in %j as %d", (said, base) => expect(parseTargets(said)).toEqual({ base, kind: "pct" }));
   it("returns null when no number exists", () => {
     expect(parseTargets("no view")).toBeNull();
     expect(parseTargets(undefined)).toBeNull();
@@ -51,8 +60,21 @@ describe("parseVerdictCall", () => {
     expect(v?.conviction).toBe(4);
     expect(v?.targetText).toContain("base $160");
   });
-  it("returns null on empty", () => {
+  it("returns null on empty, and when the first line isn't a call", () => {
     expect(parseVerdictCall(undefined)).toBeNull();
+    expect(parseVerdictCall("Verdict\nBuy")).toBeNull();
+  });
+});
+
+describe("targetErrorOf", () => {
+  const row = { target_text: "est. +10-15%", actual_pct: "12.5", target_err_pct: "27.5" };
+  it("measures a percent target from its own words, not from the number stored for it", () => expect(targetErrorOf(row)).toBe(0));
+  it("keeps the stored result for a price target, which needs the closing price", () => {
+    expect(targetErrorOf({ ...row, target_text: "base $160", target_err_pct: "-4" })).toBe(-4);
+  });
+  it("has none before the call has settled, or without a target", () => {
+    expect(targetErrorOf({ ...row, target_err_pct: null })).toBeNull();
+    expect(targetErrorOf({ ...row, target_text: null })).toBeNull();
   });
 });
 
@@ -70,6 +92,10 @@ describe("horizonToDays", () => {
     expect(horizonToDays("10 days")).toBe(30);      // grading starts at 30
     expect(horizonToDays("18-24 months")).toBe(365);
   });
+  it.each([
+    ["1 year", 365], ["1-2 years", 365], ["2 quarters", 180], ["12+ months", 360], ["one month", 30], ["4-8 wks", 56], ["six to nine months", 270],
+    ["3-6 mo", 180], ["1.5 months", 45], ["a year", 365], ["a few weeks", 90], ["several years", 365], ["6 more weeks", 90], ["by 2027 year end", 180],
+  ])("reads %j", (said, days) => expect(horizonToDays(said)).toBe(days));
 });
 
 describe("buildCalibrationMemo", () => {

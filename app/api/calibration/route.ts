@@ -1,6 +1,6 @@
 import { requireUser, isResponse, fail } from "@/lib/api";
 import { allRows } from "@/lib/allRows";
-import { buildCalibrationMemo, CALIBRATION_MIN_N, type GradedCall } from "@/lib/calls";
+import { buildCalibrationMemo, CALIBRATION_MIN_N, targetErrorOf, type GradedCall } from "@/lib/calls";
 import { callCompany, companyNamer } from "@/lib/companyNames";
 import { withGradedSymbol } from "@/lib/gradedSymbol";
 import { toPublicCall, type CallRecord } from "@/lib/houseRecord";
@@ -17,13 +17,7 @@ import type { RecordCall, RecordPayload } from "@/components/record/recordModel"
 // are always built from this unfiltered set. The memo and the counts here use one
 // call per idea (lib/recordStats), as the prompts do.
 
-type Row = CallRecord & GradedCall & { id: string; crowded: string | null; target_err_pct: number | string | null };
-
-const num = (v: number | string | null): number | null => {
-  if (v == null) return null;
-  const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) ? n : null;
-};
+type Row = CallRecord & { id: string; crowded: string | null; target_err_pct: number | string | null };
 
 export async function GET() {
   const auth = await requireUser();
@@ -40,7 +34,7 @@ export async function GET() {
   const named = rows.length ? await companyNamer() : () => null;
   const calls: RecordCall[] = rows.map((r) => {
     const call = toPublicCall(r);
-    return { ...call, company: callCompany(named, call), id: r.id, crowded: r.crowded ?? null, targetErrPct: num(r.target_err_pct) };
+    return { ...call, company: callCompany(named, call), id: r.id, crowded: r.crowded ?? null, targetErrPct: targetErrorOf(r) };
   });
 
   // For the memo and its threshold. The screen scores the calls itself (recordModel.recordView).

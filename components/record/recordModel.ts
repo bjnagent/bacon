@@ -14,7 +14,7 @@
 //     disagree, because they are the same calls.
 //   - The S&P 500 is always measured over each call's own days.
 
-import { actionHead, expectedDirection } from "@/lib/callDirection";
+import { expectedDirection } from "@/lib/callDirection";
 import type { PublicCall } from "@/lib/houseRecord";
 import { shortName, tickerTag } from "@/lib/displayName";
 import { resolveInstrument, withoutRemarks, type ResolvedInstrument } from "@/lib/instruments";
@@ -435,7 +435,7 @@ export const pct = (n: number | null | undefined, dp = 1) =>
 
 /** First word of an action, sentence-cased: "accumulate" → "Accumulate". */
 export function actionLabel(action: string): string {
-  const head = actionHead(action);
+  const head = action.trim().split(/\s/)[0];
   return head ? head[0].toUpperCase() + head.slice(1) : "Call";
 }
 

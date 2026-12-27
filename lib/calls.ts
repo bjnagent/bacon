@@ -8,7 +8,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isUuid } from "./billing";
-import { actionHead, expectedDirection } from "./callDirection";
+import { callAction, expectedDirection, wentAsCalled } from "./callDirection";
 import { withGradedSymbol } from "./gradedSymbol";
 import { isGradeable, needsClass, resolveInstrument } from "./instruments";
 import { cleanTicker, closeOnOrBefore, type DailyBar, type DailySeries } from "./market";
@@ -18,7 +18,7 @@ import { getPropertySeries, marketByKey } from "./property";
 import { callKey, countedCalls, repeatTracker, RUN_GAP_DAYS, VOID } from "./recordStats";
 import { orNull, swallowed } from "@/lib/log";
 
-export { actionHead, expectedDirection };
+export { callAction, expectedDirection };
 
 export interface NewCall {
   source: "brief" | "analyze" | "property";
@@ -35,11 +35,16 @@ export interface NewCall {
 
 // ---------- pure helpers (unit-tested) ----------
 
+// A percentage or a range of them: "+12%", "−10%", "+15-20%", "10% to 15%". A
+// hyphen between two numbers is a range; before the first it is a minus.
+const PCT = /(?<![\d.])(?:(?<![\w%)])([-+−–]))?(\d+(?:\.\d+)?)\s*%?\s*(?:(-|–|—|to)\s*([-+−]?)\s*(\d+(?:\.\d+)?)\s*)?%/;
+const withSign = (sign: string | undefined, n: string) => (sign && sign !== "+" ? -Number(n) : Number(n));
+
 // Pull the base-case number out of a free-text target line.
 // "base $160" / "$160 base est." → {base:160, kind:'price'}; "base +12%" → pct.
 // Prefer the "base …" clause (bounded by the bear/bull clauses, NOT by commas —
 // numbers like $1,450 carry commas); fall back to the first number anywhere.
-export function parseTargets(text: string | undefined): { base: number; kind: "price" | "pct" } | null {
+export function parseTargets(text: string | null | undefined): { base: number; kind: "price" | "pct" } | null {
   if (!text) return null;
   const scan = (s: string): { base: number; kind: "price" | "pct" } | null => {
     // Prefer an explicit $ PRICE over an incidental %: "base $160 (+12%)" is a
@@ -55,11 +60,13 @@ export function parseTargets(text: string | undefined): { base: number; kind: "p
         : /^k$/.test(suf) ? 1e3 : 1;
       if (Number.isFinite(v)) return { base: v * mult, kind: "price" };
     }
-    const pct = s.match(/([+-]?\d+(?:\.\d+)?)\s*%/);
-    if (pct) return { base: Number(pct[1]), kind: "pct" };
-    return null;
+    const pct = s.match(PCT);
+    if (!pct) return null;
+    const [, sign, from, dash, sign2, to] = pct, lo = withSign(sign, from);
+    // A range is worth its middle. Joined by a dash its two ends share one sign: "−10-15%".
+    return { base: to ? (lo + withSign(sign2 || (dash !== "to" ? sign : ""), to)) / 2 : lo, kind: "pct" };
   };
-  const clause = text.match(/base[\s\S]*?(?=bear|bull|;|$)/i)?.[0];
+  const clause = text.match(/\bbase\b[\s\S]*?(?=bear|bull|;|$)/i)?.[0];
   return (clause ? scan(clause) : null) ?? scan(text);
 }
 
@@ -68,15 +75,18 @@ export function parseTargets(text: string | undefined): { base: number; kind: "p
 export function parseVerdictCall(verdict: string | undefined): { action: string; conviction: number | null; targetText: string } | null {
   if (!verdict) return null;
   const firstLine = verdict.split("\n")[0].trim();
-  const head = actionHead(firstLine);
-  if (!head) return null;
+  if (!callAction(firstLine)) return null;
   const conviction = Number(verdict.match(/conviction\s*(\d)\s*\/\s*5/i)?.[1]) || null;
   const targetText = verdict.split("\n").find((l) => /est|target|bear|base|bull/i.test(l)) ?? "";
   return { action: firstLine, conviction, targetText };
 }
 
-export const HORIZON_DAYS: Record<string, number> = { days: 30, weeks: 90, months: 180 };
-const UNIT_DAYS = { day: 1, week: 7, month: 30 } as const;
+export const HORIZON_DAYS: Record<string, number> = { days: 30, weeks: 90, months: 180, years: 365 };
+const UNIT_DAYS: Record<string, number> = { day: 1, week: 7, wk: 7, month: 30, mo: 30, quarter: 90, year: 365, yr: 365 };
+const NUMBER_WORDS = ["a", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const COUNT = String.raw`\b(\d{1,3}(?:\.\d+)?|${NUMBER_WORDS.join("|")})\b\+?`;
+const STATED = new RegExp(String.raw`${COUNT}(?:\s*(?:-|–|—|to)\s*${COUNT})?[\s-]*(${Object.keys(UNIT_DAYS).join("|")})s?\b`);
+const countOf = (n: string) => (NUMBER_WORDS.includes(n) ? Math.max(1, NUMBER_WORDS.indexOf(n)) : Number(n));
 /**
  * How long a call gets. A stated range is taken at its word, to its far end:
  * "4-8 weeks" is judged at 8 weeks, over the same stretch as its target. Never
@@ -84,8 +94,8 @@ const UNIT_DAYS = { day: 1, week: 7, month: 30 } as const;
  */
 export function horizonToDays(h: string | undefined, fallback = 180): number {
   const key = (h || "").toLowerCase();
-  const stated = key.match(/(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?\s*(day|week|month)/);
-  if (stated) return Math.min(365, Math.max(30, Number(stated[2] ?? stated[1]) * UNIT_DAYS[stated[3] as keyof typeof UNIT_DAYS]));
+  const stated = key.match(STATED);
+  if (stated) return Math.min(365, Math.max(30, Math.round(countOf(stated[2] ?? stated[1]) * UNIT_DAYS[stated[3]])));
   for (const k of Object.keys(HORIZON_DAYS)) if (key.includes(k)) return HORIZON_DAYS[k];
   return fallback;
 }
@@ -122,7 +132,7 @@ export function callsToFile(calls: NewCall[], recent: RecentCall[], today: strin
 
   const out: (NewCall & { symbol: string })[] = [], batch = new Set<string>();
   for (const call of calls) {
-    if (!call.instrument || !actionHead(call.action)) continue;
+    if (!call.instrument || !callAction(call.action)) continue;
     const c = { ...call, instrument: call.instrument.slice(0, 60), symbol: gradedSymbolFor(call) };
     const key = callKey({ ...c, gradedSymbol: c.symbol });
     // One brief naming the same thing twice. Two rows with one key would also fail the whole upsert.
@@ -150,7 +160,7 @@ export async function recordCalls(sb: SupabaseClient, userId: string, calls: New
       const t = parseTargets(c.targetText);
       const row = {
         user_id: userId, source: c.source, instrument: c.instrument,
-        action: actionHead(c.action), conviction: c.conviction ?? null,
+        action: callAction(c.action), conviction: c.conviction ?? null,
         target_text: (c.targetText || "").slice(0, 300), target_base: t?.base ?? null, target_kind: t?.kind ?? null,
         horizon_date: new Date(Date.now() + c.horizonDays * 86_400_000).toISOString().slice(0, 10),
         crowded: c.crowded ?? null,
@@ -185,7 +195,7 @@ export function callsFromBrief(items: { name: string; ticker: string; cls: strin
 
 interface CallRow {
   id: string; user_id: string; source: string; instrument: string; action: string;
-  target_base: number | string | null; target_kind: string | null;
+  target_text: string | null;
   horizon_date: string; created_at: string; graded_symbol?: string | null;
 }
 
@@ -235,14 +245,25 @@ export function callWindow(series: DailySeries, calledOn: string, endsOn: string
 
 const pctMove = (a: number, b: number) => (b / a - 1) * 100;
 
-/** Percent the outcome landed from the stated base case. */
+/**
+ * Percent the outcome landed from the stated base case. Read from the target's
+ * own words: target_base holds "+15-20%" as −20 on rows filed before ranges
+ * were understood.
+ */
 function targetError(row: CallRow, actualPct: number, exitClose: number): number | null {
-  const base = row.target_base == null ? NaN : Number(row.target_base);
-  if (!Number.isFinite(base)) return null;
-  if (row.target_kind === "pct") return actualPct - base;
-  const ratio = exitClose / base;
+  const target = parseTargets(row.target_text);
+  if (!target) return null;
+  if (target.kind === "pct") return actualPct - target.base;
+  const ratio = exitClose / target.base;
   // "$13,500 a tonne" against a price per pound is a difference of units, not a bad target.
   return ratio > 0.2 && ratio < 5 ? (ratio - 1) * 100 : null;
+}
+
+/** The same for a row already settled, whose stored error may rest on that misread number. */
+export function targetErrorOf(r: { target_text: string | null; actual_pct: number | string | null; target_err_pct: number | string | null }): number | null {
+  const target = r.target_err_pct == null ? null : parseTargets(r.target_text);
+  if (!target) return null;
+  return target.kind === "pct" ? Number(r.actual_pct) - target.base : Number(r.target_err_pct);
 }
 
 const UNGRADED = { actual_pct: null, bench_pct: null, direction_hit: null, target_err_pct: null, graded_at: null };
@@ -355,7 +376,7 @@ export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()):
 async function gradeFor(admin: SupabaseClient, now: Date, stopAt: number, counts: GradeCounts, who: { only?: string; except?: string }): Promise<void> {
   const today = now.toISOString().slice(0, 10), cutoff = new Date(now.getTime() - GRADE_AFTER_DAYS * 86_400_000).toISOString();
   const calls = (col: boolean, without: string[]) => {
-    const q = admin.from("calls").select(`id,user_id,source,instrument,action,target_base,target_kind,horizon_date,created_at${col ? ",graded_symbol" : ""}`);
+    const q = admin.from("calls").select(`id,user_id,source,instrument,action,target_text,horizon_date,created_at${col ? ",graded_symbol" : ""}`);
     if (who.only) return q.eq("user_id", who.only);
     const skip = who.except ? [who.except, ...without] : without;
     return skip.length ? q.not("user_id", "in", `(${skip.join(",")})`) : q;
@@ -432,12 +453,12 @@ async function gradeFor(admin: SupabaseClient, now: Date, stopAt: number, counts
     }
     if (settledBefore.has(row.id) && !w.final) return;
     const from = row.source !== "property" && spy ? closeOnOrBefore(spy, w.entry.date) : null, to = from && spy ? closeOnOrBefore(spy, w.exit.date) : null;
-    const actual = pctMove(w.entry.close, w.exit.close), dir = expectedDirection(row.action);
+    const actual = pctMove(w.entry.close, w.exit.close);
     const ok = await save(row, {
       ...mark,
       actual_pct: actual,
       bench_pct: from && to ? pctMove(from.close, to.close) : null,
-      direction_hit: dir == null ? null : (dir === 1 ? actual > 0 : actual < 0),
+      direction_hit: wentAsCalled(row.action, actual),
       ...(w.final ? { target_err_pct: targetError(row, actual, w.exit.close), graded_at: now.toISOString() } : {}),
     });
     if (!ok) return;
@@ -509,12 +530,12 @@ const asFiled = <T extends { instrument: string; action: string; source: string;
 // fourteen times in what the desk was told about itself.
 export async function getCalibrationMemo(sb: SupabaseClient): Promise<string> {
   try {
-    type Row = GradedCall & { instrument: string; created_at: string; graded_symbol?: string | null };
+    type Row = GradedCall & { instrument: string; created_at: string; target_text: string | null; graded_symbol?: string | null };
     const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
-      .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,created_at${col ? ",graded_symbol" : ""}`)
+      .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at${col ? ",graded_symbol" : ""}`)
       .not("actual_pct", "is", null)
       .order("created_at", { ascending: false }).limit(400) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
-    return buildCalibrationMemo(countedCalls((data ?? []).map(asFiled)).counted);
+    return buildCalibrationMemo(countedCalls((data ?? []).map(asFiled)).counted.map((r) => ({ ...r, target_err_pct: targetErrorOf(r) })));
   } catch { return ""; }
 }
 
@@ -549,7 +570,7 @@ export function buildInstrumentMemo(instrument: string, calls: PastCall[]): stri
   const lines: string[] = [];
   for (const c of calls.slice(0, MAX_RECALLED)) {
     const date = String(c.created_at).slice(0, 10);
-    const action = (c.action || "?").toLowerCase();
+    const action = callAction(c.action) ?? (c.action || "?").toLowerCase();
     const conv = c.conviction != null ? ` (conviction ${c.conviction}/5)` : "";
     const target = c.target_text ? ` [${String(c.target_text).slice(0, 60)}]` : "";
     if (c.actual_pct == null) {
@@ -592,6 +613,6 @@ export async function getInstrumentMemo(sb: SupabaseClient, rawInstrument: strin
       .limit(40) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
     // "HG" the insurer and "HG" the copper future share letters, not a history.
     const mine = (data ?? []).filter((r) => !r.graded_symbol || !ins || r.graded_symbol === ins.priced);
-    return buildInstrumentMemo(raw, countedCalls(mine.map(asFiled)).counted);
+    return buildInstrumentMemo(raw, countedCalls(mine.map(asFiled)).counted.map((r) => ({ ...r, target_err_pct: targetErrorOf(r) })));
   } catch { return ""; }
 }

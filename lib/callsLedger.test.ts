@@ -80,7 +80,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 let id = 0;
 const stored = (p: Row): Row => ({
-  id: `c${id++}`, user_id: "u", source: "brief", instrument: "FRO", action: "buy", target_base: null, target_kind: null,
+  id: `c${id++}`, user_id: "u", source: "brief", instrument: "FRO", action: "buy", target_text: null, target_base: null, target_kind: null,
   horizon_date: "2026-12-01", created_at: "2026-09-01T13:00:00Z", actual_pct: null, bench_pct: null, direction_hit: null, target_err_pct: null, graded_at: null, graded_symbol: null, ...p,
 });
 const add = (p: Row) => { const r = stored(p); (db.tables.calls ??= []).push(r); return r; };
@@ -114,6 +114,7 @@ describe("callsToFile", () => {
     expect(filed([call()], [past({ call_date: "2026-12-15" }), past({ call_date: TODAY, action: "watch" })])).toEqual(["USD/JPY"]);
   });
   it("files one row when a brief names the same thing twice", () => expect(filed([call(), call({ instrument: "USDJPY" })], [])).toEqual(["USD/JPY"]));
+  it("files nothing that isn't a call", () => expect(filed([call({ action: "Verdict — see below" }), call({ action: "**Buy** — rates" })], [])).toEqual(["USD/JPY"]));
   it("files a basket as void, and only once", () => {
     expect(callsToFile([call({ instrument: "CIFR / HUT" })], [], TODAY)[0].symbol).toBe("void");
     expect(filed([call({ instrument: "CIFR / HUT" })], [past({ instrument: "CIFR / HUT", graded_symbol: "void" })])).toEqual([]);
@@ -126,6 +127,10 @@ describe("recordCalls", () => {
   it("stores what the call will be priced on, while its class is still known", async () => {
     await recordCalls(db.client, "u", [copper]);
     expect(db.tables.calls).toMatchObject([{ instrument: "HG", graded_symbol: "HG=F", action: "accumulate", target_base: 12, target_kind: "pct", call_date: TODAY }]);
+  });
+  it("stores the call as one plain word", async () => {
+    await recordCalls(db.client, "u", [{ ...copper, action: "**Accumulate**: supply" }]);
+    expect(db.tables.calls[0].action).toBe("accumulate");
   });
   it("does not file it again the next day", async () => {
     db.tables.calls = [{ user_id: "u", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21" }];
@@ -170,7 +175,7 @@ describe("callWindow", () => {
 describe("gradeCalls", () => {
   it("grades a finished call and SPY between the same two days", async () => {
     h.series.FRO = line("FRO", 20, 30);
-    const r = add({ target_base: 10, target_kind: "pct" });
+    const r = add({ target_text: "est. +10%" });
     expect(await gradeCalls(db.client, NOW)).toEqual({ graded: 1, finalized: 1, healed: 0, voided: 0 });
     const w = callWindow(h.series.FRO as DailySeries, "2026-09-01", "2026-12-01", TODAY)!, spy = callWindow(h.series.SPY as DailySeries, "2026-09-01", "2026-12-01", TODAY)!;
     const actual = (w.exit.close / w.entry.close - 1) * 100;
@@ -263,9 +268,16 @@ describe("gradeCalls", () => {
     expect(over.graded_at).not.toBeNull();
   });
 
+  it("scores a target on what was written, not on the number stored for it", async () => {
+    h.series.FRO = line("FRO", 20, 30);
+    const r = add({ target_text: "est. +10-15%", target_base: -15, target_kind: "pct" });
+    await gradeCalls(db.client, NOW);
+    expect(r.target_err_pct).toBeCloseTo(Number(r.actual_pct) - 12.5, 9);
+  });
+
   it("doesn't score a target quoted in another unit", async () => {
     h.series["HG=F"] = line("HG=F", 4, 5);
-    const r = add({ instrument: "HG=F", target_base: 13500, target_kind: "price" });
+    const r = add({ instrument: "HG=F", target_text: "$13,500 a tonne" });
     await gradeCalls(db.client, NOW);
     expect(r.graded_at).not.toBeNull();
     expect(r.target_err_pct).toBeNull();

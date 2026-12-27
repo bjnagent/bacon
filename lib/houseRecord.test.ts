@@ -103,6 +103,19 @@ describe("toPublicCall", () => {
     expect(toPublicCall(row).gradedSymbol).toBeNull();
   });
 
+  it("shows a call as one plain word, however it was stored", () => {
+    expect(toPublicCall({ ...row, action: "wat", direction_hit: null })).toMatchObject({ action: "watch", hit: null });
+    expect(toPublicCall({ ...row, action: "stay" }).action).toBe("stay");   // not a call we know: as filed
+  });
+
+  it("scores a call that was graded before its action could be read", () => {
+    const graded = { ...row, direction_hit: null, graded_at: "2026-07-16T00:00:00.000Z" };
+    expect(toPublicCall({ ...graded, action: "**buy**" })).toMatchObject({ action: "buy", hit: true });
+    expect(toPublicCall({ ...graded, action: "avoid:" })).toMatchObject({ action: "avoid", hit: false });
+    expect(toPublicCall({ ...graded, action: "watch" }).hit).toBeNull();
+    expect(toPublicCall({ ...graded, action: "buy:", actual_pct: null }).hit).toBeNull();
+  });
+
   it("carries no user identity into the public shape", () => {
     const c = toPublicCall(row) as Record<string, unknown>;
     expect(c.user_id).toBeUndefined();
