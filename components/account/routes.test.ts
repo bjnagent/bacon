@@ -71,6 +71,7 @@ describe("GET /api/settings", () => {
     const sel = calls.find((c) => c.op === "select");
     expect(sel?.arg).not.toBe("*");
     expect(String(sel?.arg)).toContain("push_enabled");
+    expect(body.emailReady).toBe(false); // no key here, so no screen may offer the morning email
   });
 
   it("falls back for a database missing the newest columns", async () => {

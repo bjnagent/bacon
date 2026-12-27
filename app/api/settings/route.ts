@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail } from "@/lib/api";
+import { emailEnabled } from "@/lib/email";
 import { requireFeature } from "@/lib/entitlements";
 import {
   SETTINGS_COLUMNS, normalizeSettings, parseSettingsPatch,
@@ -35,7 +36,8 @@ export async function GET() {
     console.error("[settings] read failed", error.message);
     return fail(500, "Couldn't load your settings. Try again.");
   }
-  return NextResponse.json({ settings: normalizeSettings(data as Record<string, unknown> | null) }, { headers: NO_STORE });
+  // Whether an email can be sent at all, so no screen offers one that never arrives.
+  return NextResponse.json({ settings: normalizeSettings(data as Record<string, unknown> | null), emailReady: emailEnabled() }, { headers: NO_STORE });
 }
 
 export async function PATCH(req: Request) {

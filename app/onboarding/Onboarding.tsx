@@ -267,7 +267,8 @@ export default function Onboarding({ next, offers }: { next: string; offers: Off
                   : "You can change what you follow any time in Watchlist."}
               </p>
             </div>
-          )}        </div>
+          )}
+        </div>
       </main>
 
       <footer className={s.bar}>
