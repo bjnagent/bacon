@@ -238,9 +238,9 @@ function secSignal(signal?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(UA_TIMEOUT_MS);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
-async function secJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+async function secJson<T>(url: string, signal?: AbortSignal, keepSeconds?: number): Promise<T | null> {
   try {
-    const res = await fetch(url, { headers: SEC_HEADERS, cache: "no-store", signal: secSignal(signal) });
+    const res = await fetch(url, { headers: SEC_HEADERS, signal: secSignal(signal), ...(keepSeconds ? { next: { revalidate: keepSeconds } } : { cache: "no-store" as const }) });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch { return null; }
@@ -299,7 +299,9 @@ async function loadSecIndex(signal?: AbortSignal): Promise<SecIndex | null> {
 }
 
 async function fetchSecIndex(): Promise<SecIndex | null> {
-  const data = await secJson<Record<string, { cik_str: number; ticker: string; title?: string }>>("https://www.sec.gov/files/company_tickers.json");
+  // Kept in the host's shared cache for a day, so a fresh server instance doesn't
+  // make its first reader wait for the whole download.
+  const data = await secJson<Record<string, { cik_str: number; ticker: string; title?: string }>>("https://www.sec.gov/files/company_tickers.json", undefined, MAP_TTL_MS / 1000);
   if (!data) { secFailedAt = Date.now(); return secIndex; }   // a stale index beats no index
   const cik = new Map<string, string>();
   const byName = new Map<string, string>();

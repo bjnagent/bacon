@@ -25,6 +25,10 @@ describe("findListing", () => {
   it("already knows commodities, coins and currencies", async () => {
     expect((await findListing("copper", "Commodity")).listing).toEqual({ symbol: "COPPER", name: "Copper" });
   });
+  it("names the big funds itself, with nothing to wait for", async () => {
+    reg.down = true; world.found = null;
+    expect((await findListing("gdx", "ETF / Fund")).listing).toEqual({ symbol: "GDX", name: "Gold miners" });
+  });
   it("only says something doesn't exist when it could check", async () => {
     expect(await findListing("Zzyzx Widgets", "Equity / Stock")).toEqual({ listing: null, missing: true });
     world.found = null;

@@ -10,7 +10,7 @@ import { needsClass, resolveInstrument } from "./instruments";
 import { raceAbort } from "./raceAbort";
 
 /** The register files funds under their issuer's trust. These are what the big ones hold. */
-const FUNDS: Record<string, string> = {
+export const FUNDS: Record<string, string> = {
   SPY: "S&P 500", VOO: "S&P 500", IVV: "S&P 500", QQQ: "Nasdaq 100", DIA: "Dow Jones", IWM: "Small US companies", VTI: "US stock market",
   EEM: "Emerging markets", EFA: "Developed markets", FXI: "Large Chinese companies", EWJ: "Japanese shares",
   GLD: "Gold", IAU: "Gold", SLV: "Silver", USO: "Oil", UNG: "Natural gas", CPER: "Copper",
