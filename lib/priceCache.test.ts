@@ -54,6 +54,18 @@ describe("isCurrent", () => {
   it("refetches when the history doesn't reach the date asked for", () => {
     expect(isCurrent(held, "2026-12-21T21:30:00Z", "NVDA", "2026-06-01")).toBe(false);
   });
+  it("waits hours, not minutes, when an exchange abroad published nothing: it was probably closed", () => {
+    const last = bars("2026-12-30"), at = (iso: string) => new Date(iso);   // Tokyo is shut from 31 December to 3 January
+    const evening = "2027-01-01T10:00:00Z";                                 // 7pm there
+    expect(isCurrent(last, evening, "7203.T", undefined, at("2027-01-01T14:00:00Z"))).toBe(true);
+    expect(isCurrent(last, evening, "7203.T", undefined, at("2027-01-01T17:00:00Z"))).toBe(false);
+    // Asked within the hour of the close, the price may simply not have been out yet.
+    expect(isCurrent(last, "2027-01-01T07:00:00Z", "7203.T", undefined, at("2027-01-01T07:30:00Z"))).toBe(false);
+    // A close since then is always worth asking for.
+    expect(isCurrent(bars("2026-12-29"), "2026-12-30T05:00:00Z", "7203.T", undefined, at("2026-12-30T07:00:00Z"))).toBe(false);
+    // New York's holidays are known, so there a missing close is only late.
+    expect(isCurrent(bars("2026-12-18"), "2026-12-22T01:00:00Z", "NVDA", undefined, at("2026-12-22T03:00:00Z"))).toBe(false);
+  });
 });
 
 describe("getCachedSeries", () => {
@@ -73,11 +85,29 @@ describe("getCachedSeries", () => {
     expect(fetched).toHaveLength(1);
   });
 
-  it("never replaces a long history with a shorter, older one", async () => {
+  it("keeps its longer history when a refetch brings nothing newer, and notes that it asked", async () => {
     provider = (ticker) => ({ ticker, bars: bars("2026-12-17") });
-    const s = await getCachedSeries(db([{ ticker: "BBB", bars: bars("2026-12-17", "2026-12-16", "2026-12-15"), fetched_at: "2026-12-17T22:00:00Z" }]), "BBB");
-    expect(s?.bars).toHaveLength(3);
+    const held = bars("2026-12-17", "2026-12-16", "2026-12-15");
+    const s = await getCachedSeries(db([{ ticker: "BBB", bars: held, fetched_at: "2026-12-17T22:00:00Z" }]), "BBB");
+    expect(s?.bars).toEqual(held);
+    expect(written).toEqual([{ ticker: "BBB", bars: held, fetched_at: NOW.toISOString() }]);
+  });
+
+  it("never lets a series that stops earlier replace newer closes, however long it is", async () => {
+    provider = (ticker) => ({ ticker, bars: bars("2026-11-30", "2026-11-27", "2026-11-25", "2026-11-24") });
+    const s = await getCachedSeries(db([{ ticker: "FFF", bars: bars("2026-12-18", "2026-12-17"), fetched_at: "2026-12-18T22:00:00Z" }]), "FFF");
+    expect(s?.bars[0].date).toBe("2026-12-18");
     expect(written).toEqual([]);
+  });
+
+  it("backs off from a name it holds nothing for, too", async () => {
+    provider = () => Promise.reject(new Error("rate limited"));
+    await getCachedSeries(db([]), "GGG").catch(() => null);
+    expect(await getCachedSeries(db([]), "GGG")).toBeNull();
+    expect(fetched).toHaveLength(1);
+    vi.advanceTimersByTime(6 * 60 * 1000);
+    provider = (ticker) => ({ ticker, bars: bars("2026-12-21") });
+    expect((await getCachedSeries(db([]), "GGG"))?.bars).toHaveLength(1);
   });
 
   it("drops an in-progress bar an older version stored", async () => {

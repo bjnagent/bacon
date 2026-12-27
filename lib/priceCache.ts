@@ -23,8 +23,14 @@ import { swallowed } from "./log";
 
 /** A provider that hasn't published the newest close yet is asked again no sooner than this. */
 const RETRY_LAGGING_MS = 20 * 60 * 1000;
-/** After a failed refetch, serve what we hold for this long before trying again. */
+/** After a failed refetch, serve what we hold (if anything) for this long before trying again. */
 const RETRY_FAILED_MS = 5 * 60 * 1000;
+/** How long to leave a market alone that published nothing when it should have: most likely a holiday there. */
+const RETRY_HOLIDAY_MS = 6 * 60 * 60 * 1000;
+/** Later than this after a close, "nothing new" no longer means "not published yet". */
+const PUBLISHED_BY_MS = 60 * 60 * 1000;
+/** Exchanges abroad, futures and FX: lib/marketClock knows their weekends but not their holidays. */
+const holidaysUnknown = (ticker: string) => /\.|=[XF]$/.test(ticker);
 const failedAt = new Map<string, number>();
 
 interface Row { ticker: string; bars: DailyBar[]; fetched_at: string }
@@ -37,40 +43,48 @@ const valid = (r: Row | null | undefined): DailyBar[] => (r && Array.isArray(r.b
  * Yes when it holds the newest finished session, or was fetched moments ago (so
  * asking again wouldn't help). A row that doesn't reach back to `since` is
  * refetched — unless it was only just fetched, in which case the name simply
- * has no older history.
+ * has no older history. Where we don't know the holidays, a close that never
+ * came is waited on for hours rather than asked for all day.
  */
 export function isCurrent(bars: DailyBar[], fetchedAt: string | null | undefined, ticker: string, since?: string, now = new Date()): boolean {
   if (!bars.length) return false;
-  const age = now.getTime() - Date.parse(String(fetchedAt ?? ""));
-  const justFetched = Number.isFinite(age) && age < RETRY_LAGGING_MS;
-  if (justFetched) return true;
-  const reaches = !since || bars[bars.length - 1].date <= since;
-  return reaches && bars[0].date >= lastFinishedBar(ticker, now);
+  const fetched = Date.parse(String(fetchedAt ?? ""));
+  const age = Number.isFinite(fetched) ? now.getTime() - fetched : Infinity;
+  if (age < RETRY_LAGGING_MS) return true;
+  if (since && bars[bars.length - 1].date > since) return false;
+  const last = lastFinishedBar(ticker, now);
+  return bars[0].date >= last
+    || (holidaysUnknown(ticker) && age < RETRY_HOLIDAY_MS && lastFinishedBar(ticker, new Date(fetched - PUBLISHED_BY_MS)) === last);
 }
 
 async function resolveRow(ticker: string, row: Row | null, since?: string): Promise<DailySeries | null> {
   // Rows written before in-progress bars were filtered can still hold one.
   const held = finishedBars(valid(row), ticker);
   if (isCurrent(held, row?.fetched_at, ticker, since)) return { ticker, bars: held };
-  if (held.length && Date.now() - (failedAt.get(ticker) ?? 0) < RETRY_FAILED_MS) return { ticker, bars: held };
+  const heldOnly = held.length ? { ticker, bars: held } : null;
+  if (Date.now() - (failedAt.get(ticker) ?? 0) < RETRY_FAILED_MS) return heldOnly;
 
   let fresh: DailySeries | null = null;
   try {
     fresh = await getDailySeries(ticker, since);
   } catch (err) {
-    if (!held.length) throw err;
-    swallowed(`prices: refetch ${ticker}, serving ${held[0].date}`, err);
-  }
-  // Empty, or a short fallback that is older than what we hold: not an improvement.
-  const worse = !fresh?.bars.length || (held.length > 0 && fresh.bars[0].date <= held[0].date && fresh.bars.length < held.length);
-  if (worse) {
     failedAt.set(ticker, Date.now());
-    return held.length ? { ticker, bars: held } : null;
+    if (!heldOnly) throw err;
+    swallowed(`prices: refetch ${ticker}, serving ${held[0].date}`, err);
+    return heldOnly;
+  }
+  // Nothing, or a series that stops before ours does: not an improvement.
+  if (!fresh?.bars.length || (held.length > 0 && fresh.bars[0].date < held[0].date)) {
+    failedAt.set(ticker, Date.now());
+    return heldOnly;
   }
   failedAt.delete(ticker);
-  try { await createAdminClient().from("ticker_series").upsert({ ticker, bars: fresh!.bars, fetched_at: new Date().toISOString() }); }
+  // With no newer close the provider's two-year window comes back shorter than
+  // what we hold. Keep ours, but save that we asked.
+  const bars = fresh.bars[0].date === held[0]?.date && fresh.bars.length < held.length ? held : fresh.bars;
+  try { await createAdminClient().from("ticker_series").upsert({ ticker, bars, fetched_at: new Date().toISOString() }); }
   catch { /* cache write is best-effort */ }
-  return { ticker, bars: fresh!.bars };
+  return { ticker, bars };
 }
 
 /** One series. `raw` may be anything lib/instruments can read; what it can't name is never priced. */
