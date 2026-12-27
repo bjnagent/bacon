@@ -7,12 +7,14 @@
 // not learning.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUuid } from "./billing";
 import { actionHead, expectedDirection } from "./callDirection";
 import { withGradedSymbol } from "./gradedSymbol";
 import { isGradeable, needsClass, resolveInstrument } from "./instruments";
 import { cleanTicker, closeOnOrBefore, type DailyBar, type DailySeries } from "./market";
+import { mapPool } from "./pool";
 import { getCachedSeries } from "./priceCache";
-import { getPropertySeries } from "./property";
+import { getPropertySeries, marketByKey } from "./property";
 import { callKey, countedCalls, repeatTracker, RUN_GAP_DAYS, VOID } from "./recordStats";
 import { orNull, swallowed } from "@/lib/log";
 
@@ -96,7 +98,7 @@ export function horizonToDays(h: string | undefined, fallback = 180): number {
  * is filed, while its name and class are still at hand.
  */
 export function gradedSymbolFor(c: Pick<NewCall, "source" | "instrument" | "name" | "cls">): string {
-  if (c.source === "property") return c.instrument;
+  if (c.source === "property") return marketByKey(c.instrument) ? c.instrument : VOID;
   const ins = resolveInstrument(c.instrument, c.name, c.cls);
   return ins && isGradeable(ins) ? ins.priced : VOID;
 }
@@ -191,13 +193,26 @@ interface CallRow {
 const GRADE_AFTER_DAYS = 30;
 /** Wait this long past the end date for the closing price to be published, then use the last one there is. */
 const SETTLE_GRACE_DAYS = 10;
-/** A listing with no price this long after the end date never will have one. */
+/** A call with no price this long after the end date never will have one. */
 const GIVE_UP_DAYS = 60;
+/** The longest call filed is a year. An end date further out than this is not a real one. */
+const MAX_SPAN_DAYS = 730;
 const OPEN_BATCH = 500, HEAL_BATCH = 150, POOL = 6;
+/** One member's rows in a queue while others are waiting. The room others leave is theirs to fill. */
+const MEMBER_SHARE = 50;
 /** Stop starting new symbols after this. The rest are picked up tomorrow. */
 const BUDGET_MS = 100_000;
 
 const plusDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+
+const calledOn = (r: Pick<CallRow, "created_at">) => String(r.created_at).slice(0, 10);
+const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d));
+
+/** Postgres has dates JavaScript can't read ("-infinity"), and a call can't end before it starts. */
+function hasRealDates(r: CallRow): boolean {
+  const from = calledOn(r), to = String(r.horizon_date);
+  return isDay(from) && isDay(to) && to > from && to <= plusDays(from, MAX_SPAN_DAYS);
+}
 
 export interface CallWindow { entry: DailyBar; exit: DailyBar; final: boolean }
 
@@ -284,6 +299,33 @@ export interface GradeCounts {
   voided: number;
 }
 
+type Rows = PromiseLike<{ data: CallRow[] | null; error: { code?: string; message?: string } | null }>;
+
+/**
+ * The front of a queue, shared out between members: a page is read, whoever has
+ * used up their share is left out of the next one, and so on until the batch is
+ * full. Their other rows come last, in whatever room is left.
+ */
+async function fairQueue(size: number, read: (without: string[]) => Rows): Promise<CallRow[]> {
+  const kept: CallRow[] = [], extra: CallRow[] = [], full: string[] = [];
+  const seen = new Set<string>(), held = new Map<string, number>();
+  for (let more = true; more;) {
+    const { data, error } = await read(full);
+    if (error) swallowed("grading: read calls", error);
+    const before = full.length;
+    for (const row of data ?? []) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      const n = (held.get(row.user_id) ?? 0) + 1;
+      held.set(row.user_id, n);
+      if (n <= MEMBER_SHARE) kept.push(row); else extra.push(row);
+      if (n === MEMBER_SHARE) full.push(row.user_id);
+    }
+    more = (data?.length ?? 0) >= size && kept.length < size && full.length > before;
+  }
+  return [...kept, ...extra].slice(0, size);
+}
+
 /**
  * Grade every call at least 30 days old: a running result until its end date,
  * then a final one from the close on that date. SPY is measured between the same
@@ -299,43 +341,55 @@ export interface GradeCounts {
  * Bounded per run by rows and by time; whatever is left is first in line tomorrow.
  */
 export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()): Promise<GradeCounts> {
-  const started = Date.now();
   const counts: GradeCounts = { graded: 0, finalized: 0, healed: 0, voided: 0 };
+  const stopAt = Date.now() + BUDGET_MS;
+  // The public record goes first, on its own, so it never waits behind members' calls.
+  const house = (process.env.HOUSE_USER_ID ?? "").trim();
+  if (isUuid(house)) {
+    await gradeFor(admin, now, stopAt, counts, { only: house });
+    await gradeFor(admin, now, stopAt, counts, { except: house });
+  } else await gradeFor(admin, now, stopAt, counts, {});
+  return counts;
+}
+
+async function gradeFor(admin: SupabaseClient, now: Date, stopAt: number, counts: GradeCounts, who: { only?: string; except?: string }): Promise<void> {
   const today = now.toISOString().slice(0, 10), cutoff = new Date(now.getTime() - GRADE_AFTER_DAYS * 86_400_000).toISOString();
-  const COLUMNS = "id,user_id,source,instrument,action,target_base,target_kind,horizon_date,created_at";
-  type Rows = PromiseLike<{ data: CallRow[] | null; error: { code?: string; message?: string } | null }>;
+  const calls = (col: boolean, without: string[]) => {
+    const q = admin.from("calls").select(`id,user_id,source,instrument,action,target_base,target_kind,horizon_date,created_at${col ? ",graded_symbol" : ""}`);
+    if (who.only) return q.eq("user_id", who.only);
+    const skip = who.except ? [who.except, ...without] : without;
+    return skip.length ? q.not("user_id", "in", `(${skip.join(",")})`) : q;
+  };
 
   // Three queues, each with its own room. They used to share one, nearest end
   // date first, and once enough calls were waiting the six-month ones got no
   // price at all until they were nearly over.
-  const openCalls = (col: boolean) => {
-    const q = admin.from("calls").select(col ? `${COLUMNS},graded_symbol` : COLUMNS).is("graded_at", null).lte("created_at", cutoff);
+  const openCalls = (col: boolean, without: string[]) => {
+    const q = calls(col, without).is("graded_at", null).lte("created_at", cutoff);
     return col ? q.or(`graded_symbol.is.null,graded_symbol.neq.${VOID}`) : q;
   };
+  let hasColumn = true;
   // 1. Past the end date: these get their final result.
-  const due = await withGradedSymbol<CallRow[]>((col) =>
-    openCalls(col).lte("horizon_date", today).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows);
-  const hasColumn = due.hasColumn;
-  const [first, running] = await Promise.all([
+  const due = await fairQueue(OPEN_BATCH, async (without) => {
+    const page = await withGradedSymbol<CallRow[]>((col) =>
+      openCalls(col, without).lte("horizon_date", today).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows);
+    hasColumn = page.hasColumn;
+    return page;
+  });
+  const [first, running, old] = await Promise.all([
     // 2. Never priced. Newest first, so names no provider knows can't sit at the front forever.
-    openCalls(hasColumn).gt("horizon_date", today).is("actual_pct", null).order("created_at", { ascending: false }).limit(OPEN_BATCH) as unknown as Rows,
+    fairQueue(OPEN_BATCH, (without) => openCalls(hasColumn, without).gt("horizon_date", today).is("actual_pct", null).order("created_at", { ascending: false }).limit(OPEN_BATCH) as unknown as Rows),
     // 3. A running result to bring up to date.
-    openCalls(hasColumn).gt("horizon_date", today).not("actual_pct", "is", null).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows,
-  ]);
-  for (const q of [due, first, running]) if (q.error) swallowed("grading: open calls", q.error);
-  let old: CallRow[] = [];
-  // Without the column a repaired row can't be marked as repaired, so it would be redone every night.
-  if (hasColumn) {
-    const { data, error } = await (admin.from("calls").select(`${COLUMNS},graded_symbol`)
+    fairQueue(OPEN_BATCH, (without) => openCalls(hasColumn, without).gt("horizon_date", today).not("actual_pct", "is", null).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows),
+    // Without the column a repaired row can't be marked as repaired, so it would be redone every night.
+    hasColumn ? fairQueue(HEAL_BATCH, (without) => calls(true, without)
       .is("graded_symbol", null).not("graded_at", "is", null).not("actual_pct", "is", null).neq("source", "property")
-      .order("created_at", { ascending: true }).limit(HEAL_BATCH) as unknown as Rows);
-    if (error) swallowed("grading: old calls", error);
-    old = data ?? [];
-  }
+      .order("created_at", { ascending: true }).limit(HEAL_BATCH) as unknown as Rows) : [],
+  ]);
   const settledBefore = new Set(old.map((r) => r.id));
   // In order of what matters most if the time runs out: a stale running result can wait a night.
-  const rows = [...(due.data ?? []), ...(first.data ?? []), ...old, ...(running.data ?? [])];
-  if (!rows.length) return counts;
+  const all = [...due, ...first, ...old, ...running];
+  const rows = all.filter(hasRealDates), voids = all.filter((r) => !hasRealDates(r));
 
   const save = async (row: CallRow, patch: Record<string, unknown>): Promise<boolean> => {
     const { error } = await admin.from("calls").update(patch).eq("id", row.id);
@@ -344,61 +398,64 @@ export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()):
   };
 
   const hints = await classHints(admin, rows);
-  const bySymbol = new Map<string, CallRow[]>(), voids: CallRow[] = [];
+  const bySymbol = new Map<string, CallRow[]>();
   for (const row of rows) {
     const symbol = symbolOf(row, hints.get(row.id));
     if (symbol === VOID) { voids.push(row); continue; }
     const key = row.source === "property" ? `property:${symbol}` : symbol;
     bySymbol.set(key, [...(bySymbol.get(key) ?? []), row]);
   }
-  if (hasColumn) for (const row of voids) if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++;
+  const close = async (row: CallRow) => { if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++; };
+  if (hasColumn) await mapPool(voids, POOL, close);
+  if (!bySymbol.size) return;
 
-  const calledOn = (r: CallRow) => String(r.created_at).slice(0, 10);
   const oldest = (list: CallRow[]) => list.reduce((d, r) => (calledOn(r) < d ? calledOn(r) : d), calledOn(list[0]));
   const spy = await getCachedSeries(admin, "SPY", oldest(rows)).catch(orNull("grading: SPY benchmark series"));
 
-  // Giving up on a call is only fair on a night when prices are coming through,
-  // and only for a listing: copper and the yen don't stop trading.
+  // Without a single price for it, giving up on a call is only fair on a night
+  // when prices are coming through, and only for a listing: copper and the yen
+  // don't stop trading.
   const pricesWork = !!spy && spy.bars[0]?.date >= plusDays(today, -5);
   const isShare = (symbol: string) => ["equity", "etf"].includes(resolveInstrument(symbol)?.kind ?? "");
 
+  const gradeRow = async (row: CallRow, symbol: string, series: DailySeries | null) => {
+    const mark = hasColumn ? { graded_symbol: symbol } : {};
+    const w = series && callWindow(series, calledOn(row), row.horizon_date, today);
+    if (!w) {
+      if (settledBefore.has(row.id)) {
+        // Can't be priced again tonight. Priced on the right symbol before: that
+        // grade stands. On the wrong one: a wrong number can't stay on the record,
+        // so the call goes back to waiting.
+        await save(row, cleanTicker(row.instrument) === symbol ? mark : { ...UNGRADED, ...mark });
+      } else if (hasColumn && today > plusDays(row.horizon_date, GIVE_UP_DAYS) && (series || (pricesWork && isShare(symbol)))) await close(row);
+      return;
+    }
+    if (settledBefore.has(row.id) && !w.final) return;
+    const from = row.source !== "property" && spy ? closeOnOrBefore(spy, w.entry.date) : null, to = from && spy ? closeOnOrBefore(spy, w.exit.date) : null;
+    const actual = pctMove(w.entry.close, w.exit.close), dir = expectedDirection(row.action);
+    const ok = await save(row, {
+      ...mark,
+      actual_pct: actual,
+      bench_pct: from && to ? pctMove(from.close, to.close) : null,
+      direction_hit: dir == null ? null : (dir === 1 ? actual > 0 : actual < 0),
+      ...(w.final ? { target_err_pct: targetError(row, actual, w.exit.close), graded_at: now.toISOString() } : {}),
+    });
+    if (!ok) return;
+    if (settledBefore.has(row.id)) counts.healed++;
+    else { counts.graded++; if (w.final) counts.finalized++; }
+  };
   const gradeSymbol = async (key: string, list: CallRow[]) => {
     const property = list[0].source === "property", symbol = property ? key.slice("property:".length) : key;
     const series = await (property ? getPropertySeries(admin, symbol) : getCachedSeries(admin, symbol, oldest(list))).catch(orNull(`grading: price series ${symbol}`));
     for (const row of list) {
-      const mark = hasColumn ? { graded_symbol: symbol } : {};
-      const w = series && callWindow(series, calledOn(row), row.horizon_date, today);
-      if (!w) {
-        if (settledBefore.has(row.id)) {
-          // Can't be priced again tonight. Priced on the right symbol before: that
-          // grade stands. On the wrong one: a wrong number can't stay on the record,
-          // so the call goes back to waiting.
-          await save(row, cleanTicker(row.instrument) === symbol ? mark : { ...UNGRADED, ...mark });
-        } else if (hasColumn && pricesWork && isShare(symbol) && today > plusDays(row.horizon_date, GIVE_UP_DAYS)) {
-          if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++;
-        }
-        continue;
-      }
-      if (settledBefore.has(row.id) && !w.final) continue;
-      const from = !property && spy ? closeOnOrBefore(spy, w.entry.date) : null, to = from && spy ? closeOnOrBefore(spy, w.exit.date) : null;
-      const actual = pctMove(w.entry.close, w.exit.close), dir = expectedDirection(row.action);
-      const ok = await save(row, {
-        ...mark,
-        actual_pct: actual,
-        bench_pct: from && to ? pctMove(from.close, to.close) : null,
-        direction_hit: dir == null ? null : (dir === 1 ? actual > 0 : actual < 0),
-        ...(w.final ? { target_err_pct: targetError(row, actual, w.exit.close), graded_at: now.toISOString() } : {}),
-      });
-      if (!ok) continue;
-      if (settledBefore.has(row.id)) counts.healed++;
-      else { counts.graded++; if (w.final) counts.finalized++; }
+      // One row that fails must not take the rest of its symbol with it.
+      try { await gradeRow(row, symbol, series); } catch (err) { swallowed(`grading: ${key} ${row.id}`, err); }
     }
   };
   const groups = [...bySymbol.entries()];
-  for (let i = 0; i < groups.length && Date.now() - started < BUDGET_MS; i += POOL) {
-    await Promise.all(groups.slice(i, i + POOL).map(([key, list]) => gradeSymbol(key, list).catch((err) => swallowed(`grading: ${key}`, err))));
+  for (let i = 0; i < groups.length && Date.now() < stopAt; i += POOL) {
+    await Promise.all(groups.slice(i, i + POOL).map(([key, list]) => gradeSymbol(key, list)));
   }
-  return counts;
 }
 
 // ---------- the calibration memo (pure aggregation; unit-tested) ----------
