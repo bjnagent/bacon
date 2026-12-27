@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { activeKills, type BriefRow } from "@/components/record/briefModel";
 import { FakeDb, type Row } from "@/lib/billing.testing";
 import { emptyBrief } from "@/lib/briefView";
 import type { PriceMap } from "@/lib/email";
@@ -278,8 +279,8 @@ describe("GET /api/cron/sweep", () => {
     expect(body).toMatchObject({ swept: 2, briefs: 0, pushed: 0, emailed: 0 });
     expect(m.notifyUser).not.toHaveBeenCalled();
     expect(m.sendBriefEmail).not.toHaveBeenCalled();
-  });
     expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("no brief written"));   // it was, and Today shows it
+  });
 
   it("one account's failure doesn't stop the others", async () => {
     m.generateBrief.mockImplementation(async (_b: unknown, meta: { userId: string }) => {
@@ -406,10 +407,10 @@ describe("GET /api/cron/sweep", () => {
       expect(m.askCheap.mock.calls.map(routeOf)).toContain("sweep:track");
       expect(setting(PRO).last_sweep_at).toBeTruthy();
       expect(console.error).not.toHaveBeenCalled();
-    });
       await run(sweep);
       expect(m.sendBriefEmail).toHaveBeenCalledTimes(1);
       expect(m.notifyUser).toHaveBeenCalledTimes(1);
+    });
 
     it("is replaced when it is older or the house's own, along with what was said about the old ideas", async () => {
       db.tables.daily_briefs = [asked(PRO, 13), asked(HOUSE, 1)];
@@ -425,7 +426,6 @@ describe("GET /api/cron/sweep", () => {
     expect(db.rows("watchlist")[0]).toMatchObject({ update_text: "Yesterday's good note.", watch_text: "Earnings", lean: "mixed", status: "error", last_scan_at: "2026-12-20T13:00:00.000Z" });
   });
 
-  it("gives the brief the day's community reading", async () => {
   it("gets round to every followed name, even when some can never be checked", async () => {
     vi.useFakeTimers();
     seed();
@@ -456,6 +456,7 @@ describe("GET /api/cron/sweep", () => {
     expect(kinds()).toEqual([["opportunity", "brief-intro"], ["mover"]]);
   });
 
+  it("gives the brief the day's community reading", async () => {
     m.readMarketWide.mockResolvedValue({ ...MARKET, pulse: { text: "CCJ is loud today", crowding: {} } });
     await run(sweep);
     expect(m.generateBrief.mock.calls[0][0]).toMatchObject({ pulse: "CCJ is loud today" });
@@ -472,7 +473,7 @@ describe("GET /api/cron/sweep", () => {
 describe("GET /api/cron/watch", () => {
   const killText = "@@KILL@@\nticker: CCJ\nwhy: A restart was pulled forward.\n===NOTE===\nChecked public reporting.";
   const brief = (user_id: string, kill_alert: Row | null = null): Row => ({
-    id: `b-${user_id}`, user_id, brief_date: "2026-10-10", kill_alert,
+    id: `b-${user_id}`, user_id, brief_date: ago(DAY).slice(0, 10), kill_alert,
     items: [{ name: "Cameco", ticker: "CCJ", thesis: "t", checks: "Confirm: x · Kill: restart pulled forward", verdict: null }],
   });
   beforeEach(() => {
@@ -551,6 +552,7 @@ describe("GET /api/cron/watch", () => {
       expect(await (await run(watch)).json()).toMatchObject({ watched: 1, alerts: 0, pushed: 0 });
       expect(m.sendKillAlertEmail).not.toHaveBeenCalled();
       expect(alertOf("b0")).toBeNull();
+      expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/2 answer\(s\) not used.*None, CCJ/));
     });
 
     it("puts the news on the right idea when one ticker is inside another", async () => {
@@ -581,6 +583,44 @@ describe("GET /api/cron/watch", () => {
       expect(listed()[1]).not.toContain("CCJ");
       expect(m.notifyUser).toHaveBeenCalledTimes(1);
       expect(alertOf("b3")).toMatchObject({ items: [{ ticker: "CCJ" }] });
+    });
+
+    it("dates each alert on an older brief by the night it was found", async () => {
+      const then = ago(9 * DAY);
+      db.tables.daily_briefs = [dated(1, idea("Copper", "HG", { cls: "Commodity" })), { ...dated(12, idea("Nike", "NKE"), idea("Cameco", "CCJ")), kill_alert: { at: then, note: "n", items: [{ ticker: "NKE", name: "Nike", why: "x" }] } }];
+      db.tables.calls = [{ user_id: PRO, instrument: "CCJ", graded_symbol: "CCJ", graded_at: null, horizon_date: ahead(40 * DAY).slice(0, 10) }];
+      await run(watch);
+      const shown = activeKills(db.rows("daily_briefs") as unknown as BriefRow[]).map((k) => [k.item.ticker, k.at?.slice(0, 10)]);
+      expect(shown).toEqual([["NKE", then.slice(0, 10)], ["CCJ", day(0)]]);
+    });
+
+    it("tells the member what could be saved, and the rest the next night", async () => {
+      db.tables.daily_briefs = [dated(1, idea("Nike", "NKE")), dated(3, idea("Cameco", "CCJ"))];
+      db.tables.calls = [{ user_id: PRO, instrument: "CCJ", graded_symbol: "CCJ", graded_at: null, horizon_date: ahead(40 * DAY).slice(0, 10) }];
+      m.askCheap.mockResolvedValue(alert("NKE") + alert("CCJ"));
+      const from = db.from.bind(db);
+      db.from = (table: string) => {
+        const q = from(table);
+        if (table === "daily_briefs") q.update = (() => ({ eq: async (_c: string, id: string) => (id === "b3" ? { error: { message: "boom" } } : from(table).update({ kill_alert: { at: ago(0), items: [{ ticker: "NKE", name: "Nike", why: "x" }] } }).eq("id", id)) })) as never;
+        return q;
+      };
+      await run(watch);
+      db.from = from;
+      await run(watch);
+      expect(m.sendKillAlertEmail.mock.calls.map((c) => (c[1] as { ticker: string }[]).map((k) => k.ticker))).toEqual([["NKE"], ["CCJ"]]);
+    });
+
+    it("leaves a trace when the email doesn't go out", async () => {
+      db.tables.daily_briefs = [dated(0, idea("Cameco", "CCJ"))];
+      m.sendKillAlertEmail.mockResolvedValue(false);
+      await run(watch);
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("kill email"));
+    });
+
+    it("stops watching once a month has passed without a new brief", async () => {
+      db.tables.daily_briefs = [dated(31, idea("Cameco", "CCJ"))];
+      expect(await (await run(watch)).json()).toMatchObject({ watched: 0, alerts: 0 });
+      expect(m.askCheap).not.toHaveBeenCalled();
     });
 
     it("watches at most twelve ideas, the newest", async () => {

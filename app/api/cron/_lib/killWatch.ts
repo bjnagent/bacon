@@ -43,8 +43,15 @@ export function ideasToWatch(briefs: WatchedBrief[], open: OpenCall[]): WatchedI
   return out.slice(0, MAX_IDEAS);
 }
 
-/** "Not triggered", "None", "No evidence of it": the form filled in for an idea that still stands. "No deal was reached" is news. */
-const STILL_STANDS = /^(?:none|n\/a|no)\s*(?:$|[,.;:—–-])|^no(?:ne)?(?: of the)?\s+(?:kill|trigger|evidence|indication|relevant|identified|found)|\bnot\s+(?:yet\s+|been\s+)*triggered\b/i;
+/** The form filled in for an idea that still stands. Kept narrow: "No deal was reached" and "No. 2 mill shut" are news. */
+const STILL_STANDS = [
+  /^(?:none|no|n\/a|(?:still )?intact)\s*(?:$|[,;:—–]|\.(?!\s*\d)|\s-\s)/i,
+  /^(?:no(?:ne)?|nothing)\s+(?:of the\s+)?(?:kill|conditions?|triggers?|triggered|identified|found)\b/i,
+  /^no\s+(?:\w+\s+)?(?:evidence|indications?|signs?|news|reports?|changes?)\b(?!.*\d)/i,   // a real event comes with its date
+  /(?:^|\b(?:is|was|were|has|have|conditions?)\s+)not\s+(?:yet\s+|been\s+)*triggered\b/i,
+  /\bkill conditions?\s+(?:(?:is|was|were|has|have)\s+)?not\s+(?:yet\s+|been\s+)*(?:met|occurred|happened)\b/i,
+  /\b(?:idea|thesis|condition)\s+(?:is|remains?)\s+(?:still\s+)?intact\b/i,
+];
 
 /** "2. Cameco (CCJ)" → itself, "Cameco" and "CCJ". */
 const spellings = (written: string): string[] => {
@@ -54,15 +61,15 @@ const spellings = (written: string): string[] => {
 
 /**
  * The ideas the reply says are broken, and why. An answer has to name one of the
- * ideas asked about, exactly: "C" inside "CAT" once filed Citigroup's news under
- * Caterpillar, and a block about "None" went out as an alert.
+ * ideas asked about, not resemble one: "C" inside "CAT" once filed Citigroup's
+ * news under Caterpillar, and a block about "None" went out as an alert.
  */
 export function brokenIdeas(alerts: KillAlertItem[], ideas: WatchedIdea[]): { idea: WatchedIdea; why: string }[] {
   const out = new Map<WatchedIdea, string>();
   for (const { ticker, why } of alerts) {
-    if (STILL_STANDS.test(why)) continue;
+    if (STILL_STANDS.some((r) => r.test(why))) continue;
     const said = spellings(ticker);
-    const idea = ideas.find((o) => said.some((s) => same(s, ideaLabel(o)) || same(s, o.name)))
+    const idea = ideas.find((o) => said.some((s) => same(s, ideaLabel(o)) || (!!nameKey(s) && nameKey(s) === nameKey(o.name))))
       ?? ideas.find((o) => !!o.symbol && said.some((s) => resolveInstrument(s, null, o.cls)?.priced === o.symbol));
     if (idea && !out.has(idea)) out.set(idea, why);
   }

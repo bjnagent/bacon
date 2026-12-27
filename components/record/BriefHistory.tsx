@@ -17,8 +17,9 @@ import s from "./BriefHistory.module.css";
 /**
  * Kill conditions that have been met, said plainly at the top of the screen
  * rather than buried in a row. Only recent ones: the nightly watcher re-checks
- * (and clears) the LATEST brief's alert, so one on an older brief is history,
- * not news. Every alert still marks its brief below and opens in its sheet.
+ * (and clears) the LATEST brief's alerts, but one on an older brief stays, and
+ * after a while it is history, not news. Every alert still marks its brief below
+ * and opens in its sheet.
  */
 export function KillAlerts({ briefs, onOpen, since }: { briefs: BriefRow[]; onOpen: (id: string) => void; since?: string }) {
   const kills = activeKills(briefs).filter((k) => !since || (k.at ?? k.briefDate).slice(0, 10) >= since);

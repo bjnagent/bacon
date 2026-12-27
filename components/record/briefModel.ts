@@ -6,7 +6,7 @@ import type { StoredBriefItem } from "@/lib/brief";
 import { shortName } from "@/lib/displayName";
 import type { DayTotals } from "@/lib/scoreboard";
 
-export interface KillAlertItem { ticker?: string; name?: string; why?: string }
+export interface KillAlertItem { ticker?: string; name?: string; why?: string; /** When it was found, if before the newest alert on the same brief. */ at?: string }
 export interface KillAlert { at?: string; note?: string; items?: KillAlertItem[] }
 
 /** GET /api/brief/history row. */
@@ -66,7 +66,7 @@ export function activeKills(briefs: BriefRow[]): ActiveKill[] {
   const out: ActiveKill[] = [];
   for (const b of briefs) {
     for (const item of b.kill_alert?.items ?? []) {
-      out.push({ briefId: b.id, briefDate: b.brief_date, at: b.kill_alert?.at, note: b.kill_alert?.note, item });
+      out.push({ briefId: b.id, briefDate: b.brief_date, at: item.at ?? b.kill_alert?.at, note: b.kill_alert?.note, item });
     }
   }
   return out;

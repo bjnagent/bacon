@@ -25,12 +25,16 @@ const RETENTION_DAYS = 400;
 // retry windows (Stripe: 3 days; RevenueCat: hours).
 const BILLING_EVENTS_RETENTION_DAYS = 90;
 
-/** Ideas are watched for as long as their call is open, in briefs up to this old. */
+/** Briefs up to this old are watched. Ideas that have left the latest one, only while their call is open. */
 const WATCH_DAYS = 30;
 /** An alert this recent isn't sent again. A fortnight is also how long a repeated idea counts as the same one (lib/recordStats). */
 const TOLD_DAYS = 14;
-/** Stop STARTING members past this point, so the run ends with a summary instead of being killed at 300 s. */
-const START_BUDGET_MS = 230_000;
+/**
+ * Stop STARTING members past this point. The last one still has its reply, email
+ * and push to come before the run is killed at 300 s, and an alert that is saved
+ * but not sent is never sent.
+ */
+const START_BUDGET_MS = 210_000;
 /** The longest one member's check may take. */
 const REPLY_MS = 60_000;
 
@@ -107,13 +111,13 @@ export async function GET(req: Request) {
     const acct = accounts.get(u.user_id) as CronAccount;
     try {
       const [{ data: rows, error: readErr }, open] = await Promise.all([
-        admin.from("daily_briefs").select("id,brief_date,items,kill_alert").eq("user_id", u.user_id).order("brief_date", { ascending: false }).limit(WATCH_DAYS + 1),
+        admin.from("daily_briefs").select("id,brief_date,items,kill_alert").eq("user_id", u.user_id).gte("brief_date", daysAgo(WATCH_DAYS)).order("brief_date", { ascending: false }),
         withGradedSymbol<OpenCall[]>((col) => admin.from("calls").select(`instrument${col ? ",graded_symbol" : ""}`)
           .eq("user_id", u.user_id).is("graded_at", null).gte("horizon_date", daysAgo(0)).limit(1000) as unknown as PromiseLike<{ data: OpenCall[] | null; error: null }>),
       ]);
       if (readErr) throw readErr;
       if (open.error) swallowed(`watch: open calls ${u.user_id}`, open.error);   // the latest brief is still checked
-      const briefs = ((rows ?? []) as WatchedBrief[]).filter((b, i) => i === 0 || b.brief_date >= daysAgo(WATCH_DAYS));
+      const briefs = (rows ?? []) as WatchedBrief[];
       const ideas = ideasToWatch(briefs, open.data ?? []);
       if (!ideas.length) return none;
 
@@ -134,23 +138,25 @@ export async function GET(req: Request) {
         { route: "watch", userId: u.user_id },
       ));
       const { items: answers, note } = parseKillWatch(text);
-      const broken = brokenIdeas(answers, ideas).map(({ idea, why }) => ({ idea, alert: { ticker: ideaLabel(idea), name: idea.name, why } }));
+      const found = brokenIdeas(answers, ideas).map(({ idea, why }) => ({ idea, alert: { ticker: ideaLabel(idea), name: idea.name, why } }));
+      if (found.length < answers.length) swallowed(`watch: ${answers.length - found.length} answer(s) not used ${u.user_id}`, answers.map((a) => a.ticker).join(", "));
 
       // Each alert goes on the brief that carried the idea. The latest brief's is
       // written or cleared every night, so stale triggers don't linger; an older
       // one only ever gains alerts, because it is asked about until it has one.
-      const at = new Date().toISOString();
+      const at = new Date().toISOString(), saved = new Set<WatchedBrief>();
       for (const brief of briefs) {
-        const latest = brief === briefs[0], items = broken.filter((b) => b.idea.brief === brief).map((b) => b.alert);
+        const latest = brief === briefs[0], items = found.filter((b) => b.idea.brief === brief).map((b) => b.alert);
         if (!latest && !items.length) continue;
-        const earlier = latest ? [] : (brief.kill_alert as { items?: typeof items } | null)?.items ?? [];
+        // `at` is when the newest alert was found, so an earlier one takes its own date along.
+        const before = latest ? null : brief.kill_alert as { at?: string; items?: unknown } | null;
+        const earlier = Array.isArray(before?.items) ? before.items.map((k) => ({ at: before.at, ...k })) : [];
         const { error: saveErr } = await admin.from("daily_briefs").update({ kill_alert: items.length ? { at, note, items: [...earlier, ...items] } : null }).eq("id", brief.id);
-        if (saveErr) {
-          // Nothing to point a notification at — report and stop here.
-          swallowed(`watch: save kill_alert ${u.user_id}`, saveErr);
-          return { watched: 1, alerts: 0, pushed: 0 };
-        }
+        if (saveErr) swallowed(`watch: save kill_alert ${u.user_id}`, saveErr);
+        else saved.add(brief);
       }
+      // One that couldn't be saved has nothing to point a notification at. It is found again tomorrow.
+      const broken = found.filter((b) => saved.has(b.idea.brief));
 
       // Tell the member only what is NEW: a broken idea can stand in tomorrow's
       // brief too, and one event is one message. `briefs` still holds the alerts
@@ -159,7 +165,7 @@ export async function GET(req: Request) {
       if (fresh.length && u.brief_email_enabled && hasFeature(acct.plan, "email_brief") && emailEnabled()) {
         try {
           const to = await emailFor(admin, acct);
-          if (to) await sendKillAlertEmail(to, fresh, dayLabel(daysAgo(0)));
+          if (to && !(await sendKillAlertEmail(to, fresh, dayLabel(daysAgo(0))))) swallowed(`watch: kill email ${u.user_id}`, "not sent");
         } catch (e) { swallowed(`watch: kill email ${u.user_id}`, e); }
       }
       let pushed = 0;

@@ -8,7 +8,7 @@ const said = (ticker: string, why = "It happened: Reuters, Dec 20.") => brokenId
 
 describe("brokenIdeas", () => {
   it("knows an idea by its ticker, its name, or both together", () => {
-    for (const t of ["CCJ", "ccj", "Cameco Corp", "Cameco Corp (CCJ)", "1. Cameco Corp (CCJ)", "Cameco (CCJ)", "NYSE: CCJ"]) expect(said(t), t).toEqual(["Cameco Corp"]);
+    for (const t of ["CCJ", "ccj", "Cameco Corp", "Cameco Corp (CCJ)", "1. Cameco Corp (CCJ)", "Cameco", "Cameco Corporation", "Cameco (CCJ)", "NYSE: CCJ"]) expect(said(t), t).toEqual(["Cameco Corp"]);
     for (const t of ["HG", "HG=F", "Copper"]) expect(said(t), t).toEqual(["Copper"]);
     expect(said("Oil shippers")).toEqual(["Oil shippers"]);
   });
@@ -16,6 +16,8 @@ describe("brokenIdeas", () => {
     for (const t of ["None", "—", "C", "CA", "N/A", "All", "Copper miners"]) expect(said(t), t).toEqual([]);
   });
   it("ignores a reason that says nothing happened, and keeps one that is news", () => {
+    for (const w of ["Nothing triggered.", "Still intact.", "The kill condition has not been met.", "Kill condition not met", "The thesis remains intact.", "None of the conditions have been met.", "No material change."]) expect(said("CCJ", w), w).toEqual([]);
+    for (const w of ["No. 2 mill was shut: Reuters, Dec 20.", "No-deal exit confirmed: BBC, Dec 20.", "No evidence of a benefit in the Phase 3 trial: NEJM, Dec 18.", "No longer listed: Nasdaq removed it on Dec 19.", "The buyback was cancelled, not triggered by price: Reuters.", "The merger's closing conditions were not met: Reuters."]) expect(said("CCJ", w), w).toEqual(["Cameco Corp"]);
     for (const w of ["No kill conditions were triggered.", "None", "None identified", "Not triggered: output is steady.", "No, the plan stands.", "The condition has not been triggered.", "No evidence of a restart."]) expect(said("CCJ", w), w).toEqual([]);
     for (const w of ["No deal was reached by the Dec 20 deadline: Reuters.", "Nonetheless the restart was approved.", "Guidance was not met: Bloomberg, Dec 19.", "Triggered: the restart was brought forward."]) expect(said("CCJ", w), w).toEqual(["Cameco Corp"]);
   });
