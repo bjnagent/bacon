@@ -25,13 +25,15 @@ import { swallowed } from "./log";
 const RETRY_LAGGING_MS = 20 * 60 * 1000;
 /** After a failed refetch, serve what we hold (if anything) for this long before trying again. */
 const RETRY_FAILED_MS = 5 * 60 * 1000;
+/** How long to take "no such symbol" for an answer, for a name we never had a price for. */
+const RETRY_UNKNOWN_MS = 3 * 60 * 60 * 1000;
 /** How long to leave a market alone that published nothing when it should have: most likely a holiday there. */
 const RETRY_HOLIDAY_MS = 6 * 60 * 60 * 1000;
 /** Later than this after a close, "nothing new" no longer means "not published yet". */
 const PUBLISHED_BY_MS = 60 * 60 * 1000;
-/** Exchanges abroad, futures and FX: lib/marketClock knows their weekends but not their holidays. */
-const holidaysUnknown = (ticker: string) => /\.|=[XF]$/.test(ticker);
-const failedAt = new Map<string, number>();
+/** Exchanges abroad and their indices, futures and FX: lib/marketClock knows their weekends but not their holidays. */
+const holidaysUnknown = (ticker: string) => /\.|=[XF]$|^\^(N225|HSI|FTSE|GDAXI|STOXX50E|KS11)$/.test(ticker);
+const retryAt = new Map<string, number>();
 
 interface Row { ticker: string; bars: DailyBar[]; fetched_at: string }
 
@@ -62,23 +64,24 @@ async function resolveRow(ticker: string, row: Row | null, since?: string): Prom
   const held = finishedBars(valid(row), ticker);
   if (isCurrent(held, row?.fetched_at, ticker, since)) return { ticker, bars: held };
   const heldOnly = held.length ? { ticker, bars: held } : null;
-  if (Date.now() - (failedAt.get(ticker) ?? 0) < RETRY_FAILED_MS) return heldOnly;
+  if (Date.now() < (retryAt.get(ticker) ?? 0)) return heldOnly;
 
   let fresh: DailySeries | null = null;
   try {
     fresh = await getDailySeries(ticker, since);
   } catch (err) {
-    failedAt.set(ticker, Date.now());
+    retryAt.set(ticker, Date.now() + RETRY_FAILED_MS);
     if (!heldOnly) throw err;
     swallowed(`prices: refetch ${ticker}, serving ${held[0].date}`, err);
     return heldOnly;
   }
-  // Nothing, or a series that stops before ours does: not an improvement.
+  // Nothing, or a series that stops before ours does: not an improvement. A name
+  // we hold prices for is real, so "no such symbol" is only believed for the rest.
   if (!fresh?.bars.length || (held.length > 0 && fresh.bars[0].date < held[0].date)) {
-    failedAt.set(ticker, Date.now());
+    retryAt.set(ticker, Date.now() + (fresh || heldOnly ? RETRY_FAILED_MS : RETRY_UNKNOWN_MS));
     return heldOnly;
   }
-  failedAt.delete(ticker);
+  retryAt.delete(ticker);
   // With no newer close the provider's two-year window comes back shorter than
   // what we hold. Keep ours, but save that we asked.
   const bars = fresh.bars[0].date === held[0]?.date && fresh.bars.length < held.length ? held : fresh.bars;

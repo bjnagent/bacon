@@ -35,14 +35,10 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("a name nobody lists", () => {
-  it("costs one request, then none for a few hours", async () => {
-    expect(await lib.getDailySeries("ZQA")).toBeNull();
+  it("costs one request, and none to the metered source", async () => {
     expect(await lib.getDailySeries("ZQA")).toBeNull();
     expect(asked).toHaveLength(1);
-    expect(count("alphavantage")).toBe(0);
-    vi.advanceTimersByTime(4 * 60 * 60 * 1000);
-    await lib.getDailySeries("ZQA");
-    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("yahoo");
   });
 
   it("isn't put to the metered source while Yahoo is down either", async () => {
@@ -51,11 +47,15 @@ describe("a name nobody lists", () => {
     expect(count("alphavantage")).toBe(0);
   });
 
-  it("isn't remembered as unknown when Yahoo merely failed", async () => {
-    yahoo = down;
-    await expect(lib.getDailySeries("ZQB")).rejects.toThrow();
+  it("is found again as soon as Yahoo finds it: remembering is up to the price cache, which knows the name", async () => {
+    expect(await lib.getDailySeries("ACME")).toBeNull();
     yahoo = () => chart(["2026-12-22", "2026-12-23"]);
-    expect((await lib.getDailySeries("ZQB"))?.bars).toHaveLength(2);
+    expect((await lib.getDailySeries("ACME"))?.bars).toHaveLength(2);
+  });
+
+  it("isn't confused with one that hasn't had its first close yet", async () => {
+    yahoo = () => chart(["2026-12-24"]);
+    expect(await lib.getDailySeries("ACME")).toMatchObject({ bars: [] });
   });
 });
 
@@ -67,33 +67,20 @@ describe("the backup source", () => {
     expect((await lib.getDailySeries("SMH"))?.bars[0].date).toBe("2026-12-23");
   });
 
-  it("is asked when Yahoo has lost track of a name, and the newer series wins", async () => {
+  it("isn't asked while Yahoo answers: not for a share that stopped trading, nor for one listed this week", async () => {
     yahoo = () => chart(["2026-11-27", "2026-11-30"]);
-    alpha = () => daily("2026-12-22", "2026-12-23");
-    expect((await lib.getDailySeries("ACME"))?.bars[0].date).toBe("2026-12-23");
-  });
-
-  it("is left alone when Yahoo is only a session late", async () => {
-    yahoo = () => chart(["2026-12-21", "2026-12-22"]);
-    expect((await lib.getDailySeries("ACME"))?.bars[0].date).toBe("2026-12-22");
+    alpha = () => daily("2026-11-27", "2026-11-30");
+    expect((await lib.getDailySeries("ACME"))?.bars[0].date).toBe("2026-11-30");
+    yahoo = () => chart(["2026-12-22", "2026-12-23"]);
+    expect((await lib.getDailySeries("SMH", "2026-06-01"))?.bars).toHaveLength(2);
     expect(count("alphavantage")).toBe(0);
   });
 
-  it("never replaces newer closes with a longer history that stops earlier", async () => {
-    yahoo = () => chart(["2026-12-22", "2026-12-23"]);
-    alpha = () => daily("2026-01-02", "2026-11-27", "2026-11-30");
-    expect((await lib.getDailySeries("ACME", "2026-06-01"))?.bars[0].date).toBe("2026-12-23");
-  });
-
-  it("isn't asked again for a name it had nothing better for", async () => {
-    yahoo = () => chart(["2026-12-22", "2026-12-23"]);   // listed this week: no source goes back further
-    alpha = () => daily("2026-12-22", "2026-12-23");
-    await lib.getDailySeries("ACME", "2026-06-01");
-    const first = count("alphavantage");
-    vi.advanceTimersByTime(31 * 60 * 1000);
-    await lib.getDailySeries("ACME", "2026-06-01");
-    expect(count("yahoo")).toBe(2);
-    expect(count("alphavantage")).toBe(first);
+  it("isn't asked again and again for a name it has nothing for", async () => {
+    yahoo = down;
+    for (let i = 0; i < 6; i++) { await lib.getDailySeries("ACME").catch(() => null); vi.advanceTimersByTime(20 * 60 * 1000); }
+    expect(count("yahoo")).toBe(6);
+    expect(count("alphavantage")).toBe(1);
   });
 
   it("keeps the short history when the full one is refused", async () => {
@@ -105,13 +92,11 @@ describe("the backup source", () => {
   it("doesn't pass on the provider's own words, which can repeat the key", async () => {
     yahoo = down;
     alpha = () => new Response(JSON.stringify({ Information: "We have detected your API key as SECRETKEY" }));
-    const err = await lib.getDailySeries("ACME").catch((e: Error) => e);
-    expect(String(err)).toMatch(/Alpha Vantage/);
-    expect(String(err)).not.toContain("SECRETKEY");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const err = await lib.getDailySeries("ACME").catch((e: Error) => e);
     await lib.getMarketSignals();
-    expect(JSON.stringify(warn.mock.calls)).toContain("Alpha Vantage");
-    expect(JSON.stringify(warn.mock.calls)).not.toContain("SECRETKEY");
+    expect(warn.mock.calls.filter(([line]) => String(line).includes("Alpha Vantage refused"))).toHaveLength(2);
+    expect(JSON.stringify([String(err), warn.mock.calls])).not.toContain("SECRETKEY");
   });
 });
 

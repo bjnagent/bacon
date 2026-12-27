@@ -59,6 +59,7 @@ describe("isCurrent", () => {
     const evening = "2027-01-01T10:00:00Z";                                 // 7pm there
     expect(isCurrent(last, evening, "7203.T", undefined, at("2027-01-01T14:00:00Z"))).toBe(true);
     expect(isCurrent(last, evening, "7203.T", undefined, at("2027-01-01T17:00:00Z"))).toBe(false);
+    expect(isCurrent(last, evening, "^N225", undefined, at("2027-01-01T14:00:00Z"))).toBe(true);
     // Asked within the hour of the close, the price may simply not have been out yet.
     expect(isCurrent(last, "2027-01-01T07:00:00Z", "7203.T", undefined, at("2027-01-01T07:30:00Z"))).toBe(false);
     // A close since then is always worth asking for.
@@ -108,6 +109,31 @@ describe("getCachedSeries", () => {
     vi.advanceTimersByTime(6 * 60 * 1000);
     provider = (ticker) => ({ ticker, bars: bars("2026-12-21") });
     expect((await getCachedSeries(db([]), "GGG"))?.bars).toHaveLength(1);
+  });
+
+  it("takes no for an answer for hours, but only about a name it never had a price for", async () => {
+    await getCachedSeriesMany(db([]), ["ZQA", "ZQB"]);
+    vi.advanceTimersByTime(60 * 60 * 1000);
+    expect((await getCachedSeriesMany(db([]), ["ZQA", "ZQB"])).size).toBe(0);
+    expect(fetched).toHaveLength(2);
+    vi.advanceTimersByTime(3 * 60 * 60 * 1000);
+    await getCachedSeriesMany(db([]), ["ZQA"]);
+    expect(fetched).toHaveLength(3);
+
+    // A provider that briefly says a real name doesn't exist costs it minutes, not the evening.
+    const rows = [{ ticker: "HHH", bars: bars("2026-12-18"), fetched_at: "2026-12-18T22:00:00Z" }];
+    expect((await getCachedSeries(db(rows), "HHH"))?.bars[0].date).toBe("2026-12-18");
+    vi.advanceTimersByTime(6 * 60 * 1000);
+    provider = (ticker) => ({ ticker, bars: bars("2026-12-21", "2026-12-18") });
+    expect((await getCachedSeries(db(rows), "HHH"))?.bars[0].date).toBe("2026-12-21");
+  });
+
+  it("asks again within minutes about a share that hasn't had its first close", async () => {
+    provider = (ticker) => ({ ticker, bars: [] });
+    expect(await getCachedSeries(db([]), "III")).toBeNull();
+    vi.advanceTimersByTime(6 * 60 * 1000);
+    provider = (ticker) => ({ ticker, bars: bars("2026-12-21") });
+    expect((await getCachedSeries(db([]), "III"))?.bars).toHaveLength(1);
   });
 
   it("drops an in-progress bar an older version stored", async () => {
