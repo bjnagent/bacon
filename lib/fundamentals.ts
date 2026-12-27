@@ -13,6 +13,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "./supabase/admin";
 import { companyName, type Company } from "./companies";
+import { orNull, swallowed } from "./log";
 import type { Split } from "./market";
 
 export const FUNDAMENTALS_SOURCE = "SEC EDGAR (XBRL company facts)";
@@ -175,7 +176,7 @@ export function assembleFundamentals(
   const gp = annualSeries(concepts.grossProfit);
   const oi = annualSeries(concepts.operatingIncome);
   const eps = annualSeries(concepts.eps);
-  const shares = sumLatestInstant(concepts.shares); // sum share classes (dual-class fix)
+  const counted = sumLatestInstant(concepts.shares); // sum share classes (dual-class fix)
   const assets = latestInstant(concepts.assets);
   const liabilities = latestInstant(concepts.liabilities);
   const equity = latestInstant(concepts.equity);
@@ -190,6 +191,8 @@ export function assembleFundamentals(
   const prior = (s: Annual[]) => (latest(s) && s.find((p) => yearApart(p.end, newest.end))?.val) ?? null;
   const revenue = latest(rev)?.val ?? null, revenuePrior = prior(rev);
   const netIncome = latest(ni)?.val ?? null, netIncomePrior = prior(ni);
+  // A 10-K's cover counts the shares after its year-end, so an older count is from another time.
+  const shares = counted && counted.end >= newest.end ? counted : null;
 
   return {
     ticker, cik,
@@ -209,7 +212,7 @@ export function assembleFundamentals(
     assets: assets?.val ?? null,
     liabilities: liabilities?.val ?? null,
     equity: equity?.val ?? null,
-    debtToEquity: liabilities && equity && equity.val !== 0 ? liabilities.val / equity.val : null,
+    debtToEquity: liabilities && equity && liabilities.end === equity.end && equity.val !== 0 ? liabilities.val / equity.val : null,
   };
 }
 
@@ -256,12 +259,12 @@ function secSignal(signal?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(UA_TIMEOUT_MS);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
+/** The data, or null when the SEC has no such page. A refusal or an outage throws. */
 async function secJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
-  try {
-    const res = await fetch(url, { headers: SEC_HEADERS, cache: "no-store", signal: secSignal(signal) });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch { return null; }
+  const res = await fetch(url, { headers: SEC_HEADERS, cache: "no-store", signal: secSignal(signal) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`SEC request failed (${res.status})`);
+  return (await res.json()) as T;
 }
 
 // SEC's master mapping (cached ~24h), indexed three ways: ticker -> CIK, the
@@ -317,7 +320,8 @@ async function loadSecIndex(signal?: AbortSignal): Promise<SecIndex | null> {
 }
 
 async function fetchSecIndex(): Promise<SecIndex | null> {
-  const data = await secJson<Record<string, { cik_str: number; ticker: string; title?: string }>>("https://www.sec.gov/files/company_tickers.json");
+  const data = await secJson<Record<string, { cik_str: number; ticker: string; title?: string }>>("https://www.sec.gov/files/company_tickers.json")
+    .catch(orNull("SEC register"));
   if (!data) { secFailedAt = Date.now(); return secIndex; }   // a stale index beats no index
   const cik = new Map<string, string>();
   const byName = new Map<string, string>();
@@ -370,7 +374,7 @@ export async function tickerForName(rawName: string, signal?: AbortSignal): Prom
 
 // Pull one us-gaap (or dei) concept's observations. A company can move a line from
 // one tag to another, so of the candidates the one reported most recently is used;
-// on a tie, the first.
+// on a tie, the first. Throws when one can't be read: an older tag must not stand in for it.
 interface ConceptResponse { units?: Record<string, XbrlPoint[]> }
 async function concept(cik: string, tags: string[], unit: string, signal?: AbortSignal, taxonomy = "us-gaap"): Promise<XbrlPoint[] | undefined> {
   let best: XbrlPoint[] | undefined, newest = "";
@@ -413,21 +417,26 @@ export async function getFundamentals(rawTicker: string, read?: SupabaseClient, 
   }
 
   const cik = await cikForTicker(ticker, signal);
-  if (!cik) { fundCache.set(ticker, { at: Date.now(), data: null }); return null; }
+  if (!cik) return null;
 
+  let failure: unknown = null;
+  const line = (tags: string[], unit: string, taxonomy?: string) =>
+    concept(cik, tags, unit, signal, taxonomy).catch((err) => { failure ??= err; return undefined; });
   const [revenue, netIncome, grossProfit, operatingIncome, eps, shares, assets, liabilities, equity] = await Promise.all([
-    concept(cik, ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet"], "USD", signal),
-    concept(cik, ["NetIncomeLoss"], "USD", signal),
-    concept(cik, ["GrossProfit"], "USD", signal),
-    concept(cik, ["OperatingIncomeLoss"], "USD", signal),
-    concept(cik, ["EarningsPerShareDiluted"], "USD/shares", signal),
-    concept(cik, ["EntityCommonStockSharesOutstanding"], "shares", signal, "dei"),
-    concept(cik, ["Assets"], "USD", signal),
-    concept(cik, ["Liabilities"], "USD", signal),
-    concept(cik, ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD", signal),
+    line(["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"], "USD"),   // contracts can be only part of the total
+    line(["NetIncomeLoss"], "USD"),
+    line(["GrossProfit"], "USD"),
+    line(["OperatingIncomeLoss"], "USD"),
+    line(["EarningsPerShareDiluted"], "USD/shares"),
+    line(["EntityCommonStockSharesOutstanding"], "shares", "dei"),
+    line(["Assets"], "USD"),
+    line(["Liabilities"], "USD"),
+    line(["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD"),
   ]);
 
   const data = assembleFundamentals(ticker, cik, { revenue, netIncome, grossProfit, operatingIncome, eps, shares, assets, liabilities, equity });
+  // Good enough for this report, but not to be kept for everyone's next twelve hours.
+  if (failure) { swallowed(`fundamentals: ${ticker}`, failure); return data; }
   fundCache.set(ticker, { at: Date.now(), data });
   if (read) {
     try { await createAdminClient().from("ticker_fundamentals").upsert({ ticker, facts: data, fetched_at: new Date().toISOString() }); }

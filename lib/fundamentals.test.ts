@@ -1,6 +1,6 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
-  annualSeries, latestInstant, sumLatestInstant, assembleFundamentals, deriveValuation, formatFundamentals, getFundamentals,
+  annualSeries, latestInstant, sumLatestInstant, assembleFundamentals, deriveValuation, formatFundamentals,
   type XbrlPoint, nameKey } from "./fundamentals";
 
 // Revenue: two full fiscal years + one quarter that must be excluded.
@@ -142,16 +142,54 @@ describe("figures from different years", () => {
     expect(f).toMatchObject({ revenue: 200e9, revenuePrior: null, revenueGrowthPct: null });
   });
 
-  it("are avoided by reading the tag the company reports under now", async () => {
-    const tags: Record<string, XbrlPoint[]> = { RevenueFromContractWithCustomerExcludingAssessedTax: [fy(2018, 100e9)], Revenues: [fy(2024, 300e9), fy(2025, 400e9)], NetIncomeLoss: [fy(2025, 60e9)] };
+  it("are never put side by side from two balance sheets, nor used to count shares", () => {
+    const f = assembleFundamentals("T", "1", { netIncome: [fy(2025, 60e9)], liabilities: [{ end: "2014-12-31", val: 10e9 }], equity: [{ end: "2025-12-31", val: 80e9 }], shares: [{ end: "2015-02-01", val: 1e9 }] })!;
+    expect(f).toMatchObject({ equity: 80e9, debtToEquity: null, sharesOutstanding: null });
+    expect(deriveValuation(f, 50)?.marketCap).toBeNull();
+  });
+});
+
+describe("getFundamentals", () => {
+  const fy = (year: number, val: number): XbrlPoint => ({ start: `${year}-01-01`, end: `${year}-12-31`, val, fy: year, fp: "FY", form: "10-K" });
+  let tags: Record<string, XbrlPoint[] | "down">, lib: typeof import("./fundamentals");
+  beforeEach(async () => {
+    vi.resetModules();
+    lib = await import("./fundamentals");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("fetch", async (url: string) => {
+      const points = tags[url.match(/(\w+)\.json$/)![1]];
+      if (points === "down") return new Response("", { status: 503 });
       if (url.includes("company_tickers")) return new Response(JSON.stringify({ 0: { cik_str: 7, ticker: "TAGS", title: "Tags Inc" } }));
-      const points = tags[url.match(/([A-Za-z]+)\.json$/)![1]];
       return points ? new Response(JSON.stringify({ units: { USD: points } })) : new Response("", { status: 404 });
     });
-    expect(await getFundamentals("TAGS")).toMatchObject({ fiscalYear: 2025, revenue: 400e9, netIncome: 60e9, netMarginPct: 15 });
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it("reads the revenue tag the company reports under now", async () => {
+    tags = { Revenues: [fy(2018, 100e9)], RevenueFromContractWithCustomerExcludingAssessedTax: [fy(2024, 300e9), fy(2025, 400e9)], NetIncomeLoss: [fy(2025, 60e9)] };
+    expect(await lib.getFundamentals("TAGS")).toMatchObject({ fiscalYear: 2025, revenue: 400e9, netIncome: 60e9, netMarginPct: 15 });
+  });
+
+  it("takes total revenue over the part that comes from contracts", async () => {
+    tags = { Revenues: [fy(2025, 400e9)], RevenueFromContractWithCustomerExcludingAssessedTax: [fy(2025, 300e9)], NetIncomeLoss: [fy(2025, 60e9)] };
+    expect(await lib.getFundamentals("TAGS")).toMatchObject({ revenue: 400e9, netMarginPct: 15 });
+  });
+
+  it("leaves a line out when it couldn't be read, and reads it again next time", async () => {
+    tags = { Revenues: [fy(2018, 100e9)], RevenueFromContractWithCustomerExcludingAssessedTax: "down", NetIncomeLoss: "down" };
+    expect(await lib.getFundamentals("TAGS")).toBeNull();   // not "FY2018", which is all that answered
+    tags = { RevenueFromContractWithCustomerExcludingAssessedTax: [fy(2025, 400e9)], NetIncomeLoss: [fy(2025, 60e9)] };
+    expect(await lib.getFundamentals("TAGS")).toMatchObject({ fiscalYear: 2025, revenue: 400e9 });
+  });
+
+  it("doesn't take a register that is down for a company that isn't listed", async () => {
+    vi.useFakeTimers();
+    tags = { company_tickers: "down", NetIncomeLoss: [fy(2025, 60e9)] };
+    expect(await lib.getFundamentals("TAGS")).toBeNull();
+    delete tags.company_tickers;
+    vi.advanceTimersByTime(60_000);
+    expect(await lib.getFundamentals("TAGS")).toMatchObject({ netIncome: 60e9 });
+  });
 });
 
 describe("a split since the last filing", () => {
