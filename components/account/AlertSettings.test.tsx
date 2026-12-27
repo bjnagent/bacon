@@ -11,8 +11,10 @@ const settings = {
   timezone: null, onboarded_at: null, updated_at: null,
 };
 
+const site = vi.hoisted(() => ({ APP_STORE_URL: "", emailReady: true }));
+vi.mock("@/components/marketing/site", () => site);
 vi.mock("@/lib/clientCache", () => ({
-  cachedJson: () => Promise.resolve({ settings }),
+  cachedJson: () => Promise.resolve({ settings, emailReady: site.emailReady }),
   invalidate: vi.fn(),
 }));
 const openPaywall = vi.fn();
@@ -42,6 +44,7 @@ const sw = (name: string) => screen.findByRole("switch", { name }) as Promise<HT
 beforeEach(() => {
   openPaywall.mockReset();
   toastError.mockReset();
+  Object.assign(site, { APP_STORE_URL: "", emailReady: true });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -95,11 +98,22 @@ describe("AlertSettings", () => {
     expect(openPaywall).toHaveBeenCalledWith(expect.objectContaining({ reason: "feature", feature: "kill_watch", suggested: "pro" }));
   });
 
-  it("explains notifications on the web instead of showing a switch", async () => {
+  it("offers no email and no push alerts while neither can be delivered", async () => {
+    site.emailReady = false;
+    vi.stubGlobal("fetch", vi.fn());
+    renderWith(null);
+    await sw("Daily personal brief");
+    expect(screen.queryByText("Morning email")).toBeNull();
+    expect(screen.queryByText("Push notifications")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/iPhone|price/);
+  });
+
+  it("points to the iPhone app for push on the web, without a switch", async () => {
+    site.APP_STORE_URL = "https://apps.apple.com/app/x";
     vi.stubGlobal("fetch", vi.fn());
     renderWith(null);
     await sw("Daily personal brief");
     expect(screen.queryByRole("switch", { name: "Push notifications" })).toBeNull();
-    expect(screen.getByText(/iOS app/)).toBeTruthy();
+    expect(screen.getByText(/iPhone app/)).toBeTruthy();
   });
 });

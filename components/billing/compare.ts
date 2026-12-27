@@ -8,6 +8,7 @@ import {
 } from "@/lib/plans";
 import type { PaywallRequest } from "@/lib/client/paywall";
 import { METER_PLAIN } from "@/components/account/plan";
+import { APP_STORE_URL } from "@/components/marketing/site";
 
 export type PaidPlan = Exclude<PlanId, "free">;
 export const OFFERS = PLAN_ORDER.filter((p): p is PaidPlan => p !== "free");
@@ -16,10 +17,10 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const FEATURE_PLAIN: Record<Feature, string> = {
   house_brief: "The same brief for every reader.",
-  personal_brief: "Written overnight from the names and themes you follow.",
+  personal_brief: "Written every day from the names and themes you follow.",
   kill_watch: "Checks every day whether the thing that would kill an idea has happened.",
   email_brief: "Your brief in your inbox.",
-  push_alerts: "On your iPhone, when an idea breaks or a price you set is reached.",
+  push_alerts: "On your iPhone, when your brief is ready or an idea breaks.",
   debate: "The best case for an idea and the best case against it.",
   personas: "One idea, seen by different kinds of investor.",
   redteam: "A deliberate attempt to break an idea.",
@@ -49,8 +50,14 @@ export function headline(req: PaywallRequest, current: PlanId, locale?: string):
     return { title: `You've used this month's ${used}`, body: `You get more ${req.resetsAt ? `on ${start}` : start}.${more}` };
   }
   if (req.reason === "limit" && req.error) return { title: req.error, body: "A bigger plan has room for more." };
-  return { title: "Get a brief written for you", body: "Paid plans write the morning brief around what you follow, and let you ask for more each month." };
+  return { title: "Get a brief written for you", body: "Paid plans write the daily brief around what you follow, and let you ask for more each month." };
 }
+
+/**
+ * Features to list. Push needs the iPhone app. Whether email is set up is only
+ * known on the server, so /pricing can list it and this sheet doesn't.
+ */
+const listed = () => (Object.keys(FEATURE_LABEL) as Feature[]).filter((f) => f !== "email_brief" && (f !== "push_alerts" || !!APP_STORE_URL));
 
 export interface CompareRow { key: Meter | Feature | "names" | "themes"; label: string; help: string; cells: Record<PaidPlan, number | boolean> }
 
@@ -62,8 +69,8 @@ export function compareRows(req: PaywallRequest): CompareRow[] {
   const rows: CompareRow[] = [
     ...(Object.keys(METER_LABEL) as Meter[]).map((m) => ({ key: m, label: cap(METER_LABEL[m].many), help: METER_PLAIN[m], cells: across((p) => PLANS[p].limits[m]) })),
     { key: "names", label: "Names you follow", help: "Stocks, funds, currencies and commodities.", cells: across((p) => PLANS[p].watchlistMax) },
-    { key: "themes", label: "Themes", help: "Topics Bacon reads up on overnight.", cells: across((p) => PLANS[p].themesMax) },
-    ...(Object.keys(FEATURE_LABEL) as Feature[]).filter((f) => !inEvery(f) && OFFERS.some((p) => planHas(p, f))).map(feature),
+    { key: "themes", label: "Themes", help: "Topics Bacon reads up on every day.", cells: across((p) => PLANS[p].themesMax) },
+    ...listed().filter((f) => !inEvery(f) && OFFERS.some((p) => planHas(p, f))).map(feature),
   ];
   const asked = req.reason === "feature" ? req.feature : req.reason === "limit" ? req.meter : undefined;
   if (!asked) return rows;
@@ -77,7 +84,7 @@ const inEvery = (f: Feature) => OFFERS.every((p) => planHas(p, f));
 
 /** What both paid plans add to Free, minus anything the table already shows. */
 export function sharedFeatures(req: PaywallRequest): { key: Feature; label: string; help: string }[] {
-  return (Object.keys(FEATURE_LABEL) as Feature[])
+  return listed()
     .filter((f) => inEvery(f) && !planHas("free", f) && !(req.reason === "feature" && req.feature === f))
     .map((f) => ({ key: f, label: FEATURE_LABEL[f], help: FEATURE_PLAIN[f] }));
 }

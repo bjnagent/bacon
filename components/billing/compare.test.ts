@@ -1,6 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { FEATURE_LABEL, METER_LABEL, PLANS, type Feature, type Meter } from "@/lib/plans";
 import { compareRows, headline, sharedFeatures, suggestedPlan } from "./compare";
+
+const site = vi.hoisted(() => ({ APP_STORE_URL: "" }));
+vi.mock("@/components/marketing/site", () => site);
+afterEach(() => { site.APP_STORE_URL = ""; });
 
 describe("suggestedPlan", () => {
   it("marks what was asked for, or Pro", () => {
@@ -57,8 +61,17 @@ describe("compareRows", () => {
     expect(shared[0]).toMatchObject({ key: "kill_watch", cells: { pro: true, desk: true } });
     expect(sharedFeatures({ reason: "feature", feature: "kill_watch" }).map((f) => f.key)).not.toContain("kill_watch");
   });
-  it("shows every paid feature exactly once, in the table or the shared list", () => {
-    const seen = [...compareRows({}).map((r) => r.key), ...sharedFeatures({}).map((f) => f.key)];
-    for (const f of PLANS.desk.features) expect(seen.filter((k) => k === f)).toHaveLength(f === "house_brief" ? 0 : 1);
+  const seen = () => [...compareRows({}).map((r) => r.key), ...sharedFeatures({}).map((f) => f.key)];
+  it("shows every paid feature a member gets exactly once, in the table or the shared list", () => {
+    const left = ["house_brief", "email_brief", "push_alerts"];
+    for (const f of PLANS.desk.features) expect(seen().filter((k) => k === f)).toHaveLength(left.includes(f) ? 0 : 1);
+  });
+  it("lists push alerts only once there is an app to get them in", () => {
+    expect(seen()).not.toContain("push_alerts");
+    site.APP_STORE_URL = "https://apps.apple.com/app/x";
+    expect(seen()).toContain("push_alerts");
+  });
+  it("never offers an alert on a price, which Bacon doesn't have", () => {
+    for (const feature of Object.keys(FEATURE_LABEL) as Feature[]) expect(headline({ reason: "feature", feature }, "free").body).not.toMatch(/price you set/);
   });
 });

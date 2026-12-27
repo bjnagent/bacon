@@ -8,6 +8,7 @@ import { apiFetch, ApiError, useApi } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
 import { invalidate } from "@/lib/clientCache";
 import { PLANS, cheapestPlanWith, type Feature } from "@/lib/plans";
+import { APP_STORE_URL } from "@/components/marketing/site";
 import { normalizeSettings, voicesPreview, type Settings, type SettingsPatch } from "./settings";
 import { useIsNative } from "./useNative";
 import VoicesSheet from "./VoicesSheet";
@@ -36,7 +37,7 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
 }) {
   const app = useApp();
   const native = useIsNative();
-  const { data, error, loading, refresh, setData } = useApi<{ settings: Settings }>("/api/settings", 60_000);
+  const { data, error, loading, refresh, setData } = useApi<{ settings: Settings; emailReady?: boolean }>("/api/settings", 60_000);
   const settings = data?.settings ? normalizeSettings(data.settings as unknown as Record<string, unknown>) : null;
 
   /**
@@ -50,7 +51,7 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
   const save = async (patch: SettingsPatch, what: string): Promise<boolean> => {
     if (!settings) return false;
     const mine = pending.begin(patch, settings);
-    setData((d) => (d ? { settings: { ...d.settings, ...patch } } : d));
+    setData((d) => (d ? { ...d, settings: { ...d.settings, ...patch } } : d));
     try {
       await apiFetch("/api/settings", { method: "PATCH", body: patch });
       pending.succeed(patch, mine);
@@ -59,7 +60,7 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
       return true;
     } catch (err) {
       const rollback = pending.fail(mine);
-      if (Object.keys(rollback).length) setData((d) => (d ? { settings: { ...d.settings, ...rollback } } : d));
+      if (Object.keys(rollback).length) setData((d) => (d ? { ...d, settings: { ...d.settings, ...rollback } } : d));
       // A 402 has already opened the paywall for the right feature; a toast on top would be noise.
       if (!(err instanceof ApiError && err.isUpgrade)) {
         const msg = err instanceof ApiError && err.code === "offline" ? "You're offline, so that change wasn't saved." : `Couldn't save ${what}. Please try again.`;
@@ -110,24 +111,25 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
       <>
         {toggleRow({
           feature: "personal_brief", title: "Daily personal brief",
-          sub: "Written overnight from the names and themes you follow.",
+          sub: "Written every day from the names and themes you follow.",
           checked: briefOn, patch: (v) => ({ scout_interval_minutes: v ? 1440 : 0 }), what: "the daily brief",
         })}
         {toggleRow({
           feature: "kill_watch", title: "Alerts when an idea breaks",
-          sub: "Each idea says what would prove it wrong. Bacon checks for that every day.",
+          sub: "Each idea says what would prove it wrong. Bacon checks for that every day and tells you on Today.",
           checked: settings.watch_enabled, patch: (v) => ({ watch_enabled: v }), what: "idea alerts",
         })}
-        {toggleRow({
+        {/* No switch for an email that can't be sent. */}
+        {data?.emailReady && toggleRow({
           feature: "email_brief", title: "Morning email",
           // The email carries the personal brief; without it there is nothing to send.
-          sub: briefOn || locked("personal_brief") ? "Your brief in your inbox each morning." : "Turn on the daily brief to get it by email.",
+          sub: briefOn || locked("personal_brief") ? "Your brief in your inbox every day, and a note if an idea breaks." : "Turn on the daily brief to get it by email.",
           checked: settings.brief_email_enabled, patch: (v) => ({ brief_email_enabled: v }), what: "morning email",
         })}
         {native
           ? toggleRow({
             title: "Push notifications",
-            sub: "Your brief, broken ideas and price levels you set.",
+            sub: "When your brief is ready, and when an idea breaks.",
             checked: settings.push_enabled, patch: (v) => ({ push_enabled: v }), what: "notifications",
             // Turning push ON is the moment to ask iOS — never at launch. The
             // preference only means something once the device is registered.
@@ -145,7 +147,7 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
               return false;
             },
           })
-          : <Row title="Notifications" sub="Alerts come by email here, and as push notifications in the iOS app." />}
+          : APP_STORE_URL && <Row title="Push notifications" sub="Turn these on in the iPhone app." />}
         {locked("personal_brief")
           ? <Row title="Voices you follow" sub="People on X whose calls your brief checks." chevron trailing={lockBadge("personal_brief")} onClick={() => unlock("personal_brief")} />
           : (

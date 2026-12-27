@@ -4,7 +4,7 @@ import { ClosingLine, MarketingShell } from "@/components/marketing/SiteChrome";
 import { Faq, type FaqEntry } from "@/components/marketing/Faq";
 import { IntervalSwitch } from "@/components/marketing/IntervalSwitch";
 import { METERS, METER_HELP, PlanTable } from "@/components/marketing/PlanTable";
-import { CONTACT_EMAIL, REFUND_WINDOW_DAYS } from "@/components/marketing/site";
+import { APP_STORE_URL, CONTACT_EMAIL, REFUND_WINDOW_DAYS } from "@/components/marketing/site";
 import { METER_LABEL, PLANS, PLAN_ORDER, TRIAL_DAYS, annualSavingPct, formatPrice, limitsFor } from "@/lib/plans";
 import m from "@/components/marketing/Marketing.module.css";
 import s from "@/components/marketing/Pricing.module.css";
@@ -12,7 +12,8 @@ import s from "@/components/marketing/Pricing.module.css";
 // Public pricing. Every price, allowance and feature row is read from
 // lib/plans, the same catalog the paywall shows and the server enforces, so
 // this page cannot drift from what people are actually charged or allowed.
-// Static: prerendered once; the monthly/yearly switch is a tiny client island.
+// Static: prerendered once, so the lines about email and the iPhone app follow the
+// environment it was built with; the monthly/yearly switch is a tiny client island.
 
 const priceLine = PLAN_ORDER.filter((p) => PLANS[p].price.monthly > 0)
   .map((p) => `${PLANS[p].name} ${formatPrice(PLANS[p].price.monthly)} a month`).join(", ");
@@ -51,7 +52,7 @@ const FAQ: FaqEntry[] = [
         {METERS.map((k) => (
           <li key={k}><strong>{cap(METER_LABEL[k].one)}:</strong> {METER_HELP[k]}</li>
         ))}
-        <li>The briefs built overnight, the house brief and the public record never count against an allowance.</li>
+        <li>Your daily brief, the house brief and the public record never count against an allowance.</li>
       </ul>
     ),
   },
@@ -74,7 +75,8 @@ const FAQ: FaqEntry[] = [
       </p>
     ),
   },
-  {
+  // Only once there is an app to subscribe in.
+  ...(APP_STORE_URL ? [{
     q: "What’s the difference between the App Store and the web?",
     a: (
       <p>
@@ -84,14 +86,15 @@ const FAQ: FaqEntry[] = [
         currency by Apple, so they can differ slightly from the US-dollar web price.
       </p>
     ),
-  },
+  }] : []),
   {
     q: "How do I cancel?",
     a: (
       <p>
-        Any time, in a couple of taps. On the web, open Account, then Plan. If you subscribed through the App Store, open
-        Settings on your iPhone, tap your name, then Subscriptions. You keep your plan until the end of the period
-        you&apos;ve paid for, then move to Free.
+        Any time, in a couple of taps. {APP_STORE_URL
+          ? "On the web, open Account, then Plan. If you subscribed through the App Store, open Settings on your iPhone, tap your name, then Subscriptions."
+          : "Open Account, then Plan."}{" "}
+        You keep your plan until the end of the period you&apos;ve paid for, then move to Free.
       </p>
     ),
   },
@@ -100,14 +103,16 @@ const FAQ: FaqEntry[] = [
     a: (
       <>
         <p>
-          <strong>Web (Stripe):</strong> if it isn&apos;t for you, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
+          {APP_STORE_URL && <strong>Bought on the web: </strong>}If it isn&apos;t for you, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
           within {REFUND_WINDOW_DAYS} days of your first payment for a plan and we&apos;ll refund it in full. After that,
           payments aren&apos;t refundable except where the law requires, but cancelling stops the next renewal.
         </p>
-        <p>
-          <strong>App Store:</strong> Apple handles refunds for purchases made in the iPhone app. Request one at
-          reportaproblem.apple.com.
-        </p>
+        {APP_STORE_URL && (
+          <p>
+            <strong>Bought in the iPhone app: </strong>Apple handles refunds for these. Request one at
+            reportaproblem.apple.com.
+          </p>
+        )}
       </>
     ),
   },
@@ -143,7 +148,7 @@ export default function PricingPage() {
       <Faq title="Billing questions" items={FAQ} />
 
       <ClosingLine title={`Try Pro free for ${TRIAL_DAYS} days`}>
-        No card. If it doesn&apos;t earn a place in your morning, you stay on Free.
+        No card. If it doesn&apos;t earn a place in your day, you stay on Free.
       </ClosingLine>
     </MarketingShell>
   );
