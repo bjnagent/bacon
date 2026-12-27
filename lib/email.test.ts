@@ -76,6 +76,7 @@ describe("killEmail", () => {
 describe("sending", () => {
   it("is bounded in time and never throws", async () => {
     vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("BRIEF_EMAIL_FROM", "Bacon <brief@example.com>");
     vi.resetModules();
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
       expect(init.signal).toBeInstanceOf(AbortSignal);
