@@ -29,6 +29,9 @@ describe("opportunityBriefPrompt", () => {
     expect(advice).toContain("BUY | SELL | TRIM | HOLD");
     for (const p of [research, advice]) expect(p).toMatch(/yen to strengthen, USD\/JPY falls/);
   });
+  it("asks for a wrong-if anyone can check", () => {
+    for (const p of [research, advice]) expect(p).toMatch(/^kill: .*ONE thing a stranger could look up/m);
+  });
   it("states the name limit the screen is built around", () => { expect(research).toContain(`${MAX_NAME} characters at most`); });
   it("carries the date and standing-idea rules in both modes", () => {
     for (const p of [research, advice]) {
