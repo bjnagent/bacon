@@ -15,6 +15,7 @@ export const maxDuration = 300;
 // instead of waiting on an external source. Idempotent: a series that already
 // holds the last completed session is not fetched again.
 const MAX_SYMBOLS = 100;
+const MAX_PER_ACCOUNT = 10;
 
 export async function GET(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -22,17 +23,34 @@ export async function GET(req: Request) {
 
   // First in, so the cap can never push out what every screen shows.
   const symbols = new Set<string>(["SPY", ...TAPE_SYMBOLS, ...LEVEL_SYMBOLS]);
-  const add = (ticker: string, name: string, cls: string) => { const ins = resolveInstrument(ticker, name, cls); if (ins) symbols.add(ins.priced); };
+  /** Adds what one source holds, a few names per account so no one account can use up the run. */
+  const adder = () => {
+    const taken = new Map<string, number>();
+    return (user: string, o: { ticker?: string; name?: string; cls?: string } | null) => {
+      if ((taken.get(user) ?? 0) >= MAX_PER_ACCOUNT) return;
+      try {
+        const ins = resolveInstrument(o?.ticker, o?.name, o?.cls);
+        if (!ins || symbols.has(ins.priced)) return;
+        symbols.add(ins.priced);
+        taken.set(user, (taken.get(user) ?? 0) + 1);
+      } catch { /* old JSON: one odd item can't cost the rest */ }
+    };
+  };
+  // Neither date may be ahead of now: "newest first" would put such rows in front of everyone's.
+  const now = new Date().toISOString();
   try {
-    const { data: briefs } = await admin.from("daily_briefs").select("items").order("brief_date", { ascending: false }).limit(60);
-    for (const b of briefs ?? []) for (const o of (Array.isArray(b.items) ? b.items : []) as StoredBriefItem[]) add(o.ticker, o.name, o.cls);
+    const add = adder();
+    const { data: briefs } = await admin.from("daily_briefs").select("user_id,items").lte("brief_date", now.slice(0, 10)).order("brief_date", { ascending: false }).limit(60);
+    for (const b of briefs ?? []) for (const o of (Array.isArray(b.items) ? b.items : []) as (StoredBriefItem | null)[]) add(b.user_id, o);
   } catch { /* briefs optional */ }
   try {
+    const add = adder();
     // Bounded: a full-table read of every user's watchlist, only to keep the
     // first hundred symbols, grows with the user base.
     // Bias to recently-touched names, which are the ones users will re-price.
-    const { data: wl } = await admin.from("watchlist").select("symbol,asset_class").order("last_scan_at", { ascending: false, nullsFirst: false }).limit(500);
-    for (const w of wl ?? []) add(w.symbol, "", w.asset_class);
+    const { data: wl } = await admin.from("watchlist").select("user_id,symbol,asset_class").or(`last_scan_at.is.null,last_scan_at.lte."${now}"`)
+      .order("last_scan_at", { ascending: false, nullsFirst: false }).limit(500);
+    for (const w of wl ?? []) add(w.user_id, { ticker: w.symbol, cls: w.asset_class });
   } catch { /* watchlist optional */ }
 
   const list = [...symbols].slice(0, MAX_SYMBOLS);

@@ -42,6 +42,7 @@ vi.mock("@/lib/snapshot", () => ({
 
 import { GET as sweep } from "./sweep/route";
 import { GET as watch } from "./watch/route";
+import { GET as warm } from "./warm-prices/route";
 import { pricesForEmail } from "./_lib/briefEmail";
 
 const PRO = "11111111-1111-4111-8111-111111111111";
@@ -603,5 +604,45 @@ describe("GET /api/cron/watch", () => {
   it("prunes the billing-event ledger past its retention", async () => {
     await run(watch);
     expect(db.rows("billing_events").map((r) => r.id)).toEqual(["evt_new"]);
+  });
+});
+
+describe("GET /api/cron/warm-prices", () => {
+  const code = (prefix: string, n: number) => `${prefix}${String.fromCharCode(65 + Math.floor(n / 26), 65 + (n % 26))}`;
+  const today = () => ago(0).slice(0, 10);
+  const row = (user_id: string, brief_date: string, items: unknown): Row => ({ user_id, brief_date, items });
+  const named = (ticker: string) => ({ name: ticker, ticker, cls: "Equity / Stock" });
+  const warmed = () => m.getCachedSeriesMany.mock.calls[0][1] as string[];
+  beforeEach(() => { db.tables.watchlist = []; });
+
+  it("keeps the CRON_SECRET guard", async () => {
+    expect((await run(warm, "Bearer nope")).status).toBe(401);
+    expect(m.getCachedSeriesMany).not.toHaveBeenCalled();
+  });
+
+  it("isn't stopped by a brief it can't read", async () => {
+    db.tables.daily_briefs = [row(PRO, today(), [null, 7, { ticker: 7, name: {} }, named("CCJ")]), row(HOUSE, ago(DAY).slice(0, 10), [named("NKE")])];
+    await run(warm);
+    expect(warmed()).toEqual(expect.arrayContaining(["CCJ", "NKE"]));
+  });
+
+  it("leaves room for everyone, whatever one account's rows hold", async () => {
+    const many = Array.from({ length: 120 }, (_, n) => n);
+    db.tables.daily_briefs = [
+      ...many.slice(0, 60).map((n) => row(FREE, `2099-01-${String(1 + (n % 28)).padStart(2, "0")}`, [named(code("Q", n))])),
+      row(FREE, today(), many.map((n) => named(code("Z", n)))),
+      row(HOUSE, ago(DAY).slice(0, 10), [named("NKE")]),
+    ];
+    db.tables.watchlist = [
+      ...many.map((n) => ({ user_id: FREE, symbol: code("Y", n), asset_class: "Equity / Stock", last_scan_at: ago(1_000) })),
+      { user_id: TRIAL, symbol: "FAKE", asset_class: "Equity / Stock", last_scan_at: ahead(DAY) },
+      { user_id: PRO, symbol: "CCJ", asset_class: "Equity / Stock", last_scan_at: ago(DAY) },
+      { user_id: PRO, symbol: "EQT", asset_class: "Equity / Stock", last_scan_at: null },   // followed since the last check
+    ];
+    await run(warm);
+    expect(warmed()).toEqual(expect.arrayContaining(["NKE", "CCJ", "EQT"]));
+    expect(warmed().filter((s) => /^Q[A-Z]{2}$|^FAKE$/.test(s))).toEqual([]);
+    expect(warmed().filter((s) => /^Z[A-Z]{2}$/.test(s))).toHaveLength(10);
+    expect(warmed().filter((s) => /^Y[A-Z]{2}$/.test(s))).toHaveLength(10);
   });
 });

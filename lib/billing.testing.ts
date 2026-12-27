@@ -1,8 +1,8 @@
 // TEST SUPPORT ONLY — never imported by app code.
 //
 // A small in-memory stand-in for the supabase-js query builder: enough of
-// from()/select/insert/upsert/update/delete/eq/is/gt/gte/lt/lte/limit/range/order/
-// maybeSingle and rpc() to run the billing and cron I/O against, with Postgres'
+// from()/select/insert/upsert/update/delete/eq/is/gt/gte/lt/lte/or/limit/range/
+// order/maybeSingle and rpc() to run the billing and cron I/O against, with Postgres'
 // unique (23505) and foreign-key (23503) errors where the real tables would raise
 // them. Like Supabase, it answers with at most 1,000 rows and doesn't say so.
 // A mutation followed by .select() returns the affected rows, as PostgREST does.
@@ -64,6 +64,15 @@ class FakeQuery implements PromiseLike<FakeResult> {
   gte(c: string, v: unknown) { this.filters.push((r) => r[c] != null && String(r[c]) >= String(v)); return this; }
   lt(c: string, v: unknown) { this.filters.push((r) => String(r[c]) < String(v)); return this; }
   lte(c: string, v: unknown) { this.filters.push((r) => r[c] != null && String(r[c]) <= String(v)); return this; }
+  /** The two forms the crons use: "a.is.null,a.lte.x". */
+  or(either: string) {
+    const tests = either.split(",").map((t) => {
+      const [, c, op, v] = /^(\w+)\.(is|lte)\."?([^"]*)"?$/.exec(t)!;
+      return (r: Row) => (op === "is" ? r[c] == null : r[c] != null && String(r[c]) <= v);
+    });
+    this.filters.push((r) => tests.some((t) => t(r)));
+    return this;
+  }
   limit(n: number) { this.span = [0, Math.min(n, MAX_ROWS)]; return this; }
   range(from: number, to: number) { this.span = [from, Math.min(to + 1, from + MAX_ROWS)]; return this; }
   order(c: string, o?: { ascending?: boolean }) {
