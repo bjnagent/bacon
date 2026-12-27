@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { SUPPORT_EMAIL } from "./constants";
 import DeleteAccountSheet from "./DeleteAccountSheet";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -37,7 +38,7 @@ describe("DeleteAccountSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete my account" }));
 
     expect(await screen.findByText(/couldn't cancel your subscription/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "support@bacon.app" }).getAttribute("href")).toMatch(/^mailto:/);
+    expect(screen.getByRole("link", { name: SUPPORT_EMAIL }).getAttribute("href")).toMatch(/^mailto:/);
     expect(assign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(assign).toHaveBeenCalledWith("/welcome?deleted=1");
