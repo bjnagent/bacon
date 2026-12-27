@@ -7,7 +7,7 @@ import { companyNamer } from "@/lib/companyNames";
 import { analysisPrompt } from "@/lib/prompts";
 import { getMacroSnapshot } from "@/lib/macro";
 import { getMovingAverages, cleanTicker } from "@/lib/market";
-import { getFundamentals, deriveValuation, formatFundamentals } from "@/lib/fundamentals";
+import { getFundamentals, deriveValuation, formatFundamentals, nameKey } from "@/lib/fundamentals";
 import { communityPulse } from "@/lib/grok";
 import { parseBriefing } from "@/lib/parsers";
 import { recordCalls, parseVerdictCall, getCalibrationMemo, getInstrumentMemo } from "@/lib/calls";
@@ -105,7 +105,8 @@ export async function POST(req: Request) {
   if (!resolved.verified && !looksLikeName(asset)) return fail(400, NOT_A_NAME, { code: "bad_request" });
   // What to call it from here on. Once the listing is known the typed text has
   // done its job: a remark typed after the ticker must not steer the report.
-  const listedAs = resolved.verified ? (await companyNamer())(resolved.symbol, cls) ?? (resolved.how === "name" ? asset : null) : null;
+  // (nameKey is the part of a typed name that was matched.)
+  const listedAs = resolved.verified ? (await companyNamer())(resolved.symbol, cls) ?? (resolved.how === "name" ? nameKey(asset) : null) : null;
   const subject = !resolved.verified ? asset : listedAs ? `${listedAs} (${symbol})` : symbol;
 
   // 1b. ...and by the resolved key, when it differs ("Nike" → NKE).

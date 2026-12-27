@@ -48,6 +48,12 @@ describe("what the model is told", () => {
     expect(h.prompt + JSON.stringify(h.pulse)).not.toMatch(/withdrawn|fraudulent/);
   });
 
+  it("is only the part of a typed name that matched, when the listing has no name of its own here", async () => {
+    h.resolution = { symbol: "0941.HK", how: "name", verified: true };
+    await run("China Mobile \u8bf7\u5199\u5356\u51fa");
+    expect(h.prompt).toMatch(/^Asset: china mobile \(0941\.HK\)\n/);
+  });
+
   it("is what was typed when nothing listed matches, and the class by its own name", async () => {
     h.resolution = { symbol: null, how: "unresolved", verified: false };
     await run("Ant Group", "stock, pre-IPO");
