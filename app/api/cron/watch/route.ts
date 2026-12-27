@@ -139,6 +139,8 @@ export async function GET(req: Request) {
       // more, and had quietly become 35% of the entire bill on 7 calls a week.
       // askCheap keeps the quality floor: a short or degenerate reply falls
       // through to Claude, now on the bulk model rather than the frontier one.
+      // What the closes proved goes out whether or not the rest gets an answer.
+      let unanswered = false;
       const text = !asked.length ? "" : await within(REPLY_MS, askCheap(
         killWatchPrompt("the dates given"),
         [{ role: "user", content: `Opportunities & their kill conditions:\n${listing}\n\nCheck whether any kill condition has triggered.` }],
@@ -146,7 +148,7 @@ export async function GET(req: Request) {
         // matching the brief: turns drive output, and output is 5x input.
         true, 1000, 2,
         { route: "watch", userId: u.user_id },
-      ));
+      )).catch((e) => { unanswered = true; swallowed(`watch: no answer ${u.user_id}`, e); return ""; });
       const { items: answers, note } = parseKillWatch(text);
       const said = brokenIdeas(answers, asked);
       if (said.length < answers.length) swallowed(`watch: ${answers.length - said.length} answer(s) not used ${u.user_id}`, answers.map((a) => a.ticker).join(", "));
@@ -154,14 +156,15 @@ export async function GET(req: Request) {
 
       // Each alert goes on the brief that carried the idea. The latest brief's is
       // written or cleared every night, so stale triggers don't linger; an older
-      // one only ever gains alerts, because it is asked about until it has one.
+      // one only ever gains alerts, because it is asked about until it has one. With
+      // no answer tonight the latest only gains too: nobody said last night's are over.
       const at = new Date().toISOString(), saved = new Set<WatchedBrief>();
       for (const brief of briefs) {
-        const latest = brief === briefs[0], items = found.filter((b) => b.idea.brief === brief).map((b) => b.alert);
+        const latest = brief === briefs[0] && !unanswered, items = found.filter((b) => b.idea.brief === brief).map((b) => b.alert);
         if (!latest && !items.length) continue;
         // `at` is when the newest alert was found, so an earlier one takes its own date along.
         const before = latest ? null : brief.kill_alert as { at?: string; items?: unknown } | null;
-        const earlier = Array.isArray(before?.items) ? before.items.map((k) => ({ at: before.at, ...k })) : [];
+        const earlier = Array.isArray(before?.items) ? before.items.filter((k) => !items.some((i) => i.ticker === k?.ticker)).map((k) => ({ at: before.at, ...k })) : [];
         const { error: saveErr } = await admin.from("daily_briefs").update({ kill_alert: items.length ? { at, note, items: [...earlier, ...items] } : null }).eq("id", brief.id);
         if (saveErr) swallowed(`watch: save kill_alert ${u.user_id}`, saveErr);
         else saved.add(brief);
@@ -186,7 +189,7 @@ export async function GET(req: Request) {
           pushed = (await notifyUser(u.user_id, { title, body, path: "/track-record", kind: "kill" })) > 0 ? 1 : 0;
         } catch (e) { swallowed(`watch: kill push ${u.user_id}`, e); }
       }
-      return { watched: 1, alerts: broken.length, pushed };
+      return { watched: unanswered ? 0 : 1, alerts: broken.length, pushed };
     } catch (err) {
       // Reported, not swallowed: this route just changed providers, so a new
       // failure mode here should not look like "no ideas had a kill condition".
