@@ -102,6 +102,8 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   const watchApi = useApi<{ items: Partial<WatchRow>[] }>(mine && !idea ? "/api/watchlist" : null, 30_000);
   const watch = watchApi.data?.items?.find((w) => isSame(id, w.symbol, w.asset_class)) ?? null;
   const older = phase === "none" ? runsFor(runsApi.data?.items, id)[0] ?? null : null;
+  // Whether the report section has one, now or from before; null until that is known.
+  const reported = phase === "checking" || (phase === "none" && runsApi.loading && !runsApi.data) ? null : phase !== "none" || !!older;
 
   // ---- prices ------------------------------------------------------------------------
   const hasCalls = calls.length > 0;
@@ -186,8 +188,8 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
 
       <Saying
         idea={idea} briefDate={brief?.briefDate ?? null} now={now} watch={watch} series={series} name={said}
-        reported={phase !== "none" && phase !== "checking"}
-        loading={(briefApi.loading && !briefApi.data) || (!!mine && watchApi.loading && !watchApi.data) || phase === "checking"}
+        reported={reported}
+        loading={(briefApi.loading && !briefApi.data) || (!!mine && watchApi.loading && !watchApi.data)}
         onBrief={() => app.navigate(paths.today())}
         calls={hasCalls ? (
           <PastCalls

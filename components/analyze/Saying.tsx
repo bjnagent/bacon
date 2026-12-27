@@ -85,15 +85,16 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
   loading: boolean;
   /** As it reads mid-sentence: "Copper", "the S&P 500". */
   name: string;
-  /** The full report below is written, being written, or saying why it isn’t. */
-  reported: boolean;
+  /** The report below is there, on its way or saying why it isn’t. Null until that is known. */
+  reported: boolean | null;
   /** The table of past calls, when there are any. */
   calls?: ReactNode;
   onBrief: () => void;
 }) {
   const title = "What Bacon says";
   const read = watch?.lean ? watch : null;
-  if (loading && !idea) return <Said title={title} calls={calls}><Skeleton lines={3} style={{ maxWidth: 520 }} /></Said>;
+  const waiting = <Said title={title} calls={calls}><Skeleton lines={3} style={{ maxWidth: 520 }} /></Said>;
+  if (loading && !idea) return waiting;
   if (idea) {
     const from = sinceLabel(briefDate ?? "", now);
     return (
@@ -127,7 +128,7 @@ export default function Saying({ idea, briefDate, now, watch, series, loading, n
       </Said>
     );
   }
-  if (reported && !calls) return null;
+  if (!calls && reported !== false) return reported ? null : waiting;
   return (
     <Said title={title} calls={calls} sub={calls && briefDate ? `Latest brief, ${shortDate(briefDate)}` : undefined}>
       <p className={s.none}>
