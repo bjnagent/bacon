@@ -39,36 +39,46 @@ export interface NewCall {
 // A percentage or a range of them: "+12%", "−10%", "+15-20%", "10% to 15%". A
 // hyphen between two numbers is a range; before the first it is a minus.
 const PCT = /(?<![\d.])(?:(?<![\w%)])([-+−–]))?(\d+(?:\.\d+)?)\s*%?\s*(?:(-|–|—|to)\s*([-+−]?)\s*(\d+(?:\.\d+)?)\s*)?%/;
+/** A fall put in words: "down 10-15%", "5% downside". */
+const FALL_BEFORE = /\b(?:down|falls?|drops?|declines?|lower)(?: (?:by|of|about))* ?$/i, FALL_AFTER = /^ ?(?:down(?:side)?|falls?|drops?|declines?|lower)\b/i;
+/** A price or a range of them: "$160", "$1.2M", "$150-170", "$150 to $170". After a spaced dash the second needs its own $: "$160 — 12 months". */
+const PRICE = /\$\s?(\d[\d,]*(?:\.\d+)?)([a-z]*)(?:(?:[-–]|\s*(?:[-–—]\s*\$|to\s+\$?)\s?)(\d[\d,]*(?:\.\d+)?)(?![\d.,]*\s?%)([a-z]*))?/i;
+/** As much of a target as is stored, and so as much as is read. */
+const TARGET_CHARS = 300;
 const withSign = (sign: string | undefined, n: string) => (sign && sign !== "+" ? -Number(n) : Number(n));
 
 // Pull the base-case number out of a free-text target line.
 // "base $160" / "$160 base est." → {base:160, kind:'price'}; "base +12%" → pct.
 // Prefer the "base …" clause (bounded by the bear/bull clauses, NOT by commas —
 // numbers like $1,450 carry commas); fall back to the first number anywhere.
-export function parseTargets(text: string | null | undefined): { base: number; kind: "price" | "pct" } | null {
-  if (!text) return null;
+export function parseTargets(target: string | null | undefined): { base: number; kind: "price" | "pct" } | null {
+  if (!target) return null;
+  const text = target.slice(0, TARGET_CHARS);
   const scan = (s: string): { base: number; kind: "price" | "pct" } | null => {
     // Prefer an explicit $ PRICE over an incidental %: "base $160 (+12%)" is a
     // $160 price target, not a 12% target. Scale a magnitude suffix attached to
     // the number ($1.2M → 1_200_000) so it isn't read as 1.2.
-    const price = s.match(/\$\s?(\d[\d,]*(?:\.\d+)?)([a-z]*)/i);
+    const price = s.match(PRICE);
     if (price) {
-      const v = Number(price[1].replace(/,/g, ""));
-      const suf = price[2].toLowerCase();
-      const mult = /^(t|tn|trillion)$/.test(suf) ? 1e12
-        : /^(b|bn|billion)$/.test(suf) ? 1e9
-        : /^(m|mm|million)$/.test(suf) ? 1e6
-        : /^k$/.test(suf) ? 1e3 : 1;
-      if (Number.isFinite(v)) return { base: v * mult, kind: "price" };
+      const [, from, unit, to, unit2] = price;
+      const money = (n: string, suf: string) => Number(n.replace(/,/g, "")) * (/^(t|tn|trillion)$/i.test(suf) ? 1e12
+        : /^(b|bn|billion)$/i.test(suf) ? 1e9
+        : /^(m|mm|million)$/i.test(suf) ? 1e6
+        : /^k$/i.test(suf) ? 1e3 : 1);
+      const lo = money(from, unit || unit2), hi = to ? money(to, unit2 || unit) : lo;
+      return { base: hi > lo ? (lo + hi) / 2 : lo, kind: "price" };
     }
     const pct = s.match(PCT);
     if (!pct) return null;
-    const [, sign, from, dash, sign2, to] = pct, lo = withSign(sign, from);
+    const [all, said, from, dash, sign2, to] = pct, at = pct.index!, end = at + all.length;
+    const sign = said ?? (FALL_BEFORE.test(s.slice(0, at)) || FALL_AFTER.test(s.slice(end)) ? "-" : undefined);
+    const lo = withSign(sign, from);
     // A range is worth its middle. Joined by a dash its two ends share one sign: "−10-15%".
-    return { base: to ? (lo + withSign(sign2 || (dash !== "to" ? sign : ""), to)) / 2 : lo, kind: "pct" };
+    return { base: to ? (lo + withSign(sign2 || (dash !== "to" || !said ? sign : ""), to)) / 2 : lo, kind: "pct" };
   };
   const clause = text.match(/\bbase\b[\s\S]*?(?=bear|bull|;|$)/i)?.[0];
-  return (clause ? scan(clause) : null) ?? scan(text);
+  // With a bear case and no base case, the first number is the bear case: not a target.
+  return (clause ? scan(clause) : null) ?? (/\bbear\b/i.test(text) ? null : scan(text));
 }
 
 // Parse an analysis VERDICT block into a recordable call.
@@ -86,7 +96,7 @@ export const HORIZON_DAYS: Record<string, number> = { days: 30, weeks: 90, month
 const UNIT_DAYS: Record<string, number> = { day: 1, week: 7, wk: 7, month: 30, mo: 30, quarter: 90, year: 365, yr: 365 };
 const NUMBER_WORDS = ["a", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const COUNT = String.raw`\b(\d{1,3}(?:\.\d+)?|${NUMBER_WORDS.join("|")})\b\+?`;
-const STATED = new RegExp(String.raw`${COUNT}(?:\s*(?:-|–|—|to)\s*${COUNT})?[\s-]*(${Object.keys(UNIT_DAYS).join("|")})s?\b`);
+const STATED = new RegExp(String.raw`(?<!half )${COUNT}(?:\s*(?:-|–|—|to)\s*${COUNT})?[\s-]*(${Object.keys(UNIT_DAYS).join("|")})s?\b`);
 const countOf = (n: string) => (NUMBER_WORDS.includes(n) ? Math.max(1, NUMBER_WORDS.indexOf(n)) : Number(n));
 /**
  * How long a call gets. A stated range is taken at its word, to its far end:
@@ -162,7 +172,7 @@ export async function recordCalls(sb: SupabaseClient, userId: string, calls: New
       const row = {
         user_id: userId, source: c.source, instrument: c.instrument,
         action: callAction(c.action), conviction: c.conviction ?? null,
-        target_text: (c.targetText || "").slice(0, 300), target_base: t?.base ?? null, target_kind: t?.kind ?? null,
+        target_text: (c.targetText || "").slice(0, TARGET_CHARS), target_base: t?.base ?? null, target_kind: t?.kind ?? null,
         horizon_date: new Date(Date.now() + c.horizonDays * 86_400_000).toISOString().slice(0, 10),
         crowded: c.crowded ?? null,
         call_date: callDate,

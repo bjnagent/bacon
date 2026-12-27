@@ -4,7 +4,7 @@ import { callAction, expectedDirection, parseTargets, parseVerdictCall, horizonT
 describe("callAction / expectedDirection", () => {
   it.each([
     ["Buy — catalyst tonight", "buy"], ["  Accumulate · dips", "accumulate"], ["**Buy** · conviction 4/5", "buy"], ["Buy: tight supply", "buy"],
-    ["Buy, on weakness", "buy"], ["Accumulate.", "accumulate"], ["Buy/Accumulate — x", "buy"], ["__AVOID__", "avoid"], ["TRIM", "trim"], ["Hold", "hold"], ["“Sell” now", "sell"],
+    ["Buy, on weakness", "buy"], ["Accumulate.", "accumulate"], ["Buy/Accumulate — x", "buy"], ["__AVOID__", "avoid"], ["TRIM", "trim"], ["Hold", "hold"], ["“Sell” now", "sell"], ["**Strong Buy** — supply", "buy"],
     ["Wat", "watch"],   // one stored row was cut short
   ])("reads the call in %j", (said, want) => expect(callAction(said)).toBe(want));
   it.each(["", "Stay away", "Strong conviction", "Buyback story", "Verdict", "—", "123"])("finds no call in %j", (said) => expect(callAction(said)).toBeNull());
@@ -46,7 +46,21 @@ describe("parseTargets", () => {
   it.each([
     ["est. +15-20%", 17.5], ["10-15%", 12.5], ["+8–12% over 3-6 months", 10], ["10% to 15% est.", 12.5], ["+10% – +15%", 12.5],
     ["est. −10%", -10], ["est. -10%", -10], ["−10-15%", -12.5], ["-5 to -10%", -7.5], ["-5% to +5%", 0], ["12-18 months: +20%", 20], ["base - 12%", 12], ["+12% est., based on 8% growth", 12],
+    ["147, down 5%", -5], ["est. down 10-15%", -12.5], ["falls 8% to 12%", -10], ["5-10% downside", -7.5], ["+12% if oil falls 5%", 12],
   ])("reads the percentage in %j as %d", (said, base) => expect(parseTargets(said)).toEqual({ base, kind: "pct" }));
+  it.each([
+    ["$150-$170", 160], ["$150–170 est.", 160], ["base $150 to $170, bull $200", 160], ["$1.2-1.4M", 1_300_000], ["$900K-1.2M", 1_050_000],
+    ["$160—12-month view", 160], ["$160 — 200-day average", 160], ["$160-12% upside", 160], ["$200 in 12 months", 200],
+  ])("reads the price in %j as %d", (said, base) => expect(parseTargets(said)).toEqual({ base, kind: "price" }));
+  it("doesn't take the bear case for the target when the base case is missing", () => {
+    expect(parseTargets(`bear -8% if ${"rates rise and ".repeat(20)}; base +2% on steady demand`)).toBeNull();   // cut before the base case
+    expect(parseTargets("bear $120, bull $200")).toBeNull();
+  });
+  it("reads a very long text as quickly as a short one", () => {
+    const start = performance.now();
+    expect(parseTargets("1" + " ".repeat(100_000))).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
   it("returns null when no number exists", () => {
     expect(parseTargets("no view")).toBeNull();
     expect(parseTargets(undefined)).toBeNull();
@@ -94,7 +108,7 @@ describe("horizonToDays", () => {
   });
   it.each([
     ["1 year", 365], ["1-2 years", 365], ["2 quarters", 180], ["12+ months", 360], ["one month", 30], ["4-8 wks", 56], ["six to nine months", 270],
-    ["3-6 mo", 180], ["1.5 months", 45], ["a year", 365], ["a few weeks", 90], ["several years", 365], ["6 more weeks", 90], ["by 2027 year end", 180],
+    ["3-6 mo", 180], ["1.5 months", 45], ["a year", 365], ["half a year", 180], ["a few weeks", 90], ["several years", 365], ["6 more weeks", 90], ["by 2027 year end", 180],
   ])("reads %j", (said, days) => expect(horizonToDays(said)).toBe(days));
 });
 

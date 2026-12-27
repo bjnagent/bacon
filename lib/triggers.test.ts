@@ -25,7 +25,7 @@ describe("parseLevel", () => {
   });
 
   it("doesn't take a percentage or a period for a price, however it is written", () => {
-    for (const s of ["15 to 20% est.", "10 to 15% over 3 months", "15 % upside", "20 percent", "12 months: $200", "3 to 6 months: $200", "200 day average"]) expect(parseLevel(s), s).toBeNull();
+    for (const s of ["15 to 20% est.", "10 to 15% over 3 months", "15 % upside", "20 percent", "12 months: $200", "3 to 6 months: $200", "200 day average", "12 mo: $200", "6 wks", "15 pct"]) expect(parseLevel(s), s).toBeNull();
     expect(parseLevel("210 (+15%) est.")).toEqual({ lo: 210, hi: 210 });
     expect(parseLevel("210 most likely")).toEqual({ lo: 210, hi: 210 });
   });

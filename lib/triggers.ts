@@ -40,7 +40,7 @@ export function parseLevel(text: string | undefined | null): Band | null {
   // ("50-day moving average" → 50), or a PERCENTAGE ("12% above the range").
   // The last two can also stand after a space: "12 months: $200", "15 %".
   const rest = s.slice(m[0].length);
-  if (/^[A-Za-z%]/.test(rest) || /^[-–—][A-Za-z]/.test(rest) || /^\s+(?:%|per ?cent|(?:day|week|month|quarter|year)s?\b)/i.test(rest)) return null;
+  if (/^[A-Za-z%]/.test(rest) || /^[-–—][A-Za-z]/.test(rest) || /^\s+(?:%|per ?cent|pct\b|(?:day|week|wk|month|mo|quarter|year|yr)s?\b)/i.test(rest)) return null;
   const num = (v: string) => {
     const n = parseFloat(v.replace(/,/g, ""));
     return Number.isFinite(n) && n > 0 ? n : null;

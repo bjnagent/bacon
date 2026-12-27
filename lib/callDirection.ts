@@ -5,8 +5,8 @@ const CALLS = ["buy", "accumulate", "hold", "watch", "avoid", "sell", "trim"] as
 export type CallAction = (typeof CALLS)[number];
 
 // First word of the action line, whatever markdown or punctuation is around it.
-// "**Buy** — catalyst tonight" → "buy".
-const headOf = (action: string): string => (action || "").toLowerCase().match(/[a-z]+/)?.[0] ?? "";
+// "**Buy** — catalyst tonight" → "buy". A "strong buy" is a buy.
+const headOf = (action: string): string => (action || "").toLowerCase().match(/(?:strong[ -]+)?([a-z]+)/)?.[1] ?? "";
 
 /** The call an action line makes, or null when its first word isn't one. */
 export function callAction(action: string): CallAction | null {
