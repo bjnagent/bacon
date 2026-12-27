@@ -3,9 +3,10 @@
 // provider, never the model. Prices come from Yahoo, with Alpha Vantage behind
 // it; MARKET_DATA_PROVIDER turns that off.
 
-import { NON_US_SUFFIX, pricedSymbol, yahooOnly } from "./instruments";
+import { isKnownTicker } from "./fundamentals";
+import { NON_US_SUFFIX, pricedSymbol, resolveInstrument, yahooOnly } from "./instruments";
 import { orEmpty, swallowed } from "./log";
-import { lastFinishedBar, localDate } from "./marketClock";
+import { addDays, lastFinishedBar, localDate, sessionOnOrBefore } from "./marketClock";
 import { parseAlphaMovers, parseYahooScreener, pickMovers, type MarketSignals } from "./movers";
 
 const PROVIDER = process.env.MARKET_DATA_PROVIDER ?? "alphavantage";
@@ -31,6 +32,8 @@ let signalsCache: { at: number; limit: number; data: MarketSignals } | null = nu
 let sectorCache: { at: number; data: { sector: string; changePct: string }[] } | null = null;
 
 const UA = "Mozilla/5.0 (compatible; BaconResearch/1.0)";
+/** Alpha Vantage explains a refusal in words that can repeat our key, so they are never passed on. */
+const ALPHA_REFUSED = "Alpha Vantage refused the request (daily quota or plan)";
 const NO_MOVERS: MarketSignals = { gainers: [], losers: [], mostActive: [] };
 
 /** Yahoo's own screeners: keyless, and pre-filtered to names with real size. */
@@ -49,7 +52,7 @@ async function alphaMovers(limit: number): Promise<MarketSignals> {
   const res = await fetch(`https://www.alphavantage.co/query?function=TOP_GAINERS_LOSERS&apikey=${KEY}`, { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`market data request failed (${res.status})`);
   const data = await res.json();
-  if (!data?.top_gainers?.length && data?.Information) throw new Error(`market data: ${String(data.Information).slice(0, 120)}`);
+  if (!data?.top_gainers?.length && data?.Information) throw new Error(ALPHA_REFUSED);
   const at = data?.last_updated;
   return pickMovers({ gainers: parseAlphaMovers(data?.top_gainers, at), losers: parseAlphaMovers(data?.top_losers, at), mostActive: parseAlphaMovers(data?.most_actively_traded, at) }, limit);
 }
@@ -73,7 +76,8 @@ export async function getMarketSignals(limit = 8): Promise<MarketSignals> {
 // derived, never guessed.
 
 export interface DailyBar { date: string; close: number } // date: YYYY-MM-DD
-export interface DailySeries { ticker: string; bars: DailyBar[] }  // bars sorted newest-first
+export interface Split { date: string; ratio: string }  // the first day traded at the new count, "10-for-1"
+export interface DailySeries { ticker: string; bars: DailyBar[]; splits?: Split[] }  // bars sorted newest-first
 
 /**
  * Pull a usable symbol out of a stored instrument field, which may be prose
@@ -115,9 +119,13 @@ export function cleanTicker(raw: string | null | undefined): string | null {
 
 // Per-ticker cache: daily bars change at most once a day, and Alpha Vantage's
 // free tier is 25 requests/DAY — so an uncached ROI pass would burn the budget.
-const seriesCache = new Map<string, { at: number; data: DailySeries }>();
+// Null is an answer too: there is no such symbol.
+const seriesCache = new Map<string, { at: number; data: DailySeries | null }>();
 const SERIES_TTL_MS = 30 * 60 * 1000;
 const LAGGING_TTL_MS = 10 * 60 * 1000;
+const MISSING_TTL_MS = 3 * 60 * 60 * 1000;
+/** When Alpha Vantage last had nothing better for a ticker. It isn't asked again for MISSING_TTL_MS. */
+const alphaMissAt = new Map<string, number>();
 
 const clean = (bars: DailyBar[]) =>
   bars.filter((b) => /^\d{4}-\d{2}-\d{2}$/.test(b.date) && Number.isFinite(b.close) && b.close > 0)
@@ -130,16 +138,18 @@ export const finishedBars = (bars: DailyBar[], ticker: string, now = new Date())
 };
 
 // --- Source 1: Yahoo chart v8 (keyless) — history + current in one JSON. ---
-async function fetchYahoo(ticker: string): Promise<DailyBar[]> {
+// No bars means Yahoo has no such symbol. A refusal or an outage throws.
+async function fetchYahoo(ticker: string): Promise<{ bars: DailyBar[]; splits?: Split[] }> {
   // Yahoo spells a US share class with a dash (BRK-B); a dot means an exchange.
   const dot = ticker.lastIndexOf(".");
   const sym = dot > 0 && !NON_US_SUFFIX.has(ticker.slice(dot + 1)) ? ticker.replace(".", "-") : ticker;
-  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=2y&interval=1d`, { cache: "no-store", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  if (!res.ok) return [];
+  const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=2y&interval=1d&events=split`, { cache: "no-store", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (res.status === 404) return { bars: [] };
+  if (!res.ok) throw new Error(`Yahoo price request failed (${res.status})`);
   const data = await res.json();
   const r = data?.chart?.result?.[0];
   const ts: number[] = r?.timestamp, closes: (number | null)[] = r?.indicators?.quote?.[0]?.close;
-  if (!Array.isArray(ts) || !Array.isArray(closes)) return [];
+  if (!Array.isArray(ts) || !Array.isArray(closes)) return { bars: [] };
   // A bar is stamped with its session's START, so its date is only right in the
   // exchange's own zone: London's FX day begins at 23:00 UTC the evening before
   // for half the year, and Sydney's always does. In UTC those bars would all be
@@ -150,27 +160,40 @@ async function fetchYahoo(ticker: string): Promise<DailyBar[]> {
   // later one wins. Number(null) → 0 and Number(undefined) → NaN, both dropped by clean().
   const byDay = new Map<string, number>();
   ts.forEach((t, i) => { const c = Number(closes[i]); if (c > 0) byDay.set(day(t), c); });
-  return clean([...byDay].map(([date, close]) => ({ date, close })));
+  const splits = Object.values((r.events?.splits ?? {}) as Record<string, { date?: number; numerator?: number; denominator?: number }>)
+    .flatMap((s) => (s.date && s.numerator && s.denominator ? [{ date: day(s.date), ratio: `${s.numerator}-for-${s.denominator}` }] : []));
+  return { bars: clean([...byDay].map(([date, close]) => ({ date, close }))), splits };
 }
 
 // --- Source 2: Alpha Vantage (needs a key, 25/day) — last-resort fallback. ---
+/** It lists US shares and funds, and every request counts against the day's 25, so it is asked only about those. */
+async function alphaCanAnswer(ticker: string): Promise<boolean> {
+  if (!KEY || PROVIDER !== "alphavantage" || yahooOnly(ticker)) return false;
+  if (Date.now() - (alphaMissAt.get(ticker) ?? 0) < MISSING_TTL_MS) return false;
+  return resolveInstrument(ticker)?.kind === "etf" || isKnownTicker(ticker);
+}
+
 async function fetchAlphaVantage(ticker: string, full: boolean): Promise<DailyBar[]> {
-  if (!KEY || PROVIDER !== "alphavantage") return [];
   const size = full ? "full" : "compact"; // compact = last 100 trading days
   const res = await fetch(`https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=${encodeURIComponent(ticker)}&outputsize=${size}&apikey=${KEY}`, { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`market data request failed (${res.status})`);
   const data = await res.json();
-  if (data?.Information) throw new Error(`market data: ${String(data.Information).slice(0, 120)}`);
+  if (data?.Information) throw new Error(ALPHA_REFUSED);
   const tsd = data?.["Time Series (Daily)"];
   if (!tsd || typeof tsd !== "object") return [];
   return clean(Object.entries(tsd as Record<string, Record<string, string>>).map(([date, bar]) => ({ date, close: parseFloat(bar?.["4. close"]) })));
 }
 
-// Daily close series for one ticker, tried across sources KEYLESS-FIRST so we
-// don't lean on any metered tier: Yahoo → Alpha Vantage. First source
-// whose history reaches `since` (the flag date) wins; otherwise the longest
-// partial. Every source is validated (finite, positive, real dates) — a bad or
-// blocked source silently yields to the next, never a fabricated number.
+/** Does `a` end later than `b`, or end the same day and go back further? */
+const improves = (a: DailyBar[], b: DailyBar[]): boolean =>
+  a.length > 0 && (!b.length || a[0].date > b[0].date || (a[0].date === b[0].date && a.length > b.length));
+
+// Daily close series for one ticker, KEYLESS-FIRST so we don't lean on a metered
+// tier: Yahoo, then Alpha Vantage if Yahoo failed, lost track of the name or
+// doesn't reach `since` (the flag date). The series with the newest close wins.
+// Every source is validated (finite, positive, real dates) — a bad or blocked
+// source yields to the next, never a fabricated number. Null means no such
+// symbol; a source that couldn't be reached throws.
 export async function getDailySeries(rawTicker: string, since?: string): Promise<DailySeries | null> {
   const ticker = pricedSymbol(rawTicker);
   if (!ticker) return null;
@@ -184,27 +207,30 @@ export async function getDailySeries(rawTicker: string, since?: string): Promise
   // answering with the previous one — a provider that hasn't caught up yet is
   // asked again every few minutes instead.
   if (cached) {
-    const current = cached.data.bars[0]?.date >= lastFinishedBar(ticker);
-    if (Date.now() - cached.at < (current ? SERIES_TTL_MS : LAGGING_TTL_MS)) return cached.data;
+    const ttl = !cached.data ? MISSING_TTL_MS : cached.data.bars[0].date >= lastFinishedBar(ticker) ? SERIES_TTL_MS : LAGGING_TTL_MS;
+    if (Date.now() - cached.at < ttl) return cached.data;
   }
 
-  const sources: Array<() => Promise<DailyBar[]>> = [
-    () => fetchYahoo(ticker),
-    // Futures, FX pairs, indices and coins exist only on Yahoo. Asking Alpha
-    // Vantage would spend one of 25 daily requests on a certain miss.
-    ...(yahooOnly(ticker) ? [] : [async () => { let b = await fetchAlphaVantage(ticker, false); if (b.length && !reaches(b)) b = await fetchAlphaVantage(ticker, true); return b; }]),
-  ];
-  let best: DailyBar[] = [];
-  let lastErr: unknown = null;
-  for (const src of sources) {
+  let yahoo: Awaited<ReturnType<typeof fetchYahoo>> | null = null, failure: unknown = null;
+  try { yahoo = await fetchYahoo(ticker); } catch (err) { failure = err; }
+  if (yahoo && !yahoo.bars.length) { seriesCache.set(ticker, { at: Date.now(), data: null }); return null; }
+
+  let best = finishedBars(yahoo?.bars ?? [], ticker);
+  // One session behind is Yahoo publishing late, which mends itself.
+  const lost = best.length > 0 && best[0].date < sessionOnOrBefore(addDays(lastFinishedBar(ticker), -1));
+  if ((!reaches(best) || lost) && await alphaCanAnswer(ticker)) {
+    const before = best;
     try {
-      const bars = finishedBars(await src(), ticker);
-      if (reaches(bars)) { best = bars; break; }
-      if (bars.length > best.length) best = bars;
-    } catch (err) { lastErr = err; }
+      for (const full of [false, true]) {
+        const bars = finishedBars(await fetchAlphaVantage(ticker, full), ticker);
+        if (improves(bars, best)) best = bars;
+        if (!bars.length || reaches(best)) break;
+      }
+    } catch (err) { failure = err; }
+    if (best === before) alphaMissAt.set(ticker, Date.now());
   }
-  if (!best.length) { if (lastErr) throw lastErr; return null; }
-  const out: DailySeries = { ticker, bars: best };
+  if (!best.length) { if (failure) throw failure; return null; }
+  const out: DailySeries = { ticker, bars: best, splits: yahoo?.splits };
   seriesCache.set(ticker, { at: Date.now(), data: out });
   return out;
 }
@@ -250,6 +276,7 @@ export interface MovingAverages {
   price: number;
   smas: { period: number; value: number; abovePct: number }[]; // price vs each SMA, %
   classification: "orderly uptrend" | "overheated" | "weakening" | "downtrend" | "mixed / consolidating";
+  splits?: Split[];
 }
 
 // Pure: derive the MA structure from a newest-first close series. Exposed for tests.
@@ -287,7 +314,7 @@ export async function getMovingAverages(rawTicker: string): Promise<MovingAverag
   if (!series) return null;
   const base = movingAveragesFrom(series.bars);
   if (!base) return null;
-  return { ...base, ticker: series.ticker, asOf: series.bars[0].date };
+  return { ...base, ticker: series.ticker, asOf: series.bars[0].date, splits: series.splits };
 }
 
 // Real-time sector performance (one call) — feeds rotation context to the brief.
