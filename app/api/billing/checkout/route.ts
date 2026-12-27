@@ -27,7 +27,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 //    plan, or a lower one, starts billing when the comp ends (a Stripe trial up
 //    to that date) instead of charging for days they already have.
 
-const unconfigured = () => fail(503, "Billing isn't configured yet.", { code: "billing_unconfigured" });
+const unconfigured = () => fail(503, "Paid plans aren't open yet. You haven't been charged.", { code: "billing_unconfigured" });
 const failed = () => fail(502, "We couldn't start checkout. Please try again in a moment.", { code: "billing_error" });
 const HOUR = 3600 * 1000;
 const MIN_TRIAL = 49 * HOUR; // Checkout requires trial_end ≥ 48h out; the extra hour is slack

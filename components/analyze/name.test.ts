@@ -134,8 +134,8 @@ describe("chart marks", () => {
 describe("look up", () => {
   const known = [
     { symbol: "NVDA", cls: "Equity / Stock", name: "", from: "You track it" },
-    { symbol: "FRO", cls: "Equity / Stock", name: "Frontline", from: "In today’s brief" },
-    { symbol: "HG=F", cls: "Commodity", name: "Copper", from: "In today’s brief" },
+    { symbol: "FRO", cls: "Equity / Stock", name: "Frontline", from: "In the latest brief" },
+    { symbol: "HG=F", cls: "Commodity", name: "Copper", from: "In the latest brief" },
   ];
   const titles = (q: string) => lookUp(q, known).map((o) => o.title);
 

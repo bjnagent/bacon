@@ -18,7 +18,7 @@ import type { Interval } from "./billing";
 
 type Paid = Exclude<PlanId, "free">;
 
-interface RcProduct { identifier: string; priceString?: string }
+interface RcProduct { identifier: string; priceString?: string; pricePerMonthString?: string | null }
 interface RcPackage {
   identifier: string;
   packageType?: string;
@@ -229,6 +229,36 @@ function webSubscriberMessage(): string {
 export function resetPurchasesState(): void {
   identified = null;
   identifying = null;
+}
+
+// ---------------------------------------------------------------------------
+// What it costs here
+
+/** The App Store's own prices, in the member's currency. A period it doesn't sell is null. */
+export interface StorePrice { price: string; perMonth: string | null }
+export type StorePrices = Record<Paid, Record<Interval, StorePrice | null>>;
+
+/**
+ * Ask the App Store what each plan costs this member. Null when there is
+ * nothing to buy: purchases aren't set up in this build, or no plan is on sale.
+ * Throws when the App Store can't be reached.
+ */
+export async function storePrices(me?: PurchaseAccount | null): Promise<StorePrices | null> {
+  const p = rc();
+  if (!p || !process.env.NEXT_PUBLIC_REVENUECAT_IOS_KEY) return null;
+  const userId = (me?.user?.id ? me : await loadAccount())?.user?.id;
+  if (!userId) throw new Error("Sign in again to see prices.");
+  await ensureLinked(p, userId);
+  const offerings = await invoke<RcOfferings>(p, "getOfferings");
+  const of = (plan: Paid, interval: Interval): StorePrice | null => {
+    const product = findPackage(offerings, plan, interval)?.product;
+    return product?.priceString ? { price: product.priceString, perMonth: product.pricePerMonthString ?? null } : null;
+  };
+  const prices: StorePrices = {
+    pro: { month: of("pro", "month"), year: of("pro", "year") },
+    desk: { month: of("desk", "month"), year: of("desk", "year") },
+  };
+  return Object.values(prices).some((x) => x.month || x.year) ? prices : null;
 }
 
 // ---------------------------------------------------------------------------

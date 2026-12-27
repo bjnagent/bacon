@@ -5,10 +5,12 @@
 // - Page navigations: network first (with navigation preload); the branded
 //   /offline page only when the network is actually unreachable. HTML is never
 //   served from cache, so a deploy is live on the next navigation.
-// - /_next/static + /icons: cache first (content-hashed / immutable), trimmed
-//   so old deploys' chunks don't pile up forever.
+// - /_next/static: cache first (content-hashed / immutable), trimmed so old
+//   deploys' chunks don't pile up forever.
+// - /icons: network first, the saved copy offline. Their names stay the same
+//   when the artwork changes.
 // - Everything else (RSC payloads, images, cross-origin): straight to network.
-const VERSION = "bacon-sw-v2";
+const VERSION = "bacon-sw-v3"; // bump to renew the saved offline page
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png"];
 const MAX_STATIC_ENTRIES = 300;
@@ -72,8 +74,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (url.pathname.startsWith("/icons/")) {
+    event.respondWith(fetch(req).catch(async () => (await caches.match(req)) || Response.error()));
+    return;
+  }
+
   // Immutable assets: cache first, fill the cache on a miss.
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+  if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith((async () => {
       const hit = await caches.match(req);
       if (hit) return hit;

@@ -305,7 +305,7 @@ describe("POST /api/billing/checkout", () => {
     delete process.env.STRIPE_PRICE_DESK_YEARLY;
     const res = await post({ plan: "desk", interval: "year" });
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "Billing isn't configured yet.", code: "billing_unconfigured" });
+    expect(await res.json()).toEqual({ error: "Paid plans aren't open yet. You haven't been charged.", code: "billing_unconfigured" });
     delete process.env.STRIPE_SECRET_KEY;
     expect((await post({ plan: "pro", interval: "month" })).status).toBe(503);
   });

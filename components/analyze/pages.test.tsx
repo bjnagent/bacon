@@ -29,6 +29,8 @@ let posts: { url: string; body: Record<string, unknown> }[];
 let stored: unknown;
 let watched: Record<string, unknown>[];
 let analyze: () => Response;
+/** Routes that answer with a server error. */
+let broken: string[];
 
 function setApp(symbol: string | null, over: Record<string, unknown> = {}) {
   const left = (over.left as number | undefined) ?? 7;
@@ -44,7 +46,7 @@ function setApp(symbol: string | null, over: Record<string, unknown> = {}) {
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
-  posts = []; stored = null; watched = [];
+  posts = []; stored = null; watched = []; broken = [];
   analyze = () => new Response(`@@bacon-meta ${JSON.stringify(meta())}\n${BODY}`, { status: 200 });
   __resetSeriesStore(); invalidate("");
   Element.prototype.scrollIntoView = () => {};
@@ -57,9 +59,15 @@ beforeEach(() => {
       posts.push({ url, body: JSON.parse(String(init.body)) });
       return url.includes("/api/analyze") ? analyze() : json({ debate: { SYNTHESIS: "The bulls win, narrowly." } });
     }
+    if (broken.some((b) => url.includes(b))) return json({ error: "Something went wrong on our side." }, 500);
+    if (url.includes("/api/lookup")) {
+      const q = new URL(url, "http://x").searchParams.get("q")!;
+      return json({ q, matches: ["nke", "nike"].includes(q) ? [{ symbol: "NKE", name: "Nike" }] : [] });
+    }
     if (url.includes("/api/series")) {
       const have: Record<string, unknown> = { FRO: price("FRO"), MSFT: price("MSFT"), SPY: price("SPY", "S&P 500 fund", "etf"), "HG=F": price("HG=F", "Copper", "commodity") };
       const want = new URL(url, "http://x").searchParams.get("symbols")!.split(",");
+      if (!want.some((s) => /^[A-Z0-9.^=/ -]+$/.test(s))) return json({ error: "No valid symbols in the request.", code: "bad_request" }, 400);
       return json({ series: Object.fromEntries(want.map((s) => [s, have[s] ?? null])) });
     }
     if (url.includes("/api/brief")) return json({ brief: { id: "b", briefDate: "2026-12-19", generatedAt: "2026-12-19T06:00:00Z", headline: "", read: "", caveat: "", items: [idea], changes: null }, house: false });
@@ -99,12 +107,51 @@ describe("a name's page", () => {
     expect(screen.queryByText("Calls on this name")).toBeNull();
   });
 
-  it("gives an unknown symbol no figure, and a way on", async () => {
-    setApp("NIKE");
+  it("gives something people say but nobody lists no figure, and still offers a report", async () => {
+    setApp("STRIPE");
     render(<AnalyzeScreen active />);
-    const heading = await screen.findByRole("heading", { name: "No price for NIKE" });
-    expect(heading.parentElement?.textContent).toContain("try its ticker instead");
+    expect(await screen.findByRole("heading", { name: "No price for STRIPE" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What does the evidence say about STRIPE?" })).toBeTruthy();
+    await runButton();
     expect(document.body.textContent).not.toMatch(/\$\d|\d%/);
+  });
+
+  it.each(["ADMIN", "🍕", "ZZZZQQ"])("can’t find %s, and offers a search instead of a report", async (symbol) => {
+    setApp(symbol);
+    render(<AnalyzeScreen active />);
+    expect(screen.queryByRole("button", { name: "Get the report" })).toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: "We can’t find that name" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: /Company, ticker, coin/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /report|Follow/ })).toBeNull();
+  });
+
+  it("offers the company a near miss was meant for", async () => {
+    const app = setApp("NIKE");
+    render(<AnalyzeScreen active />);
+    fireEvent.click(await screen.findByRole("button", { name: "Nike" }));
+    expect(app.openName).toHaveBeenCalledWith("NKE", "Equity / Stock");
+  });
+
+  it("says a price didn’t load, not that there is none, and tries again", async () => {
+    broken = ["/api/series"];
+    setApp("FRO");
+    render(<AnalyzeScreen active />);
+    const failed = await screen.findByRole("heading", { name: "Couldn’t load the price" });
+    expect(screen.queryByText(/No price for/)).toBeNull();
+    broken = [];
+    fireEvent.click(within(failed.parentElement!).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("$22.90")).toBeTruthy();
+  });
+
+  it("doesn’t say nothing is written when what was written didn’t load", async () => {
+    broken = ["/api/brief", "/api/calibration"];
+    setApp("FRO");
+    render(<AnalyzeScreen active />);
+    const failed = await screen.findByText(/Couldn’t load everything Bacon has said about FRO/);
+    expect(screen.queryByText(/hasn’t written about/)).toBeNull();
+    broken = [];
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Ships are going the long way round/)).toBeTruthy();
   });
 
   it("runs once, when asked, from the button", async () => {

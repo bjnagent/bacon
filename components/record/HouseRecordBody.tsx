@@ -68,7 +68,7 @@ export function HouseRecordBody({ configured, summary, calls, today }: HouseReco
       <div className={s.publicHead}>
         <RecordAnswer view={view} today={today} eyebrow={EYEBROW} id="record-title" />
         <div className={s.about}>
-          <p>Bacon files these calls on its own account, in the same daily brief members get. Each one is priced against real closes, and the result is published here whether it&apos;s good or bad.</p>
+          <p>Bacon files these calls on its own account, in the same daily brief members get. Each call to buy or sell is priced against real closes, and the result is published here whether it&apos;s good or bad. Watch and hold are listed, not graded.</p>
           <p><a href="#method" className="section-action">How grading works</a></p>
         </div>
       </div>

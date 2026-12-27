@@ -33,9 +33,22 @@ describe("findListing", () => {
     expect(await findListing("Zzyzx Widgets", "Equity / Stock")).toEqual({ listing: null, missing: true });
     world.found = null;
     expect(await findListing("Zzyzx Widgets", "Equity / Stock")).toEqual({ listing: null, missing: false });
-    // Near misses came back, so it isn't nothing; but none is what was typed, so it won't pick one.
-    world.found = [{ symbol: "X", name: "Widget Works" }];
+    // The search answered but the register didn't, and it has US names the search lacks.
+    world.found = []; reg.down = true;
     expect(await findListing("Zzyzx Widgets", "Equity / Stock")).toEqual({ listing: null, missing: false });
+    reg.down = false; reg.list = [];
+    expect(await findListing("Zzyzx Widgets", "Equity / Stock")).toEqual({ listing: null, missing: false });
+  });
+  it("turns a near miss away and hands back what it was near, without picking one", async () => {
+    world.found = [{ symbol: "AAPL", name: "Apple" }, { symbol: "AMAT", name: "Applied Materials" }];
+    expect(await findListing("APPL", "Equity / Stock")).toEqual({ listing: null, missing: true, near: world.found });
+  });
+  it("doesn't take the first word of a company's name for a ticker", async () => {
+    reg.list = [{ symbol: "OPEN", name: "Opendoor" }, { symbol: "NKE", name: "Nike" }];
+    world.found = [{ symbol: "OTEX", name: "Open Text" }];
+    expect((await findListing("OPEN TEXT", "Equity / Stock")).listing).toEqual({ symbol: "OTEX", name: "Open Text" });
+    expect((await findListing("Nike Inc. (NKE)", "Equity / Stock")).listing?.symbol).toBe("NKE");
+    expect((await findListing("open", "Equity / Stock")).listing?.symbol).toBe("OPEN");
   });
   it("still answers from the wider search when the register is down", async () => {
     reg.down = true; world.found = [{ symbol: "NKE", name: "Nike" }];

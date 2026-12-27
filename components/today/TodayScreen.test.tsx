@@ -5,19 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AppCtx, type AppApi } from "@/components/app/AppContext";
 import TodayScreen from "@/components/screens/TodayScreen";
-import { toast } from "@/components/ui";
-import { apiStream } from "@/lib/client/api";
+import { Toaster, toast } from "@/components/ui";
+import { apiStream, ApiError } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
 import type { DailyBrief, Idea } from "@/lib/marketTypes";
 import { emptyBrief } from "@/lib/briefView";
 
 const answers: Record<string, unknown> = {};
+const setBrief = vi.hoisted(() => vi.fn());
+const market = vi.hoisted(() => ({ data: null as unknown, loading: false, error: null as unknown, refresh: vi.fn(async () => {}) }));
 vi.mock("@/lib/client/api", async (orig) => ({
   ...(await orig<typeof import("@/lib/client/api")>()),
   apiStream: vi.fn(() => new Promise<string>(() => {})),
-  useApi: (url: string | null) => ({ data: (url && answers[url]) ?? null, error: null, loading: false, refresh: async () => {}, setData: () => {} }),
+  useApi: (url: string | null) => ({ data: (url && answers[url]) ?? null, error: null, loading: false, refresh: async () => {}, setData: setBrief }),
 }));
-vi.mock("@/lib/client/market", () => ({ useSeries: () => ({ get: () => null, loading: false }), useMarket: () => ({ data: null, loading: false }), refreshSeries: () => {} }));
+vi.mock("@/lib/client/market", () => ({ useSeries: () => ({ get: () => null, loading: false }), useMarket: () => market, refreshSeries: () => {} }));
 vi.mock("@/lib/client/paywall", () => ({ openPaywall: vi.fn() }));
 vi.mock("@/lib/track", () => ({ track: vi.fn() }));
 vi.mock("@/lib/native", () => ({ haptic: () => {}, share: async () => false }));
@@ -29,10 +31,11 @@ const idea: Idea = {
 const brief = (): DailyBrief => ({ ...emptyBrief(), id: "1", headline: "Shipping got tighter", generatedAt: new Date().toISOString(), items: [idea] });
 const navigate = vi.fn();
 
-function mount({ left = 4 as number | null, paid = true, loaded = true } = {}) {
+function mount({ left = 4 as number | null, paid = true, loaded = true, over = {} as Partial<AppApi> } = {}) {
   const app = {
     route: { tab: "today" }, navigate, can: () => paid, remaining: () => left, refreshMe: async () => {}, isTracked: () => false,
     watchlist: [], watchlistLoaded: true, me: loaded ? { plan: { plan: paid ? "pro" : "free", resetsAt: "2027-01-01T00:00:00Z" } } : null,
+    ...over,
   } as unknown as AppApi;
   render(<AppCtx.Provider value={app}><TodayScreen active /></AppCtx.Provider>);
 }
@@ -42,6 +45,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   answers["/api/news"] = { items: [] };
+  market.error = null;
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); for (const k of Object.keys(answers)) delete answers[k]; });
 
@@ -68,6 +72,55 @@ describe("Today", () => {
     expect(said).toHaveBeenCalledWith("Couldn’t write the brief");
     expect(screen.getByRole("heading", { level: 1, name: "Shipping got tighter" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Write my own" })).toBeTruthy();
+  });
+
+  describe("when the connection drops while a brief is being written", () => {
+    const drop = () => vi.mocked(apiStream).mockRejectedValueOnce(new ApiError(0, { error: "The connection dropped before this finished.", code: "offline" }));
+    const onServer = (b: DailyBrief, house = false) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ brief: b, house }))));
+
+    it("shows the brief if it was saved all the same", async () => {
+      answers["/api/brief"] = { brief: brief(), house: true };
+      drop(); onServer({ ...brief(), id: "2", generatedAt: "2099-01-01T00:00:00Z" });
+      const said = vi.spyOn(toast, "error");
+      mount();
+      press("Write my own");
+      await waitFor(() => expect(setBrief).toHaveBeenCalledWith(expect.objectContaining({ brief: expect.objectContaining({ id: "2" }) })));
+      expect(screen.queryByText(/Couldn’t write the brief/)).toBeNull();
+      expect(said).not.toHaveBeenCalled();
+    });
+
+    it("says it failed if the brief is still the old one", async () => {
+      const old = brief();
+      answers["/api/brief"] = { brief: old, house: false };
+      drop(); onServer(old);
+      mount();
+      press("Write a new brief");
+      press("Write it");
+      expect(await screen.findByText(/The connection dropped before this finished/)).toBeTruthy();
+      expect(setBrief).not.toHaveBeenCalled();
+    });
+  });
+
+  it("keeps the markets' and your names' places when they don't load, with another try", () => {
+    answers["/api/brief"] = { brief: brief(), house: false };
+    market.error = new ApiError(500, { error: "down" });
+    const refreshWatchlist = vi.fn(async () => {});
+    mount({ over: { watchlistError: true, refreshWatchlist } });
+    fireEvent.click(within(screen.getByText("Couldn’t load the markets.").parentElement!).getByRole("button", { name: "Try again" }));
+    expect(market.refresh).toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("region", { name: "Following" })).getByRole("button", { name: "Try again" }));
+    expect(refreshWatchlist).toHaveBeenCalled();
+  });
+
+  it("offers Undo for a name unfollowed from an idea", async () => {
+    answers["/api/brief"] = { brief: brief(), house: false };
+    const untrackSymbol = vi.fn(async () => true);
+    render(<Toaster />);
+    mount({ over: { isTracked: () => true, untrackSymbol } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Following/ })[0]);
+    expect(await screen.findByText("Stopped following Frontline")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(untrackSymbol).toHaveBeenCalledWith("FRO", "Equity / Stock");
   });
 
   it("keeps the example for when there is no shared brief either", () => {

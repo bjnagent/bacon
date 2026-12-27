@@ -1,5 +1,7 @@
 "use client";
 
+import { signInAgain } from "@/lib/client/session";
+
 // Tiny shared GET cache for the cockpit views. Solves two real costs:
 // duplicate fetches (several components read /api/watchlist) and refetch storms
 // on tab switches. In-flight requests are deduped; mutations call invalidate().
@@ -27,6 +29,7 @@ export async function cachedJson<T = Record<string, unknown>>(url: string, ttlMs
         if (res.ok) throw err;
         return { error: "Something went wrong on our side. Try again." };
       });
+      if (res.status === 401 && data?.code === "unauthenticated") signInAgain();
       if (res.ok && epoch === startEpoch) store.set(url, { t: Date.now(), data });
       return data as T;
     } finally {

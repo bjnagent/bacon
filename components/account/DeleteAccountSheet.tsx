@@ -5,6 +5,7 @@ import { TriangleAlert } from "lucide-react";
 import { Button, Callout, Sheet } from "@/components/ui";
 import { apiFetch } from "@/lib/client/api";
 import { SUPPORT_EMAIL, supportMailto } from "./constants";
+import { forgetPerson } from "@/lib/client/forget";
 import { DELETE_WORD, deleteConfirmed } from "./validation";
 import s from "./Account.module.css";
 
@@ -61,6 +62,7 @@ function DeleteForm({ appStoreSubscriber, onStillBilled }: { appStoreSubscriber:
     try {
       // The route re-checks the typed word, so a stray DELETE can't erase an account.
       const { stillBilled } = await apiFetch<{ ok: true; stillBilled?: boolean }>("/api/account", { method: "DELETE", body: { confirm: DELETE_WORD }, paywall: false });
+      forgetPerson();
       if (stillBilled) onStillBilled();
       else leave();
     } catch (error) {
@@ -78,6 +80,9 @@ function DeleteForm({ appStoreSubscriber, onStillBilled }: { appStoreSubscriber:
         <li>Your personal track record and settings</li>
         <li>Your sign-in. This email can sign up again as a new account</li>
       </ul>
+      <Callout tone="warn" icon={<TriangleAlert />}>
+        <strong>Do you use Sona, our other app?</strong> It shares this sign-in, so your Sona account goes too.
+      </Callout>
       <Callout tone={appStoreSubscriber ? "warn" : "neutral"} icon={<TriangleAlert />}>
         {appStoreSubscriber
           ? <><strong>Your subscription is billed by Apple.</strong> Deleting your account doesn&apos;t cancel it. Do that in iOS Settings, under your name, then Subscriptions.</>

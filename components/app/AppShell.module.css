@@ -1,0 +1,9 @@
+/* First Tab press on any screen; out of sight until then. Same as the public site's. */
+.skip {
+  position: absolute; left: var(--gutter); top: -100px; z-index: 100;
+  background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: var(--r-sm); font-weight: 650;
+}
+.skip:focus { top: calc(var(--safe-top) + var(--s-2)); }
+
+/* It takes focus only so the next Tab starts from here. */
+.main:focus-visible { outline: none; }

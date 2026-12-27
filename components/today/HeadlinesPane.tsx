@@ -7,8 +7,10 @@ import { Sparkline } from "@/components/charts/Sparkline";
 import { useApp } from "@/components/app/AppContext";
 import OutOfRefreshes from "@/components/watchlist/OutOfRefreshes";
 import { lastMove, nameOf, oneRefreshHint, priceKey } from "@/components/watchlist/logic";
+import { useUnfollow } from "@/components/watchlist/useUnfollow";
 import { apiFetch, ApiError, useApi } from "@/lib/client/api";
 import { refreshSeries, useSeries } from "@/lib/client/market";
+import { refreshStale, STALE_MS } from "@/lib/client/stale";
 import { invalidate } from "@/lib/clientCache";
 import { mapClass } from "@/lib/lenses";
 import type { PriceSeries } from "@/lib/marketTypes";
@@ -21,9 +23,11 @@ import { useNow } from "./useNow";
 import s from "./Headlines.module.css";
 
 const SOURCES = ["All", "Reuters", "Bloomberg", "CNBC", "WSJ", "FT", "Yahoo Finance", "MarketWatch"];
-const STALE_MS = 10 * 60_000;
 
-interface Fresh { items: Headline[]; intro: string | null; note: string | null }
+/** A batch pulled here, and the newest saved headline it replaced. */
+interface Fresh { items: Headline[]; intro: string | null; note: string | null; over: string | null }
+
+const newestOf = (items: Headline[]) => items.reduce<string | null>((m, n) => (n.createdAt && (!m || n.createdAt > m) ? n.createdAt : m), null);
 
 const tickerOf = (n: Headline) => (hasTicker(n) ? n.ticker.trim().toUpperCase() : null);
 
@@ -36,7 +40,8 @@ function HeadlineRow({ n, series, loading, now }: { n: Headline; series: PriceSe
   const tracked = sym ? app.isTracked(sym, cls) : false;
   const when = recencyLabel(n.when, n.createdAt, now);
   const move = series && lastMove(series);
-  const toggle = () => void (tracked ? app.untrackSymbol(sym!, cls) : app.trackSymbol(sym!, cls));
+  const unfollow = useUnfollow();
+  const toggle = () => void (tracked ? unfollow(sym!, cls, name!) : app.trackSymbol(sym!, cls));
   return (
     <li className={s.row} data-bare={!sym || undefined}>
       <div className={s.story}>
@@ -85,7 +90,7 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
   const now = useNow();
   const newsApi = useApi<{ items?: NewsRow[] }>("/api/news", 60_000);
   const { refresh: reloadNews } = newsApi;
-  const [fresh, setFresh] = useState<Fresh | null>(null);
+  const [pulled, setPulled] = useState<Fresh | null>(null);
   const [filter, setFilter] = useState<NewsFilter>("all");
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -94,14 +99,14 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
   const [focus, setFocus] = useState("");
   const busy = useRef(false);
 
-  // A just-pulled batch wins over the cached read until the cache catches up.
-  const items: Headline[] = useMemo(
-    () => fresh?.items ?? (Array.isArray(newsApi.data?.items) ? newsApi.data!.items.map(fromRow) : []),
-    [fresh, newsApi.data],
-  );
+  const saved = useMemo(() => (Array.isArray(newsApi.data?.items) ? newsApi.data!.items.map(fromRow) : []), [newsApi.data]);
+  // A batch pulled here leads until a later one is saved (by the daily run, or on
+  // another device). Its own saved copy coming back doesn't count as later.
+  const fresh = pulled && (newestOf(saved) === pulled.over || saved.some((n) => n.head === pulled.items[0]?.head)) ? pulled : null;
+  const items = fresh?.items ?? saved;
   const filters = useMemo(() => newsFilters(items), [items]);
   const visible = useMemo(() => items.filter((n) => matchesFilter(n, filter)), [items, filter]);
-  const newest = useMemo(() => items.reduce<string | null>((m, n) => (n.createdAt && (!m || n.createdAt > m) ? n.createdAt : m), null), [items]);
+  const newest = useMemo(() => newestOf(items), [items]);
   useEffect(() => { onUpdated?.(newest); }, [newest, onUpdated]);
 
   const keyOf = (n: Headline) => { const sym = tickerOf(n); return sym && priceKey(sym, mapClass(n.cls)); };
@@ -112,11 +117,11 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
   const fetchedAt = useRef(0);
   useEffect(() => { if (newsApi.data) fetchedAt.current = Date.now(); }, [newsApi.data]);
   useEffect(() => {
-    // Quietly re-read the cached batch on return if it's old (the nightly run
-    // writes headlines too). A batch pulled in this session is already newest.
-    if (!active || fresh || busy.current) return;
+    // Quietly re-read the saved batch on return if it's old (the nightly run
+    // writes headlines too).
+    if (!active || busy.current) return;
     if (fetchedAt.current && Date.now() - fetchedAt.current > STALE_MS) void reloadNews();
-  }, [active, fresh, reloadNews]);
+  }, [active, reloadNews]);
 
   const getNew = useCallback(async (src: string, foc: string) => {
     if (busy.current) return;
@@ -126,9 +131,11 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
       const d = await apiFetch<{ result?: { intro: string | null; items: NewsParsed[]; note: string | null } }>("/api/news", { body: { source: src, focus: foc.trim() } });
       const parsed = d.result?.items ?? [];
       const at = new Date().toISOString();
-      setFresh({ items: parsed.map((n, i) => fromParsed(n, i, at)), intro: d.result?.intro ?? null, note: d.result?.note ?? null });
+      setPulled({ items: parsed.map((n, i) => fromParsed(n, i, at)), intro: d.result?.intro ?? null, note: d.result?.note ?? null, over: newestOf(saved) });
       setFilter("all");
+      // Today shows the top few as well.
       invalidate("/api/news");
+      refreshStale();
       void app.refreshMe();
       toast(parsed.length ? `${parsed.length} new headline${parsed.length === 1 ? "" : "s"}` : "Nothing new worth showing");
     } catch (err) {
@@ -138,7 +145,7 @@ export default function HeadlinesPane({ active, onUpdated }: { active: boolean; 
       busy.current = false;
       setFetching(false);
     }
-  }, [app]);
+  }, [app, saved]);
 
   const left = app.remaining("update");
   const custom = [source !== "All" && `from ${source}`, focus.trim() && `about ${focus.trim()}`].filter(Boolean).join(", ");
