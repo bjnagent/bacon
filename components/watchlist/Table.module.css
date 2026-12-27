@@ -3,6 +3,8 @@
    One card, a hairline between rows. On a phone the read takes its own line
    under the figures, and nothing ever scrolls sideways. */
 
+.unread { margin: 0 0 12px; font-size: 15px; line-height: 1.45; color: var(--text-2); }
+
 .table { background: var(--surface); border-radius: var(--r-xl); overflow: clip; }
 
 .row {
@@ -43,6 +45,11 @@
 .quiet { color: var(--text-3); font-weight: 450; }
 .skel { display: inline-block; height: 13px; vertical-align: middle; }
 
+/* Nothing read yet: no empty line for it. The name takes the height, and the menu sits under the price. */
+@media (max-width: 1079px) {
+  .row:has(> .menu):has(> .read:empty) { grid-template-areas: "tile name spark price" "tile name spark move" "tile name spark menu"; }
+  .read:empty { display: none; }
+}
 @media (max-width: 599px) { .row { column-gap: 10px; } .sym { font-size: 17.5px; } }
 @media (min-width: 600px) and (max-width: 1079px) { .row { column-gap: 22px; } }
 

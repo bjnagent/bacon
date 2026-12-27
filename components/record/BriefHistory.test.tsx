@@ -5,6 +5,7 @@ import { BriefHistory, BriefSheet, KillAlerts, briefsLine } from "./BriefHistory
 import { CallList } from "./CallList";
 import { CallSheet } from "./CallSheet";
 import { activeKills, seedRoi, type BriefRow } from "./briefModel";
+import { AppCtx, type AppApi } from "@/components/app/AppContext";
 import type { BriefHistoryApi } from "./useBriefHistory";
 import { recordView, type RecordCall } from "./recordModel";
 
@@ -28,6 +29,10 @@ const api = (over: Partial<BriefHistoryApi> = {}): BriefHistoryApi => ({
   score: { pricedDays: 0, invested: 0, value: 0, roiPct: 0, spyValue: null, alphaPct: null, wins: 0, losses: 0, graded: 0, hitRatePct: null },
   ...over,
 });
+
+const sheet = (b: BriefRow, a = api(), left: number | null = 9) => (
+  <AppCtx.Provider value={{ remaining: () => left } as unknown as AppApi}><BriefSheet briefs={[b]} api={a} /></AppCtx.Provider>
+);
 
 describe("kill alerts", () => {
   const killed = brief({ kill_alert: { at: "2026-10-10T06:00:00Z", items: [{ ticker: "TSM", name: "Taiwan Semiconductor", why: "Guided advanced-node utilisation down" }] } });
@@ -67,7 +72,7 @@ describe("brief sheet", () => {
       ],
       totals: { count: 1, invested: 10_000, value: 10_850, roiPct: 8.5, asOf: "2026-10-10", spyPct: 1.5, alphaPct: 7 },
     };
-    render(<BriefSheet briefs={[brief({})]} api={api({ roiFor: () => roi })} />);
+    render(sheet(brief({}), api({ roiFor: () => roi })));
     expect(screen.getByText(/\$10,000 is now \$10,850\. \$100\.00 on Oct 9, \$108\.50 on Oct 10/)).toBeTruthy();
     expect(screen.getByText("Not priced: no price history.")).toBeTruthy();
     expect(screen.getByText(/The S&P 500 moved/).textContent).toMatch(/\$10,850\.00.*\+8\.5% as of Oct 10.*moved \+1\.5% over the same days/);
@@ -76,10 +81,18 @@ describe("brief sheet", () => {
 
   it("states a checked idea's result as a word, never as a coloured pill", () => {
     const checked = brief({ reviewed_at: "2026-11-10", items: [{ ...brief({}).items[0], verdict: "invalidated", outcome: "Utilisation was guided down." }] });
-    const { baseElement } = render(<BriefSheet briefs={[checked]} api={api()} />);
+    const { baseElement } = render(sheet(checked));
     expect(screen.getByText("Proved wrong.")).toBeTruthy();
     expect(baseElement.querySelector(".ui-badge")).toBeNull();
     expect(screen.getByRole("button", { name: "Check again how it aged" })).toBeTruthy();
+  });
+
+  it("says what a check costs before it is tapped", () => {
+    render(sheet(brief({})));
+    expect(screen.getByText("Checking how it aged uses 1 refresh. 9 left this month.")).toBeTruthy();
+    cleanup();
+    render(sheet(brief({}), api(), 0));
+    expect(screen.getByText("No refreshes left this month.")).toBeTruthy();
   });
 
   it("seeds stored snapshots so opening a priced day doesn't re-price it", () => {

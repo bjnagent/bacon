@@ -71,36 +71,42 @@ async function readBrief(sb: SupabaseClient, userId: string, opts: { levels?: bo
 const respond = (brief: DailyBrief, house: boolean) =>
   NextResponse.json({ brief, house } satisfies DailyBriefResponse, { headers: { "Cache-Control": "private, no-store" } });
 
+/**
+ * The shared brief: the house account's latest (HOUSE_USER_ID, the same account
+ * whose graded calls are published at /record), read through the service role
+ * since RLS rightly hides another user's rows. Null when there isn't one to
+ * show, so nobody is ever given someone else's brief by accident.
+ */
+async function sharedBrief(userId: string): Promise<DailyBrief | null> {
+  const houseId = (process.env.HOUSE_USER_ID ?? "").trim().toLowerCase();
+  if (!houseId || isHouseAccount(userId)) return null;
+  try {
+    // No advice-mode levels on the shared brief, even if an older house
+    // brief carried some: entry / stop / size are never broadcast.
+    const brief = await readBrief(createAdminClient(), houseId, { levels: false });
+    return brief.items.length ? brief : null;
+  } catch (err) { swallowed("brief: house read", err); return null; }
+}
+
 // GET: the latest opportunity brief for the signed-in user.
 //
-// Free plan = the house brief. A plan without `personal_brief` reads the house
-// account's latest brief (HOUSE_USER_ID — the same account whose graded calls
-// are published at /record) through the service role, since RLS rightly hides
-// another user's rows. The member still gets a real brief every morning; what
-// they pay for is one built around their own watchlist and themes. If the house
-// account isn't configured or can't be read, they get their own (possibly
-// empty) brief — never someone else's by accident.
+// A plan with `personal_brief` reads its own. Everyone else reads the shared one,
+// and so does a member whose first brief hasn't been written yet: a real brief on
+// day one beats an example, whatever the plan. What people pay for is one built
+// around their own watchlist and themes.
 export async function GET() {
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
   const { sb, user } = auth;
 
-  const houseId = (process.env.HOUSE_USER_ID ?? "").trim().toLowerCase();
-  if (houseId && !isHouseAccount(user.id)) {
-    const state = await getPlanState(sb, user);
-    const personal = state.source === "operator" || state.source === "fallback" || planHas(state.plan, "personal_brief");
-    if (!personal) {
-      try {
-        // No advice-mode levels on the shared brief, even if an older house
-        // brief carried some: entry / stop / size are never broadcast.
-        const brief = await readBrief(createAdminClient(), houseId, { levels: false });
-        if (brief.items.length) return respond(brief, true);
-      } catch (err) { swallowed("brief: house read", err); }
-    }
-  }
-
+  const state = await getPlanState(sb, user);
+  const personal = isHouseAccount(user.id) || state.source === "operator" || state.source === "fallback" || planHas(state.plan, "personal_brief");
   try {
-    return respond(await readBrief(sb, user.id), false);
+    const own = personal ? await readBrief(sb, user.id) : null;
+    if (own?.items.length) return respond(own, false);
+    const shared = await sharedBrief(user.id);
+    if (shared) return respond(shared, true);
+    return respond(own ?? await readBrief(sb, user.id), false);
   } catch (err) {
     swallowed("brief: read", err);
     return fail(500, "Couldn't load your brief. Try again.", { code: "read_failed" });

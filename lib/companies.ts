@@ -8,7 +8,7 @@ export interface LookupResponse { q: string; matches: Company[] }
 
 const SHORT_WORDS = new Set(["the", "of", "and", "new", "for", "in", "on", "at", "to", "by", "a", "an", "big", "sun", "red", "oil", "gas", "air", "sea", "bay", "old", "one", "two", "ten", "eli", "fox", "key", "max", "box", "car", "ice", "inn", "lab", "map", "net", "pet", "sky", "tap", "top", "web", "bio", "med", "pro", "us"]);
 const LINKING = new Set(["of", "and", "the", "for", "in", "on", "at", "to", "by"]);
-const SPELLED: Record<string, string> = { jpmorgan: "JPMorgan", mcdonalds: "McDonald’s", lowes: "Lowe’s", ebay: "eBay", unitedhealth: "UnitedHealth", us: "US" };
+const SPELLED: Record<string, string> = { jpmorgan: "JPMorgan", mcdonalds: "McDonald’s", lowes: "Lowe’s", ebay: "eBay", unitedhealth: "UnitedHealth", mckesson: "McKesson", mccormick: "McCormick", "freeport-mcmoran": "Freeport-McMoRan", us: "US" };
 /** What the register appends and nobody says. "Group" and "Holdings" stay: they are part of some names. */
 const LEGAL = /[\s,]+(?:&\s*co(?:mpany)?|inc(?:orporated)?|corp(?:oration)?|co|company|ltd|limited|plc|llc|l\.?p|n\.?v|s\.?a|a\.?g|s\.?e)\.?$/i;
 

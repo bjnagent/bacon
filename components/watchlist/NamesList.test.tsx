@@ -39,11 +39,11 @@ describe("NamesList", () => {
     expect(row("Copper").textContent).not.toMatch(/\d/);
   });
 
-  it("calls a provider code by its name, and marks what is in today's brief", () => {
+  it("calls a provider code by its name, and marks what is in the latest brief", () => {
     const { row } = mount();
     expect(screen.queryByText("HG=F")).toBeNull();
-    expect(within(row("Copper")).getByText("In today’s brief")).toBeTruthy();
-    expect(within(row("NVDA")).queryByText("In today’s brief")).toBeNull();
+    expect(within(row("Copper")).getByText("In the latest brief")).toBeTruthy();
+    expect(within(row("NVDA")).queryByText("In the latest brief")).toBeNull();
   });
 
   it("dates a price only when it isn't from the last session", () => {
@@ -58,11 +58,18 @@ describe("NamesList", () => {
   });
 
   it("never guesses a stance before the first read, or promises a check that won't run", () => {
-    mount();
-    expect(screen.getByText(/First read comes with tonight/)).toBeTruthy();
+    const unread = (n: number) => Array.from({ length: n }, (_, i): NameRow => ({ ...rows[1], id: `u${i}`, symbol: `N${i}`, asset_class: "Equity / Stock" }));
+    mount({ rows: unread(3) });
+    expect(screen.getAllByText("Bacon will check the news on new names within a day.")).toHaveLength(1); // not under each of them
     cleanup();
-    mount({ tonight: false });
-    expect(screen.getByText("Not checked yet")).toBeTruthy();
+    mount({ rows: unread(7) }); // more than one night covers
+    expect(screen.getByText(/6 names a day, so new ones can take a few days/)).toBeTruthy();
+    cleanup();
+    mount({ rows: unread(3), tonight: false });
+    expect(screen.getByText("Bacon hasn’t checked the news on these yet.")).toBeTruthy();
+    cleanup();
+    mount({ rows: [rows[0]] });
+    expect(screen.queryByText(/^Bacon (checks|will|hasn’t)/)).toBeNull();
   });
 
   it("opens the row, and shows a check in progress", () => {

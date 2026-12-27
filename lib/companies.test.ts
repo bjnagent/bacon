@@ -9,6 +9,7 @@ describe("companyName", () => {
       ["Merck & Co., Inc.", "MRK", "Merck"], ["ASML HOLDING NV", "ASML", "ASML Holding"], ["HSBC HOLDINGS PLC", "HSBC", "HSBC Holdings"],
       ["META PLATFORMS, INC.", "META", "Meta Platforms"], ["KLA CORP", "KLAC", "KLA"], ["BANK OF AMERICA CORP /DE/", "BAC", "Bank of America"],
       ["SPDR S&P 500 ETF TRUST", "SPY", "SPDR S&P 500 ETF Trust"], ["NEW YORK TIMES CO", "NYT", "New York Times"], ["SAP SE", "SAP", "SAP"],
+      ["FREEPORT-MCMORAN INC", "FCX", "Freeport-McMoRan"], ["MCKESSON CORP", "MCK", "McKesson"],
     ];
     for (const [title, sym, name] of cases) expect(companyName(title, sym)).toBe(name);
   });

@@ -6,6 +6,7 @@ import { useApp } from "@/components/app/AppContext";
 import { apiStream, ApiError, useApi } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
 import { previewBrief } from "@/lib/briefView";
+import { nextPlanFor } from "@/lib/plans";
 import { track } from "@/lib/track";
 import type { DailyBrief, DailyBriefResponse } from "@/lib/marketTypes";
 
@@ -39,6 +40,11 @@ export function useBrief(active: boolean) {
   const [genError, setGenError] = useState<ApiError | Error | null>(null);
   const busy = useRef(false);
 
+  const outOfBriefs = useCallback(() => {
+    const plan = app.me?.plan;
+    openPaywall({ reason: "limit", meter: "sweep", plan: plan?.plan, suggested: plan && nextPlanFor("sweep", plan.plan), resetsAt: plan?.resetsAt });
+  }, [app]);
+
   const generate = useCallback(async (from?: string) => {
     if (busy.current) return;
     if (!canBuild) { upgradeForBrief(); return; }
@@ -61,7 +67,11 @@ export function useBrief(active: boolean) {
       toast("Your brief is ready");
     } catch (err) {
       // A 402 has already opened the paywall; anything else is shown inline.
-      if (!(err instanceof ApiError && err.isUpgrade)) setGenError(err instanceof Error ? err : new Error("Something went wrong"));
+      if (!(err instanceof ApiError && err.isUpgrade)) {
+        setGenError(err instanceof Error ? err : new Error("Something went wrong"));
+        // The reason and a retry sit under the market cards, below the fold on a phone.
+        toast.error("Couldn’t write the brief");
+      }
     } finally {
       busy.current = false;
       setGenerating(false);
@@ -80,8 +90,8 @@ export function useBrief(active: boolean) {
   const loadError = !api.data ? api.error : null;
   return useMemo(() => ({
     shown: generating ? draft : saved, saved, house, hasBrief, canBuild, left,
-    generating, genError, generate, refresh, loading, loadError,
-  }), [generating, draft, saved, house, hasBrief, canBuild, left, genError, generate, refresh, loading, loadError]);
+    generating, genError, generate, outOfBriefs, refresh, loading, loadError,
+  }), [generating, draft, saved, house, hasBrief, canBuild, left, genError, generate, outOfBriefs, refresh, loading, loadError]);
 }
 
 export type BriefState = ReturnType<typeof useBrief>;

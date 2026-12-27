@@ -11,8 +11,11 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { ArrowDown, SquarePen } from "lucide-react";
 import { Sheet, IconButton } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
+import { useCompanyName } from "@/lib/client/companies";
 import { openPaywall } from "@/lib/client/paywall";
 import { chatStarters, type ChatContext } from "@/lib/chatContext";
+import { shortName } from "@/lib/displayName";
+import { needsClass } from "@/lib/instruments";
 import { Composer } from "./Composer";
 import { Conversation, Intro } from "./Conversation";
 import { contextLabel } from "./protocol";
@@ -29,6 +32,20 @@ function placeholderFor(ctx: ChatContext | null): string {
   if (ctx?.kind === "radar") return "Ask about your watchlist";
   if (ctx?.kind === "news") return "Ask about this story";
   return "Ask Bacon";
+}
+
+/** Longer than this and a company's name is a mouthful in a title, so the ticker stands in. */
+const LONG_NAME = 24;
+
+/** The context as it reads on screen: "Nike" where a screen only had "NKE" to hand over. */
+function useNamed(ctx: ChatContext | null): ChatContext | null {
+  const asset = ctx?.kind === "asset" || ctx?.kind === "tracked" ? (ctx.asset ?? "").trim() : "";
+  const bare = !!asset && ctx?.title?.trim().toUpperCase() === asset.toUpperCase();
+  const short = shortName(asset, ctx?.cls);
+  // Some letters are two things ("HG" is copper or an insurer), so those keep what they came with.
+  const company = useCompanyName(bare && short === asset && !needsClass(asset) ? asset : null);
+  if (!bare) return ctx;
+  return { ...ctx!, title: company && company.length <= LONG_NAME ? company : short };
 }
 
 export default function ChatSheet({ open, context, onClose }: { open: boolean; context: ChatContext | null; onClose: () => void }) {
@@ -137,7 +154,8 @@ export default function ChatSheet({ open, context, onClose }: { open: boolean; c
     </p>
   ) : null;
 
-  const { title, sub } = contextLabel(thread.ctx);
+  const about = useNamed(thread.ctx);
+  const { title, sub } = contextLabel(about);
   const empty = thread.turns.length === 0;
 
   return (
@@ -167,7 +185,7 @@ export default function ChatSheet({ open, context, onClose }: { open: boolean; c
           onSend={send}
           onStop={chat.stop}
           streaming={streaming}
-          placeholder={placeholderFor(thread.ctx)}
+          placeholder={placeholderFor(about)}
           inputRef={inputRef}
           meter={meter}
         />
@@ -176,7 +194,7 @@ export default function ChatSheet({ open, context, onClose }: { open: boolean; c
       <div ref={contentRef} className={s.body}>
         {empty ? (
           <Intro
-            ctx={thread.ctx}
+            ctx={about}
             saved={saved}
             starters={chatStarters(thread.ctx ?? { kind: "general" })}
             onResume={() => { chat.resume(); pin(); focusComposer(); }}

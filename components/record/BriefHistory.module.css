@@ -28,3 +28,4 @@
 
 .actions { display: flex; gap: 9px; flex-wrap: wrap; }
 @media (max-width: 559px) { .actions > * { flex: 1 1 100%; } }
+.actions > p { flex-basis: 100%; }
