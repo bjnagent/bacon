@@ -182,7 +182,7 @@ export function PlanTable() {
         {METERS.map((k) => <Line key={k} label={cap(METER_LABEL[k].many)} help={METER_HELP[k]} cell={(id) => count(PLANS[id].limits[k])} />)}
         <Group>What you follow</Group>
         <Line label="Names" help="Stocks, funds, currencies and more." cell={(id) => count(PLANS[id].watchlistMax)} />
-        <Line label="Themes" help="Subjects Bacon looks for ideas in every day." cell={(id) => count(PLANS[id].themesMax)} />
+        <Line label="Themes" help="Subjects Bacon looks for ideas in." cell={(id) => count(PLANS[id].themesMax)} />
         <Group>What it does</Group>
         {FEATURES.filter(delivered).map((f) => <Line key={f} label={FEATURE_LABEL[f]} help={FEATURE_HELP[f]} cell={(id) => <Mark on={planHas(id, f)} />} />)}
         <Line label="The public record" help="Every graded call. No account needed." cell={() => <Mark on />} />

@@ -75,7 +75,7 @@ export function AgedBrief({ brief }: { brief: Aged }) {
   return (
     <div>
       <p className={s.tag}>
-        A real brief, from {date(brief.briefDate, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}. Tap an idea to see why, and what would prove it wrong.
+        A real brief, from {date(brief.briefDate, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}. Open an idea to see why, and what would prove it wrong.
       </p>
       <div className={s.brief}>
         {brief.headline && <h2 className={s.headline}>{brief.headline}</h2>}
