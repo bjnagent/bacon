@@ -9,6 +9,7 @@
 // the same window — the row simply renders without one, never with a guess.
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { cachedJson } from "@/lib/clientCache";
 import { apiFetch, useApi } from "./api";
 import { STALE_MS, onRefreshStale } from "./stale";
 import type { MarketResponse, PriceSeries, SeriesResponse } from "@/lib/marketTypes";
@@ -95,9 +96,18 @@ export function refreshSeries(symbols: (string | null | undefined)[]): void {
   request([...new Set(symbols.filter((s): s is string => !!s).map(norm))]);
 }
 
-/** The market clock and tape. */
+/** The market clock and tape. It says "open now" and "live", so it is read again while the app stays open. */
 export function useMarket() {
-  return useApi<MarketResponse>("/api/market", TTL_MS);
+  const market = useApi<MarketResponse>("/api/market", TTL_MS);
+  const { setData } = market;
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      cachedJson<Partial<MarketResponse>>("/api/market", TTL_MS).then((d) => { if (d.tape) setData(d as MarketResponse); }).catch(() => {});
+    }, STALE_MS);
+    return () => clearInterval(id);
+  }, [setData]);
+  return market;
 }
 
 /** Test seam. */

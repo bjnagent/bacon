@@ -5,6 +5,8 @@
 // The shell keeps every visited screen mounted and switches between them with
 // the History API, so a URL change never refetches or re-runs anything.
 
+import { shortName } from "@/lib/displayName";
+
 export type TabId = "today" | "watchlist" | "analyze" | "record" | "account";
 
 export interface AppRoute {
@@ -49,6 +51,14 @@ export function isAppPath(pathname: string): boolean {
   return parts.length <= 1;
 }
 
+/** What a screen is called: the tab title, and what a link back to it says. */
+export const screenName = (r: AppRoute): string =>
+  r.symbol ? shortName(r.symbol) : r.sub === "news" ? "Headlines" : r.sub === "property" ? "Property" : TABS.find((t) => t.id === r.tab)!.label;
+
+/** The browser tab's title. The server sets it on load; the shell keeps it in step after that. */
+export const pageTitle = (pathname: string): string =>
+  `${isAppPath(pathname) ? screenName(parsePath(pathname)) : "Page not found"} · Bacon`;
+
 export const paths = {
   today: () => "/",
   news: () => "/news",
@@ -57,4 +67,11 @@ export const paths = {
   analyze: (symbol?: string) => (symbol ? `/analyze/${encodeURIComponent(symbol.trim().toUpperCase())}` : "/analyze"),
   record: () => "/track-record",
   account: (section?: string) => (section ? `/account/${section}` : "/account"),
+};
+
+/** Addresses people guess from what a screen is called, and where that screen really is. */
+export const GUESSED: Record<string, string> = {
+  "/search": paths.analyze(),
+  "/headlines": paths.news(),
+  "/themes": paths.watchlist(),
 };

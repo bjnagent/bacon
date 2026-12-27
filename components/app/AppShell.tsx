@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -9,12 +9,13 @@ import BaconMark from "@/components/BaconMark";
 import type { PaletteAction } from "@/components/CommandPalette";
 import PaywallSheet from "@/components/billing/PaywallSheet";
 import TodayScreen from "@/components/screens/TodayScreen";
-import { Toaster, toast, SkeletonCard } from "@/components/ui";
+import { Button, PageHeader, Toaster, toast, SkeletonCard } from "@/components/ui";
 import { AppCtx, type AppApi, type AnalyzeRequest, type MeState, type WatchItem } from "./AppContext";
 import OfflineBanner from "./OfflineBanner";
 import NativeBridge from "./NativeBridge";
+import ScreenBoundary from "./ScreenBoundary";
 import TrialNote from "./TrialNote";
-import { parsePath, paths, TABS, type AppRoute, type TabId } from "@/lib/client/routes";
+import { isAppPath, pageTitle, parsePath, paths, screenName, TABS, type TabId } from "@/lib/client/routes";
 import { apiFetch, ApiError } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
 import { changeUrl } from "@/lib/client/sheets";
@@ -28,18 +29,22 @@ import { shortName } from "@/lib/displayName";
 import { track } from "@/lib/track";
 import { haptic, hideSplash } from "@/lib/native";
 import type { Feature, Meter } from "@/lib/plans";
+import s from "./AppShell.module.css";
 
 // Code-split: only the screen you land on (and Today, the default) is in the
-// first download; the others load when first opened and then stay mounted.
-// Search and chat load on first use — most sessions open neither. They need a
-// fallback of their own, or the first tap blanks the whole app while they load.
+// first download; the others follow once that is on screen, then mount when
+// first opened and stay mounted. Chat loads on first use.
 const screenFallback = () => <div className="page" aria-busy="true"><SkeletonCard lines={4} /><SkeletonCard lines={3} /></div>;
-const WatchlistScreen = dynamic(() => import("@/components/screens/WatchlistScreen"), { loading: screenFallback });
-const AnalyzeScreen = dynamic(() => import("@/components/screens/AnalyzeScreen"), { loading: screenFallback });
-const RecordScreen = dynamic(() => import("@/components/screens/RecordScreen"), { loading: screenFallback });
-const AccountScreen = dynamic(() => import("@/components/screens/AccountScreen"), { loading: screenFallback });
-const CommandPalette = dynamic(() => import("@/components/CommandPalette"), { loading: () => null });
-const ChatSheet = dynamic(() => import("@/components/chat/ChatSheet"), { loading: () => null });
+// `soon` keeps each loader so it can be run early. It has to be the same one: the
+// same import() written out twice is built, and downloaded, as two copies.
+const loaders: (() => Promise<unknown>)[] = [];
+const soon = <T,>(load: () => Promise<T>) => { loaders.push(load); return load; };
+const WatchlistScreen = dynamic(soon(() => import("@/components/screens/WatchlistScreen")), { loading: screenFallback });
+const AnalyzeScreen = dynamic(soon(() => import("@/components/screens/AnalyzeScreen")), { loading: screenFallback });
+const RecordScreen = dynamic(soon(() => import("@/components/screens/RecordScreen")), { loading: screenFallback });
+const AccountScreen = dynamic(soon(() => import("@/components/screens/AccountScreen")), { loading: screenFallback });
+const CommandPalette = dynamic(soon(() => import("@/components/CommandPalette")));
+const ChatSheet = dynamic(() => import("@/components/chat/ChatSheet"));
 
 const TAB_ICON: Record<TabId, React.ComponentType<{ size?: number; strokeWidth?: number }>> = {
   today: Sunrise,
@@ -48,17 +53,6 @@ const TAB_ICON: Record<TabId, React.ComponentType<{ size?: number; strokeWidth?:
   record: Trophy,
   account: CircleUser,
 };
-
-const TAB_TITLE: Record<TabId, string> = {
-  today: "Today",
-  watchlist: "Watchlist",
-  analyze: "Search",
-  record: "Record",
-  account: "Account",
-};
-
-/** What a link back to this screen says. */
-const screenName = (r: AppRoute) => (r.sub === "news" ? "Headlines" : r.sub === "property" ? "Property" : TAB_TITLE[r.tab]);
 
 /** Account isn't a place you visit daily: it sits behind your initial instead. */
 const MAIN_TABS = TABS.filter((t) => t.id !== "account");
@@ -91,22 +85,29 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   const pathname = usePathname() || "/";
   const router = useRouter();
   const route = useMemo(() => parsePath(pathname), [pathname]);
-  const tab = route.tab;
+  // Null at an address that is no screen of ours, which the shell says in place of one.
+  const tab = isAppPath(pathname) ? route.tab : null;
+  const onBrief = tab === "today" && route.sub !== "news";
+  useEffect(() => { document.title = pageTitle(pathname); }, [pathname]);
 
   // ---- navigation -------------------------------------------------------
+  const [chatOpen, setChatOpen] = useState(false);
   const navigate = useCallback((path: string, opts?: { replace?: boolean }) => {
-    if (typeof window !== "undefined") changeUrl(path, opts?.replace);
+    if (typeof window === "undefined") return;
+    // Chat would cover the screen just asked for (search opens over it).
+    setChatOpen(false);
+    changeUrl(path, opts?.replace);
   }, []);
 
   // Keep visited tabs mounted; restore each tab's own scroll position.
-  const [visited, setVisited] = useState<Set<TabId>>(() => new Set([tab]));
+  const [visited, setVisited] = useState<Set<TabId>>(() => new Set(tab ? [tab] : []));
   const scrollByTab = useRef<Partial<Record<TabId, number>>>({});
-  const prevTab = useRef<TabId>(tab);
+  const prevTab = useRef(tab);
   useLayoutEffect(() => {
     if (prevTab.current === tab) return;
     prevTab.current = tab;
-    setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab)));
-    window.scrollTo(0, scrollByTab.current[tab] ?? 0);
+    setVisited((v) => (!tab || v.has(tab) ? v : new Set(v).add(tab)));
+    window.scrollTo(0, (tab && scrollByTab.current[tab]) ?? 0);
   }, [tab]);
 
   const [scrolled, setScrolled] = useState(false);
@@ -115,7 +116,8 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
       setScrolled(window.scrollY > 36);
       // Between an address change and the next screen being drawn, the page is
       // moved for the new screen while the old one is still up. Not its place.
-      if (parsePath(window.location.pathname).tab === prevTab.current) scrollByTab.current[prevTab.current] = window.scrollY;
+      const here = prevTab.current;
+      if (here && parsePath(window.location.pathname).tab === here) scrollByTab.current[here] = window.scrollY;
     };
     on();
     window.addEventListener("scroll", on, { passive: true });
@@ -123,7 +125,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   }, []);
 
   const lastPathByTab = useRef<Partial<Record<TabId, string>>>({});
-  useEffect(() => { lastPathByTab.current[tab] = pathname; }, [tab, pathname]);
+  useEffect(() => { if (tab) lastPathByTab.current[tab] = pathname; }, [tab, pathname]);
 
   const goTab = useCallback((id: TabId) => {
     const target = TABS.find((t) => t.id === id)!;
@@ -329,7 +331,6 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
     window.scrollTo(0, 0);
   }, [goToName]);
 
-  const [chatOpen, setChatOpen] = useState(false);
   // Mounted from first open onwards (so a conversation survives closing).
   const [chatUsed, setChatUsed] = useState(false);
   const [chatContext, setChatContext] = useState<ChatContext | null>(null);
@@ -349,12 +350,17 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   const [searchUsed, setSearchUsed] = useState(false);
 
   const openSearch = useCallback(() => { setSearchUsed(true); setSearchOpen(true); }, []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
-  // Have it ready before the first ⌘K, or the letters typed while it loads are lost.
+  // Once the first screen is up, fetch the rest: a tab then opens at once, and with
+  // no connection, and letters typed after the first ⌘K aren't lost to a download.
+  // One that fails is dealt with when it's opened.
   useEffect(() => {
-    if (!window.matchMedia("(pointer: fine)").matches) return;
-    const id = setTimeout(() => void import("@/components/CommandPalette"), 2500);
-    return () => clearTimeout(id);
+    const load = () => loaders.forEach((l) => l().catch(() => {}));
+    // Safari has no requestIdleCallback.
+    if (!("requestIdleCallback" in window)) { const id = setTimeout(load, 2000); return () => clearTimeout(id); }
+    const id = requestIdleCallback(load, { timeout: 5000 });
+    return () => cancelIdleCallback(id);
   }, []);
 
   useEffect(() => {
@@ -370,7 +376,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
 
   // ---- lifecycle ---------------------------------------------------------
   useEffect(() => { hideSplash(); }, []);
-  useEffect(() => { track("view", route.tab === "today" ? (route.sub === "news" ? "news" : "today") : route.tab === "watchlist" ? (route.sub === "property" ? "property" : "watchlist") : route.tab); }, [route.tab, route.sub]);
+  useEffect(() => { if (tab) track("view", tab === "today" ? (route.sub === "news" ? "news" : "today") : tab === "watchlist" ? (route.sub === "property" ? "property" : "watchlist") : tab); }, [tab, route.sub]);
 
   const api: AppApi = {
     route, navigate, openName, nameFrom, openAnalyze, analyzeRequest, openChat, openSearch,
@@ -392,7 +398,7 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
 
   const pane = (id: TabId, node: React.ReactNode) =>
     visited.has(id) || id === tab ? (
-      <div key={id} className="app-pane" hidden={id !== tab}>{node}</div>
+      <div key={id} className="app-pane" hidden={id !== tab}><ScreenBoundary active={id === tab}>{node}</ScreenBoundary></div>
     ) : null;
 
   const upgrade = () => openPaywall({ reason: "browse" });
@@ -400,6 +406,8 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   return (
     <AppCtx.Provider value={api}>
       <div className="app">
+        {/* Focus moves without the address changing: here that is what picks the screen. */}
+        <a href="#main" className={s.skip} onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
         <aside className="app-sidebar">
           <Link className="app-brand" href="/" onClick={(e) => { e.preventDefault(); goTab("today"); }}>
             <BaconMark size={34} />
@@ -425,12 +433,12 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
         </aside>
 
         <div className="app-main">
-          <header className={`app-topbar${scrolled ? " is-scrolled" : ""}${tab === "today" && route.sub !== "news" ? " is-lead" : ""}`}>
-            {tab === "today" && route.sub !== "news"
+          <header className={`app-topbar${scrolled ? " is-scrolled" : ""}${onBrief ? " is-lead" : ""}`}>
+            {onBrief
               ? <div className="app-topbar-brand"><BaconMark size={30} />Bacon</div>
               : null}
-            <div className="app-topbar-title" data-quiet={!scrolled || (tab === "today" && route.sub !== "news") || undefined} aria-hidden={!scrolled}>
-              {tab === "analyze" && route.symbol ? shortName(route.symbol) : route.sub === "news" ? "Headlines" : tab === "today" ? "" : TAB_TITLE[tab]}
+            <div className="app-topbar-title" data-quiet={!scrolled || onBrief || undefined} aria-hidden={!scrolled}>
+              {tab && !onBrief ? screenName(route) : ""}
             </div>
             <div className="app-topbar-side">
               <button type="button" className="app-meb" aria-label="Account" aria-current={tab === "account" ? "page" : undefined} onClick={() => goTab("account")}><span className="app-me">{email.trim().charAt(0) || "B"}</span></button>
@@ -438,8 +446,14 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
           </header>
 
           <OfflineBanner />
-          {me && tab === "today" && route.sub !== "news" && <TrialNote key={me.plan.source} me={me} onOpen={() => navigate(paths.account("plan"))} />}
-          <main className="app-content" id="main">
+          {me && onBrief && <TrialNote key={me.plan.source} me={me} onOpen={() => navigate(paths.account("plan"))} />}
+          <main className={`app-content ${s.main}`} id="main" tabIndex={-1}>
+            {!tab && (
+              <div className="page">
+                <PageHeader title="Page not found" subtitle="There’s nothing at this address. It may have moved, or the link is incomplete." />
+                <div><Button variant="primary" onClick={() => navigate(paths.today())}>Go to Today</Button></div>
+              </div>
+            )}
             {pane("today", <TodayScreen active={tab === "today"} />)}
             {pane("watchlist", <WatchlistScreen active={tab === "watchlist"} />)}
             {pane("analyze", <AnalyzeScreen active={tab === "analyze"} />)}
@@ -468,13 +482,25 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
           })}
         </nav>
 
-        {searchUsed && <CommandPalette
-          open={searchOpen}
-          onClose={() => setSearchOpen(false)}
-          actions={paletteActions}
-          onOpenName={(q) => { const { sym, cls } = splitSymCls(q); openName(sym, cls); }}
-        />}
-        {chatUsed && <ChatSheet open={chatOpen} context={chatContext} onClose={closeChat} />}
+        {/* Their own Suspense: without one, the first open hides the whole app while
+            the code loads, and the button that was pressed loses focus for good. */}
+        {searchUsed && (
+          <ScreenBoundary active={searchOpen} sheet={{ title: "Search", onClose: closeSearch }}>
+            <Suspense fallback={null}>
+              <CommandPalette
+                open={searchOpen}
+                onClose={closeSearch}
+                actions={paletteActions}
+                onOpenName={(q) => { const { sym, cls } = splitSymCls(q); openName(sym, cls); }}
+              />
+            </Suspense>
+          </ScreenBoundary>
+        )}
+        {chatUsed && (
+          <ScreenBoundary active={chatOpen} sheet={{ title: "Ask Bacon", onClose: closeChat }}>
+            <Suspense fallback={null}><ChatSheet open={chatOpen} context={chatContext} onClose={closeChat} /></Suspense>
+          </ScreenBoundary>
+        )}
         <PaywallSheet />
         <Toaster />
         <NativeBridge />

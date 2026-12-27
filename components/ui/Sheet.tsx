@@ -29,7 +29,6 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
   initialFocus?: "first" | "sheet";
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const lastFocus = useRef<Element | null>(null);
   // Latest onClose without making it an effect dependency: callers pass inline
   // functions, and re-running the open effect on every render bounced focus
   // (and the iOS keyboard) on each keystroke.
@@ -39,7 +38,6 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
   useEffect(() => {
     if (!open) return;
     const sheet = raiseSheet(() => onCloseRef.current());
-    lastFocus.current = document.activeElement;
     const id = requestAnimationFrame(() => {
       // [autofocus] first, explicitly: a combined selector returns whichever
       // match comes first in the document, not the one marked autofocus.
@@ -65,12 +63,10 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
     };
     document.addEventListener("keydown", onKey);
     return () => {
-      // One closing underneath another leaves focus where the person is typing.
-      const wasTop = sheet.isTop();
-      sheet.lower();
+      const back = sheet.lower() as HTMLElement | null;
       cancelAnimationFrame(id);
       document.removeEventListener("keydown", onKey);
-      if (wasTop) (lastFocus.current as HTMLElement | null)?.focus?.({ preventScroll: true });
+      back?.focus?.({ preventScroll: true });
     };
   }, [open, initialFocus]);
 
