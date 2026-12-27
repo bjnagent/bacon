@@ -55,6 +55,7 @@ const finite = (v: unknown): number | null => {
 const CRYPTO_TTL_MS = 20_000;
 /** A pair Coinbase doesn't list (null) isn't asked about again for this long. */
 const UNLISTED_TTL_MS = 3 * 60 * 60 * 1000;
+const MAX_CACHED = 2000;
 const cryptoCache = new Map<string, { at: number; q: Quote | null }>();
 
 /** The body, or null when there is no such pair. A refusal or an outage throws. */
@@ -135,6 +136,7 @@ export async function getQuote(rawTicker: string, load: CloseLoader = getDailySe
         if (q) { cryptoCache.set(ticker, { at: Date.now(), q }); return q; }
       } catch (err) { failed = true; swallowed(`quote: ${ticker} via ${src.name}`, err); }
     }
+    if (cryptoCache.size >= MAX_CACHED) cryptoCache.clear();
     if (!failed) cryptoCache.set(ticker, { at: Date.now(), q: null });
     return null;
   }

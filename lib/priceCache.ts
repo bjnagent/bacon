@@ -33,7 +33,12 @@ const RETRY_HOLIDAY_MS = 6 * 60 * 60 * 1000;
 const PUBLISHED_BY_MS = 60 * 60 * 1000;
 /** Exchanges abroad and their indices, futures and FX: lib/marketClock knows their weekends but not their holidays. */
 const holidaysUnknown = (ticker: string) => /\.|=[XF]$|^\^(N225|HSI|FTSE|GDAXI|STOXX50E|KS11)$/.test(ticker);
+const MAX_REMEMBERED = 2000;
 const retryAt = new Map<string, number>();
+const leaveFor = (ticker: string, ms: number) => {
+  if (retryAt.size >= MAX_REMEMBERED) retryAt.clear();
+  retryAt.set(ticker, Date.now() + ms);
+};
 
 interface Row { ticker: string; bars: DailyBar[]; fetched_at: string }
 
@@ -70,7 +75,7 @@ async function resolveRow(ticker: string, row: Row | null, since?: string): Prom
   try {
     fresh = await getDailySeries(ticker, since);
   } catch (err) {
-    retryAt.set(ticker, Date.now() + RETRY_FAILED_MS);
+    leaveFor(ticker, RETRY_FAILED_MS);
     if (!heldOnly) throw err;
     swallowed(`prices: refetch ${ticker}, serving ${held[0].date}`, err);
     return heldOnly;
@@ -78,7 +83,7 @@ async function resolveRow(ticker: string, row: Row | null, since?: string): Prom
   // Nothing, or a series that stops before ours does: not an improvement. A name
   // we hold prices for is real, so "no such symbol" is only believed for the rest.
   if (!fresh?.bars.length || (held.length > 0 && fresh.bars[0].date < held[0].date)) {
-    retryAt.set(ticker, Date.now() + (fresh || heldOnly ? RETRY_FAILED_MS : RETRY_UNKNOWN_MS));
+    leaveFor(ticker, fresh || heldOnly ? RETRY_FAILED_MS : RETRY_UNKNOWN_MS);
     return heldOnly;
   }
   retryAt.delete(ticker);
