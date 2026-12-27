@@ -11,3 +11,16 @@ export function sameInstrument(item: { symbol: string; asset_class?: string | nu
   const s = symbol.trim().toUpperCase();
   return !!s && (item.symbol.toUpperCase() === s || key(item.symbol, item.asset_class) === key(s, cls));
 }
+
+/**
+ * The server's list, with what was followed or unfollowed here while it was on
+ * its way: the answer describes the moment it was `asked` for, `now` is newer.
+ */
+export function mergeWatchlist<T extends { id: string; symbol: string; asset_class: string }>(server: T[], now: T[], asked: T[]): T[] {
+  const has = (list: T[], id: string) => list.some((w) => w.id === id);
+  const kept = server.filter((w) => !has(asked, w.id) || has(now, w.id));
+  const added = now.filter((w) => (w.id.startsWith("tmp-")
+    ? !kept.some((k) => sameInstrument(k, w.symbol, w.asset_class))
+    : !has(kept, w.id) && !has(asked, w.id)));
+  return [...kept, ...added];
+}

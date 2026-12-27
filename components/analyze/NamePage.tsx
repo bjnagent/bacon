@@ -47,7 +47,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   onChanged: () => void;
 }) {
   const app = useApp();
-  const { refreshMe } = app;
+  const { refreshMe, nameFrom: from } = app;
   const now = useNow();
   const desktop = useMedia(DESKTOP);
   const allowance = useAllowance();
@@ -157,7 +157,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   return (
     <div className="page">
       <div className={s.back}>
-        <Button variant="ghost" size="sm" icon={<ChevronLeft />} onClick={onBack} feedback={false}>Search</Button>
+        <Button variant="ghost" size="sm" icon={<ChevronLeft />} onClick={from ? () => app.navigate(from.path) : onBack} feedback={false}>{from?.label ?? "Search"}</Button>
       </div>
 
       <NameHead
