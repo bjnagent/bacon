@@ -453,9 +453,17 @@ function dbError(what: string, err: PgError): Error {
   return new Error(`${what}: ${err.code ? `${err.code} ` : ""}${err.message}`);
 }
 
+/** Has this event been dealt with already? Throws if the ledger can't be read, so the provider retries. */
+export async function eventDone(db: Db, id: string): Promise<boolean> {
+  const { data, error } = await db.from("billing_events").select("id").eq("id", id).maybeSingle();
+  if (error) throw dbError("billing_events read", error);
+  return !!data;
+}
+
 /**
- * Record a provider event id before processing it. "duplicate" means it was
- * already processed (or is being processed) — answer 200 and do nothing.
+ * Record a provider event id: Stripe's after processing it, RevenueCat's before
+ * (those carry the state themselves, so an old one must not be applied twice).
+ * "duplicate" means it was already processed, or is being processed.
  * Throws if the table is missing, so the provider retries once the schema is
  * applied instead of the event being processed without a ledger.
  */
