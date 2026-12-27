@@ -1,7 +1,9 @@
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
 import { recordWriter } from "@/lib/supabase/records";
 import { gate } from "@/lib/entitlements";
-import { askStream } from "@/lib/anthropic";
+import { askStream, TruncatedError } from "@/lib/anthropic";
+import { looksLikeName, NOT_A_NAME } from "@/lib/assetText";
+import { companyNamer } from "@/lib/companyNames";
 import { analysisPrompt } from "@/lib/prompts";
 import { getMacroSnapshot } from "@/lib/macro";
 import { getMovingAverages, cleanTicker } from "@/lib/market";
@@ -99,6 +101,12 @@ export async function POST(req: Request) {
     : unverified(asset);
   const symbol = resolved.symbol ?? cleanTicker(asset) ?? asset;
   const key = cacheKey(asset, resolved);
+  // Text we can't match goes to the model as typed, so it has to be a name.
+  if (!resolved.verified && !looksLikeName(asset)) return fail(400, NOT_A_NAME, { code: "bad_request" });
+  // What to call it from here on. Once the listing is known the typed text has
+  // done its job: a remark typed after the ticker must not steer the report.
+  const listedAs = resolved.verified ? (await companyNamer())(resolved.symbol, cls) ?? (resolved.how === "name" ? asset : null) : null;
+  const subject = !resolved.verified ? asset : listedAs ? `${listedAs} (${symbol})` : symbol;
 
   // 1b. ...and by the resolved key, when it differs ("Nike" → NKE).
   if (!force && key !== symbolKey(asset)) {
@@ -112,9 +120,12 @@ export async function POST(req: Request) {
   const [calibration, instrumentMemo] = await Promise.all([
     getCalibrationMemo(sb),
     // Episodic memory: what we called on THIS name before, and how it aged.
-    getInstrumentMemo(sb, asset, cls),
+    getInstrumentMemo(sb, resolved.verified ? symbol : asset, cls),
   ]);
   const personal = isPersonal(calibration, instrumentMemo);
+  // A run is filed for others only when what was typed is the name it is filed
+  // under, whole: keys are cut at 40 characters.
+  const plainlyNamed = resolved.how === "name" || (symbolKey(asset) === key && key.length < 40);
 
   // 2. Someone else's recent non-personal run of the same symbol + class.
   //    Served at no cost to either of us, and filed into this member's history.
@@ -137,7 +148,7 @@ export async function POST(req: Request) {
     withDeadline(getMacroSnapshot().catch(orEmpty("analyze: macro snapshot")), 4000, [] as Awaited<ReturnType<typeof getMacroSnapshot>>),
     isEquity ? getMovingAverages(symbol).catch(orNull(`analyze: moving averages ${symbol}`)) : Promise.resolve(null),
     isStock ? raceAbort((signal) => getFundamentals(symbol, sb, signal), 8000, null) : Promise.resolve(null),
-    raceAbort((signal) => communityPulse([asset], `the asset ${asset}`, signal, { route: "analyze", userId: user.id }), 12_000, null),
+    raceAbort((signal) => communityPulse([subject], `the asset ${subject}`, signal, { route: "analyze", userId: user.id }), 12_000, null),
   ]);
   // Real FRED backdrop — context for the Macro lens, not the asset's own figures.
   const macroCtx = macro.length
@@ -193,21 +204,24 @@ export async function POST(req: Request) {
   const res = textStreamResponse(
     prefixed(head, askStream(
       analysisPrompt(),
-      [{ role: "user", content: `Asset: ${asset}${resolved.verified && resolved.symbol && resolved.how === "name" ? ` (resolved to ${resolved.symbol})` : ""}\nAsset class: ${assetClass}${macroCtx}${maCtx}${fundCtx}${pulseCtx}${calCtx}${instrumentMemo}${gapCtx}\n\nProduce the full multi-lens BACON briefing using current public information.` }],
+      [{ role: "user", content: `Asset: ${subject}\nAsset class: ${cls}${macroCtx}${maCtx}${fundCtx}${pulseCtx}${calCtx}${instrumentMemo}${gapCtx}\n\nProduce the full multi-lens BACON briefing using current public information.` }],
       true,
       1700,
       6,
-      { route: "analyze", userId: user.id }
+      { route: "analyze", userId: user.id },
+      undefined,
+      { whole: true },
     )),
-    async (fullWithHead, ok) => {
+    async (fullWithHead, ok, err) => {
       const full = fullWithHead.startsWith(head) ? fullWithHead.slice(head.length) : fullWithHead;
       const parsed = parseBriefing(full);
-      // A failed or unreadable run is not a deep dive: give the unit back and
-      // keep it out of history and the shared cache.
-      if (!ok || !isUsableBriefing(parsed)) { await g.refund(); return; }
+      // A failed, unfinished or unreadable run is not a deep dive: it stays out
+      // of history and the shared cache, and the unit goes back.
+      if (!ok && !(err instanceof TruncatedError)) { await g.refund(); return; }
+      if (!ok || !isUsableBriefing(parsed)) { await g.refundUnusable(full); return; }
 
       await recordWriter(sb).from("analyses").insert(newRow({
-        id, userId: user.id, key, query: asset, assetClass: cls, content: full, personal, meta: storedMeta,
+        id, userId: user.id, key, query: asset, assetClass: cls, content: full, personal: personal || !plainlyNamed, meta: storedMeta,
       })).then(() => undefined, () => undefined);
 
       // Calibration: file the verdict as a graded call (12-mo horizon).
