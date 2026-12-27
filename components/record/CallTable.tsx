@@ -63,10 +63,10 @@ function Result({ text }: { text: string }) {
   return <span className={s.word}>{m ? <>{m[1]}<span className={s.until}> {m[2]}</span></> : text}</span>;
 }
 
-/** Too new to have a price: say when it gets one rather than leave a hole. */
+/** No price yet: say when it gets one, or that none was found, rather than leave a hole. */
 function Unpriced({ x, today }: { x: ScoredCall; today: string }) {
   const from = pricedFrom(x.call);
-  if (x.outcome === "open" && from > today) return <span className={s.soon}>due {fmtDay(from)}</span>;
+  if (x.outcome === "open") return <span className={s.soon}>{from > today ? `due ${fmtDay(from)}` : "No price yet"}</span>;
   return <span className={s.none}><span aria-hidden="true">–</span><span className="sr-only">Not priced</span></span>;
 }
 

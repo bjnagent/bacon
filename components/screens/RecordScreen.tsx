@@ -115,7 +115,7 @@ export default function RecordScreen({ active }: { active: boolean }) {
 
       <RecordPicture calls={dots} undrawn={view.settled.length - view.benched.length} onOpen={setOpenId} />
 
-      <Section title="Calls" sub={record.truncated ? `Your ${calls.length} most recent` : undefined}>
+      <Section title="Calls">
         {calls.length
           ? <CallList calls={view.all} today={today} onOpen={setOpenId} />
           : <p className={s.emptyList}>No calls yet. They&apos;re saved from your daily brief and every full report.</p>}

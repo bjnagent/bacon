@@ -7,16 +7,19 @@
 // not learning.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { actionHead, expectedDirection } from "./callDirection";
+import { allRows } from "./allRows";
+import { isUuid } from "./billing";
+import { callAction, expectedDirection, wentAsCalled } from "./callDirection";
 import { withGradedSymbol } from "./gradedSymbol";
 import { isGradeable, needsClass, resolveInstrument } from "./instruments";
 import { cleanTicker, closeOnOrBefore, type DailyBar, type DailySeries } from "./market";
+import { mapPool } from "./pool";
 import { getCachedSeries } from "./priceCache";
-import { getPropertySeries } from "./property";
-import { callKey, countedCalls, repeatTracker, RUN_GAP_DAYS, VOID } from "./recordStats";
+import { getPropertySeries, marketByKey } from "./property";
+import { callKey, countedCalls, repeatTracker, VOID } from "./recordStats";
 import { orNull, swallowed } from "@/lib/log";
 
-export { actionHead, expectedDirection };
+export { callAction, expectedDirection };
 
 export interface NewCall {
   source: "brief" | "analyze" | "property";
@@ -33,32 +36,49 @@ export interface NewCall {
 
 // ---------- pure helpers (unit-tested) ----------
 
+// A percentage or a range of them: "+12%", "−10%", "+15-20%", "10% to 15%". A
+// hyphen between two numbers is a range; before the first it is a minus.
+const PCT = /(?<![\d.])(?:(?<![\w%)])([-+−–]))?(\d+(?:\.\d+)?)\s*%?\s*(?:(-|–|—|to)\s*([-+−]?)\s*(\d+(?:\.\d+)?)\s*)?%/;
+/** A fall put in words: "down 10-15%", "5% downside". */
+const FALL_BEFORE = /\b(?:down|falls?|drops?|declines?|lower)(?: (?:by|of|about))* ?$/i, FALL_AFTER = /^ ?(?:down(?:side)?|falls?|drops?|declines?|lower)\b/i;
+/** A price or a range of them: "$160", "$1.2M", "$150-170", "$150 to $170". After a spaced dash the second needs its own $: "$160 — 12 months". */
+const PRICE = /\$\s?(\d[\d,]*(?:\.\d+)?)([a-z]*)(?:(?:[-–]|\s*(?:[-–—]\s*\$|to\s+\$?)\s?)(\d[\d,]*(?:\.\d+)?)(?![\d.,]*\s?%)([a-z]*))?/i;
+/** As much of a target as is stored, and so as much as is read. */
+const TARGET_CHARS = 300;
+const withSign = (sign: string | undefined, n: string) => (sign && sign !== "+" ? -Number(n) : Number(n));
+
 // Pull the base-case number out of a free-text target line.
 // "base $160" / "$160 base est." → {base:160, kind:'price'}; "base +12%" → pct.
 // Prefer the "base …" clause (bounded by the bear/bull clauses, NOT by commas —
 // numbers like $1,450 carry commas); fall back to the first number anywhere.
-export function parseTargets(text: string | undefined): { base: number; kind: "price" | "pct" } | null {
-  if (!text) return null;
+export function parseTargets(target: string | null | undefined): { base: number; kind: "price" | "pct" } | null {
+  if (!target) return null;
+  const text = target.slice(0, TARGET_CHARS);
   const scan = (s: string): { base: number; kind: "price" | "pct" } | null => {
     // Prefer an explicit $ PRICE over an incidental %: "base $160 (+12%)" is a
     // $160 price target, not a 12% target. Scale a magnitude suffix attached to
     // the number ($1.2M → 1_200_000) so it isn't read as 1.2.
-    const price = s.match(/\$\s?(\d[\d,]*(?:\.\d+)?)([a-z]*)/i);
+    const price = s.match(PRICE);
     if (price) {
-      const v = Number(price[1].replace(/,/g, ""));
-      const suf = price[2].toLowerCase();
-      const mult = /^(t|tn|trillion)$/.test(suf) ? 1e12
-        : /^(b|bn|billion)$/.test(suf) ? 1e9
-        : /^(m|mm|million)$/.test(suf) ? 1e6
-        : /^k$/.test(suf) ? 1e3 : 1;
-      if (Number.isFinite(v)) return { base: v * mult, kind: "price" };
+      const [, from, unit, to, unit2] = price;
+      const money = (n: string, suf: string) => Number(n.replace(/,/g, "")) * (/^(t|tn|trillion)$/i.test(suf) ? 1e12
+        : /^(b|bn|billion)$/i.test(suf) ? 1e9
+        : /^(m|mm|million)$/i.test(suf) ? 1e6
+        : /^k$/i.test(suf) ? 1e3 : 1);
+      const lo = money(from, unit || unit2), hi = to ? money(to, unit2 || unit) : lo;
+      return { base: hi > lo ? (lo + hi) / 2 : lo, kind: "price" };
     }
-    const pct = s.match(/([+-]?\d+(?:\.\d+)?)\s*%/);
-    if (pct) return { base: Number(pct[1]), kind: "pct" };
-    return null;
+    const pct = s.match(PCT);
+    if (!pct) return null;
+    const [all, said, from, dash, sign2, to] = pct, at = pct.index!, end = at + all.length;
+    const sign = said ?? (FALL_BEFORE.test(s.slice(0, at)) || FALL_AFTER.test(s.slice(end)) ? "-" : undefined);
+    const lo = withSign(sign, from);
+    // A range is worth its middle. Joined by a dash its two ends share one sign: "−10-15%".
+    return { base: to ? (lo + withSign(sign2 || (dash !== "to" || !said ? sign : ""), to)) / 2 : lo, kind: "pct" };
   };
-  const clause = text.match(/base[\s\S]*?(?=bear|bull|;|$)/i)?.[0];
-  return (clause ? scan(clause) : null) ?? scan(text);
+  const clause = text.match(/\bbase\b[\s\S]*?(?=bear|bull|;|$)/i)?.[0];
+  // With a bear case and no base case, the first number is the bear case: not a target.
+  return (clause ? scan(clause) : null) ?? (/\bbear\b/i.test(text) ? null : scan(text));
 }
 
 // Parse an analysis VERDICT block into a recordable call.
@@ -66,15 +86,18 @@ export function parseTargets(text: string | undefined): { base: number; kind: "p
 export function parseVerdictCall(verdict: string | undefined): { action: string; conviction: number | null; targetText: string } | null {
   if (!verdict) return null;
   const firstLine = verdict.split("\n")[0].trim();
-  const head = actionHead(firstLine);
-  if (!head) return null;
+  if (!callAction(firstLine)) return null;
   const conviction = Number(verdict.match(/conviction\s*(\d)\s*\/\s*5/i)?.[1]) || null;
   const targetText = verdict.split("\n").find((l) => /est|target|bear|base|bull/i.test(l)) ?? "";
   return { action: firstLine, conviction, targetText };
 }
 
-export const HORIZON_DAYS: Record<string, number> = { days: 30, weeks: 90, months: 180 };
-const UNIT_DAYS = { day: 1, week: 7, month: 30 } as const;
+export const HORIZON_DAYS: Record<string, number> = { days: 30, weeks: 90, months: 180, years: 365 };
+const UNIT_DAYS: Record<string, number> = { day: 1, week: 7, wk: 7, month: 30, mo: 30, quarter: 90, year: 365, yr: 365 };
+const NUMBER_WORDS = ["a", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const COUNT = String.raw`\b(\d{1,3}(?:\.\d+)?|${NUMBER_WORDS.join("|")})\b\+?`;
+const STATED = new RegExp(String.raw`(?<!half )${COUNT}(?:\s*(?:-|–|—|to)\s*${COUNT})?[\s-]*(${Object.keys(UNIT_DAYS).join("|")})s?\b`);
+const countOf = (n: string) => (NUMBER_WORDS.includes(n) ? Math.max(1, NUMBER_WORDS.indexOf(n)) : Number(n));
 /**
  * How long a call gets. A stated range is taken at its word, to its far end:
  * "4-8 weeks" is judged at 8 weeks, over the same stretch as its target. Never
@@ -82,8 +105,8 @@ const UNIT_DAYS = { day: 1, week: 7, month: 30 } as const;
  */
 export function horizonToDays(h: string | undefined, fallback = 180): number {
   const key = (h || "").toLowerCase();
-  const stated = key.match(/(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?\s*(day|week|month)/);
-  if (stated) return Math.min(365, Math.max(30, Number(stated[2] ?? stated[1]) * UNIT_DAYS[stated[3] as keyof typeof UNIT_DAYS]));
+  const stated = key.match(STATED);
+  if (stated) return Math.min(365, Math.max(30, Math.round(countOf(stated[2] ?? stated[1]) * UNIT_DAYS[stated[3]])));
   for (const k of Object.keys(HORIZON_DAYS)) if (key.includes(k)) return HORIZON_DAYS[k];
   return fallback;
 }
@@ -96,18 +119,18 @@ export function horizonToDays(h: string | undefined, fallback = 180): number {
  * is filed, while its name and class are still at hand.
  */
 export function gradedSymbolFor(c: Pick<NewCall, "source" | "instrument" | "name" | "cls">): string {
-  if (c.source === "property") return c.instrument;
+  if (c.source === "property") return marketByKey(c.instrument) ? c.instrument : VOID;
   const ins = resolveInstrument(c.instrument, c.name, c.cls);
   return ins && isGradeable(ins) ? ins.priced : VOID;
 }
 
-export interface RecentCall { source: string; instrument: string; action: string; graded_symbol?: string | null; call_date: string }
+export interface RecentCall { source: string; instrument: string; action: string; graded_symbol?: string | null; call_date: string; horizon_date: string }
 
 /**
  * Which of these calls to file. A pure rule, so it can be tested without a database.
  *
- * One idea is one call: a call that repeats one made in the last fortnight (same
- * instrument however it is spelled, same direction) is not filed again. Two
+ * One idea is one call: a call that repeats one still open (same instrument
+ * however it is spelled, same direction) is not filed again. Two
  * things always are: a change of direction, and a second pass at a call already
  * filed today, which replaces it, because the better-informed call is the one
  * to grade.
@@ -116,11 +139,11 @@ export function callsToFile(calls: NewCall[], recent: RecentCall[], today: strin
   const rowId = (c: { source: string; instrument: string }) => `${c.source}|${c.instrument}`;
   const filedToday = new Set(recent.filter((r) => r.call_date >= today).map(rowId));
   const isRepeat = repeatTracker();
-  for (const r of [...recent].sort((a, b) => (a.call_date < b.call_date ? -1 : 1))) isRepeat(callKey({ ...r, gradedSymbol: r.graded_symbol }), r.action, r.call_date);
+  for (const r of [...recent].sort((a, b) => (a.call_date < b.call_date ? -1 : 1))) isRepeat(callKey({ ...r, gradedSymbol: r.graded_symbol }), r.action, r.call_date, r.horizon_date);
 
   const out: (NewCall & { symbol: string })[] = [], batch = new Set<string>();
   for (const call of calls) {
-    if (!call.instrument || !actionHead(call.action)) continue;
+    if (!call.instrument || !callAction(call.action)) continue;
     const c = { ...call, instrument: call.instrument.slice(0, 60), symbol: gradedSymbolFor(call) };
     const key = callKey({ ...c, gradedSymbol: c.symbol });
     // One brief naming the same thing twice. Two rows with one key would also fail the whole upsert.
@@ -136,20 +159,23 @@ export async function recordCalls(sb: SupabaseClient, userId: string, calls: New
   const callDate = new Date().toISOString().slice(0, 10); // UTC day — the dedup key
   // Calibration is additive: nothing here may block the caller.
   try {
-    const since = new Date(Date.now() - RUN_GAP_DAYS * 86_400_000).toISOString().slice(0, 10);
-    const recent = await withGradedSymbol<RecentCall[]>((col) => sb.from("calls")
-      .select(`source,instrument,action,call_date${col ? ",graded_symbol" : ""}`)
-      .eq("user_id", userId).gte("call_date", since)
-      .order("call_date", { ascending: false }).limit(300) as unknown as PromiseLike<{ data: RecentCall[] | null; error: null }>);
+    // No call runs for more than a year, so a year back holds every open one, and whatever was said after it.
+    const yearAgo = plusDays(callDate, -365);
+    const recent = await withGradedSymbol<RecentCall[]>((col) => allRows((from, to) => sb.from("calls")
+      .select(`source,instrument,action,call_date,horizon_date${col ? ",graded_symbol" : ""}`)
+      .eq("user_id", userId).gt("call_date", yearAgo)
+      .order("id").range(from, to) as unknown as PromiseLike<{ data: RecentCall[] | null; error: null }>));
     // Unreadable history means filing a possible repeat, which the record folds away anyway.
-    if (recent.error) swallowed("calls: recent history", recent.error);
+    if (recent.error) swallowed("calls: earlier calls", recent.error);
 
+    const unread = calls.filter((c) => !callAction(c.action)).map((c) => `${c.instrument}: ${c.action.slice(0, 40)}`);
+    if (unread.length) swallowed("calls: not filed, the action isn't a call", unread.join(" | "));
     const filing = callsToFile(calls, recent.data ?? [], callDate).map((c) => {
       const t = parseTargets(c.targetText);
       const row = {
         user_id: userId, source: c.source, instrument: c.instrument,
-        action: actionHead(c.action), conviction: c.conviction ?? null,
-        target_text: (c.targetText || "").slice(0, 300), target_base: t?.base ?? null, target_kind: t?.kind ?? null,
+        action: callAction(c.action), conviction: c.conviction ?? null,
+        target_text: (c.targetText || "").slice(0, TARGET_CHARS), target_base: t?.base ?? null, target_kind: t?.kind ?? null,
         horizon_date: new Date(Date.now() + c.horizonDays * 86_400_000).toISOString().slice(0, 10),
         crowded: c.crowded ?? null,
         call_date: callDate,
@@ -183,7 +209,7 @@ export function callsFromBrief(items: { name: string; ticker: string; cls: strin
 
 interface CallRow {
   id: string; user_id: string; source: string; instrument: string; action: string;
-  target_base: number | string | null; target_kind: string | null;
+  target_text: string | null;
   horizon_date: string; created_at: string; graded_symbol?: string | null;
 }
 
@@ -191,13 +217,26 @@ interface CallRow {
 const GRADE_AFTER_DAYS = 30;
 /** Wait this long past the end date for the closing price to be published, then use the last one there is. */
 const SETTLE_GRACE_DAYS = 10;
-/** A listing with no price this long after the end date never will have one. */
+/** A call with no price this long after the end date never will have one. */
 const GIVE_UP_DAYS = 60;
+/** The longest call filed is a year. An end date further out than this is not a real one. */
+const MAX_SPAN_DAYS = 730;
 const OPEN_BATCH = 500, HEAL_BATCH = 150, POOL = 6;
+/** One member's rows in a queue while others are waiting. The room others leave is theirs to fill. */
+const MEMBER_SHARE = 50;
 /** Stop starting new symbols after this. The rest are picked up tomorrow. */
 const BUDGET_MS = 100_000;
 
 const plusDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+
+const calledOn = (r: Pick<CallRow, "created_at">) => String(r.created_at).slice(0, 10);
+const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d));
+
+/** Postgres has dates JavaScript can't read ("-infinity"), and a call can't end before it starts. */
+function hasRealDates(r: CallRow): boolean {
+  const from = calledOn(r), to = String(r.horizon_date);
+  return isDay(from) && isDay(to) && to > from && to <= plusDays(from, MAX_SPAN_DAYS);
+}
 
 export interface CallWindow { entry: DailyBar; exit: DailyBar; final: boolean }
 
@@ -220,14 +259,25 @@ export function callWindow(series: DailySeries, calledOn: string, endsOn: string
 
 const pctMove = (a: number, b: number) => (b / a - 1) * 100;
 
-/** Percent the outcome landed from the stated base case. */
+/**
+ * Percent the outcome landed from the stated base case. Read from the target's
+ * own words: target_base holds "+15-20%" as −20 on rows filed before ranges
+ * were understood.
+ */
 function targetError(row: CallRow, actualPct: number, exitClose: number): number | null {
-  const base = row.target_base == null ? NaN : Number(row.target_base);
-  if (!Number.isFinite(base)) return null;
-  if (row.target_kind === "pct") return actualPct - base;
-  const ratio = exitClose / base;
+  const target = parseTargets(row.target_text);
+  if (!target) return null;
+  if (target.kind === "pct") return actualPct - target.base;
+  const ratio = exitClose / target.base;
   // "$13,500 a tonne" against a price per pound is a difference of units, not a bad target.
   return ratio > 0.2 && ratio < 5 ? (ratio - 1) * 100 : null;
+}
+
+/** The same for a row already settled, whose stored error may rest on that misread number. */
+export function targetErrorOf(r: { target_text: string | null; actual_pct: number | string | null; target_err_pct: number | string | null }): number | null {
+  const target = r.target_err_pct == null ? null : parseTargets(r.target_text);
+  if (!target) return null;
+  return target.kind === "pct" ? Number(r.actual_pct) - target.base : Number(r.target_err_pct);
 }
 
 const UNGRADED = { actual_pct: null, bench_pct: null, direction_hit: null, target_err_pct: null, graded_at: null };
@@ -284,6 +334,33 @@ export interface GradeCounts {
   voided: number;
 }
 
+type Rows = PromiseLike<{ data: CallRow[] | null; error: { code?: string; message?: string } | null }>;
+
+/**
+ * The front of a queue, shared out between members: a page is read, whoever has
+ * used up their share is left out of the next one, and so on until the batch is
+ * full. Their other rows come last, in whatever room is left.
+ */
+async function fairQueue(size: number, read: (without: string[]) => Rows): Promise<CallRow[]> {
+  const kept: CallRow[] = [], extra: CallRow[] = [], full: string[] = [];
+  const seen = new Set<string>(), held = new Map<string, number>();
+  for (let more = true; more;) {
+    const { data, error } = await read(full);
+    if (error) swallowed("grading: read calls", error);
+    const before = full.length;
+    for (const row of data ?? []) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      const n = (held.get(row.user_id) ?? 0) + 1;
+      held.set(row.user_id, n);
+      if (n <= MEMBER_SHARE) kept.push(row); else extra.push(row);
+      if (n === MEMBER_SHARE) full.push(row.user_id);
+    }
+    more = (data?.length ?? 0) >= size && kept.length < size && full.length > before;
+  }
+  return [...kept, ...extra].slice(0, size);
+}
+
 /**
  * Grade every call at least 30 days old: a running result until its end date,
  * then a final one from the close on that date. SPY is measured between the same
@@ -299,43 +376,55 @@ export interface GradeCounts {
  * Bounded per run by rows and by time; whatever is left is first in line tomorrow.
  */
 export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()): Promise<GradeCounts> {
-  const started = Date.now();
   const counts: GradeCounts = { graded: 0, finalized: 0, healed: 0, voided: 0 };
+  const stopAt = Date.now() + BUDGET_MS;
+  // The public record goes first, on its own, so it never waits behind members' calls.
+  const house = (process.env.HOUSE_USER_ID ?? "").trim();
+  if (isUuid(house)) {
+    await gradeFor(admin, now, stopAt, counts, { only: house });
+    await gradeFor(admin, now, stopAt, counts, { except: house });
+  } else await gradeFor(admin, now, stopAt, counts, {});
+  return counts;
+}
+
+async function gradeFor(admin: SupabaseClient, now: Date, stopAt: number, counts: GradeCounts, who: { only?: string; except?: string }): Promise<void> {
   const today = now.toISOString().slice(0, 10), cutoff = new Date(now.getTime() - GRADE_AFTER_DAYS * 86_400_000).toISOString();
-  const COLUMNS = "id,user_id,source,instrument,action,target_base,target_kind,horizon_date,created_at";
-  type Rows = PromiseLike<{ data: CallRow[] | null; error: { code?: string; message?: string } | null }>;
+  const calls = (col: boolean, without: string[]) => {
+    const q = admin.from("calls").select(`id,user_id,source,instrument,action,target_text,horizon_date,created_at${col ? ",graded_symbol" : ""}`);
+    if (who.only) return q.eq("user_id", who.only);
+    const skip = who.except ? [who.except, ...without] : without;
+    return skip.length ? q.not("user_id", "in", `(${skip.join(",")})`) : q;
+  };
 
   // Three queues, each with its own room. They used to share one, nearest end
   // date first, and once enough calls were waiting the six-month ones got no
   // price at all until they were nearly over.
-  const openCalls = (col: boolean) => {
-    const q = admin.from("calls").select(col ? `${COLUMNS},graded_symbol` : COLUMNS).is("graded_at", null).lte("created_at", cutoff);
+  const openCalls = (col: boolean, without: string[]) => {
+    const q = calls(col, without).is("graded_at", null).lte("created_at", cutoff);
     return col ? q.or(`graded_symbol.is.null,graded_symbol.neq.${VOID}`) : q;
   };
+  let hasColumn = true;
   // 1. Past the end date: these get their final result.
-  const due = await withGradedSymbol<CallRow[]>((col) =>
-    openCalls(col).lte("horizon_date", today).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows);
-  const hasColumn = due.hasColumn;
-  const [first, running] = await Promise.all([
+  const due = await fairQueue(OPEN_BATCH, async (without) => {
+    const page = await withGradedSymbol<CallRow[]>((col) =>
+      openCalls(col, without).lte("horizon_date", today).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows);
+    hasColumn = page.hasColumn;
+    return page;
+  });
+  const [first, running, old] = await Promise.all([
     // 2. Never priced. Newest first, so names no provider knows can't sit at the front forever.
-    openCalls(hasColumn).gt("horizon_date", today).is("actual_pct", null).order("created_at", { ascending: false }).limit(OPEN_BATCH) as unknown as Rows,
+    fairQueue(OPEN_BATCH, (without) => openCalls(hasColumn, without).gt("horizon_date", today).is("actual_pct", null).order("created_at", { ascending: false }).limit(OPEN_BATCH) as unknown as Rows),
     // 3. A running result to bring up to date.
-    openCalls(hasColumn).gt("horizon_date", today).not("actual_pct", "is", null).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows,
-  ]);
-  for (const q of [due, first, running]) if (q.error) swallowed("grading: open calls", q.error);
-  let old: CallRow[] = [];
-  // Without the column a repaired row can't be marked as repaired, so it would be redone every night.
-  if (hasColumn) {
-    const { data, error } = await (admin.from("calls").select(`${COLUMNS},graded_symbol`)
+    fairQueue(OPEN_BATCH, (without) => openCalls(hasColumn, without).gt("horizon_date", today).not("actual_pct", "is", null).order("horizon_date", { ascending: true }).limit(OPEN_BATCH) as unknown as Rows),
+    // Without the column a repaired row can't be marked as repaired, so it would be redone every night.
+    hasColumn ? fairQueue(HEAL_BATCH, (without) => calls(true, without)
       .is("graded_symbol", null).not("graded_at", "is", null).not("actual_pct", "is", null).neq("source", "property")
-      .order("created_at", { ascending: true }).limit(HEAL_BATCH) as unknown as Rows);
-    if (error) swallowed("grading: old calls", error);
-    old = data ?? [];
-  }
+      .order("created_at", { ascending: true }).limit(HEAL_BATCH) as unknown as Rows) : [],
+  ]);
   const settledBefore = new Set(old.map((r) => r.id));
   // In order of what matters most if the time runs out: a stale running result can wait a night.
-  const rows = [...(due.data ?? []), ...(first.data ?? []), ...old, ...(running.data ?? [])];
-  if (!rows.length) return counts;
+  const all = [...due, ...first, ...old, ...running];
+  const rows = all.filter(hasRealDates), voids = all.filter((r) => !hasRealDates(r));
 
   const save = async (row: CallRow, patch: Record<string, unknown>): Promise<boolean> => {
     const { error } = await admin.from("calls").update(patch).eq("id", row.id);
@@ -344,61 +433,64 @@ export async function gradeCalls(admin: SupabaseClient, now: Date = new Date()):
   };
 
   const hints = await classHints(admin, rows);
-  const bySymbol = new Map<string, CallRow[]>(), voids: CallRow[] = [];
+  const bySymbol = new Map<string, CallRow[]>();
   for (const row of rows) {
     const symbol = symbolOf(row, hints.get(row.id));
     if (symbol === VOID) { voids.push(row); continue; }
     const key = row.source === "property" ? `property:${symbol}` : symbol;
     bySymbol.set(key, [...(bySymbol.get(key) ?? []), row]);
   }
-  if (hasColumn) for (const row of voids) if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++;
+  const close = async (row: CallRow) => { if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++; };
+  if (hasColumn) await mapPool(voids, POOL, close);
+  if (!bySymbol.size) return;
 
-  const calledOn = (r: CallRow) => String(r.created_at).slice(0, 10);
   const oldest = (list: CallRow[]) => list.reduce((d, r) => (calledOn(r) < d ? calledOn(r) : d), calledOn(list[0]));
   const spy = await getCachedSeries(admin, "SPY", oldest(rows)).catch(orNull("grading: SPY benchmark series"));
 
-  // Giving up on a call is only fair on a night when prices are coming through,
-  // and only for a listing: copper and the yen don't stop trading.
+  // Without a single price for it, giving up on a call is only fair on a night
+  // when prices are coming through, and only for a listing: copper and the yen
+  // don't stop trading.
   const pricesWork = !!spy && spy.bars[0]?.date >= plusDays(today, -5);
   const isShare = (symbol: string) => ["equity", "etf"].includes(resolveInstrument(symbol)?.kind ?? "");
 
+  const gradeRow = async (row: CallRow, symbol: string, series: DailySeries | null) => {
+    const mark = hasColumn ? { graded_symbol: symbol } : {};
+    const w = series && callWindow(series, calledOn(row), row.horizon_date, today);
+    if (!w) {
+      if (settledBefore.has(row.id)) {
+        // Can't be priced again tonight. Priced on the right symbol before: that
+        // grade stands. On the wrong one: a wrong number can't stay on the record,
+        // so the call goes back to waiting.
+        await save(row, cleanTicker(row.instrument) === symbol ? mark : { ...UNGRADED, ...mark });
+      } else if (hasColumn && today > plusDays(row.horizon_date, GIVE_UP_DAYS) && (series || (pricesWork && isShare(symbol)))) await close(row);
+      return;
+    }
+    if (settledBefore.has(row.id) && !w.final) return;
+    const from = row.source !== "property" && spy ? closeOnOrBefore(spy, w.entry.date) : null, to = from && spy ? closeOnOrBefore(spy, w.exit.date) : null;
+    const actual = pctMove(w.entry.close, w.exit.close);
+    const ok = await save(row, {
+      ...mark,
+      actual_pct: actual,
+      bench_pct: from && to ? pctMove(from.close, to.close) : null,
+      direction_hit: wentAsCalled(row.action, actual),
+      ...(w.final ? { target_err_pct: targetError(row, actual, w.exit.close), graded_at: now.toISOString() } : {}),
+    });
+    if (!ok) return;
+    if (settledBefore.has(row.id)) counts.healed++;
+    else { counts.graded++; if (w.final) counts.finalized++; }
+  };
   const gradeSymbol = async (key: string, list: CallRow[]) => {
     const property = list[0].source === "property", symbol = property ? key.slice("property:".length) : key;
     const series = await (property ? getPropertySeries(admin, symbol) : getCachedSeries(admin, symbol, oldest(list))).catch(orNull(`grading: price series ${symbol}`));
     for (const row of list) {
-      const mark = hasColumn ? { graded_symbol: symbol } : {};
-      const w = series && callWindow(series, calledOn(row), row.horizon_date, today);
-      if (!w) {
-        if (settledBefore.has(row.id)) {
-          // Can't be priced again tonight. Priced on the right symbol before: that
-          // grade stands. On the wrong one: a wrong number can't stay on the record,
-          // so the call goes back to waiting.
-          await save(row, cleanTicker(row.instrument) === symbol ? mark : { ...UNGRADED, ...mark });
-        } else if (hasColumn && pricesWork && isShare(symbol) && today > plusDays(row.horizon_date, GIVE_UP_DAYS)) {
-          if (await save(row, { ...UNGRADED, graded_symbol: VOID })) counts.voided++;
-        }
-        continue;
-      }
-      if (settledBefore.has(row.id) && !w.final) continue;
-      const from = !property && spy ? closeOnOrBefore(spy, w.entry.date) : null, to = from && spy ? closeOnOrBefore(spy, w.exit.date) : null;
-      const actual = pctMove(w.entry.close, w.exit.close), dir = expectedDirection(row.action);
-      const ok = await save(row, {
-        ...mark,
-        actual_pct: actual,
-        bench_pct: from && to ? pctMove(from.close, to.close) : null,
-        direction_hit: dir == null ? null : (dir === 1 ? actual > 0 : actual < 0),
-        ...(w.final ? { target_err_pct: targetError(row, actual, w.exit.close), graded_at: now.toISOString() } : {}),
-      });
-      if (!ok) continue;
-      if (settledBefore.has(row.id)) counts.healed++;
-      else { counts.graded++; if (w.final) counts.finalized++; }
+      // One row that fails must not take the rest of its symbol with it.
+      try { await gradeRow(row, symbol, series); } catch (err) { swallowed(`grading: ${key} ${row.id}`, err); }
     }
   };
   const groups = [...bySymbol.entries()];
-  for (let i = 0; i < groups.length && Date.now() - started < BUDGET_MS; i += POOL) {
-    await Promise.all(groups.slice(i, i + POOL).map(([key, list]) => gradeSymbol(key, list).catch((err) => swallowed(`grading: ${key}`, err))));
+  for (let i = 0; i < groups.length && Date.now() < stopAt; i += POOL) {
+    await Promise.all(groups.slice(i, i + POOL).map(([key, list]) => gradeSymbol(key, list)));
   }
-  return counts;
 }
 
 // ---------- the calibration memo (pure aggregation; unit-tested) ----------
@@ -444,20 +536,20 @@ export function buildCalibrationMemo(calls: GradedCall[]): string {
 }
 
 /** Stored rows in the shape lib/recordStats collapses. */
-const asFiled = <T extends { instrument: string; action: string; source: string; created_at: string; graded_symbol?: string | null }>(r: T) =>
-  ({ ...r, calledAt: String(r.created_at).slice(0, 10), gradedSymbol: r.graded_symbol });
+const asFiled = <T extends { instrument: string; action: string; source: string; created_at: string; horizon_date: string; graded_symbol?: string | null }>(r: T) =>
+  ({ ...r, calledAt: String(r.created_at).slice(0, 10), horizonDate: r.horizon_date, gradedSymbol: r.graded_symbol });
 
 // Fetch + build, for prompt injection. Empty string until enough history exists.
 // One idea is one lesson: fourteen filings of the same yen call used to weigh
 // fourteen times in what the desk was told about itself.
 export async function getCalibrationMemo(sb: SupabaseClient): Promise<string> {
   try {
-    type Row = GradedCall & { instrument: string; created_at: string; graded_symbol?: string | null };
+    type Row = GradedCall & { instrument: string; created_at: string; horizon_date: string; target_text: string | null; graded_symbol?: string | null };
     const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
-      .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,created_at${col ? ",graded_symbol" : ""}`)
+      .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at,horizon_date${col ? ",graded_symbol" : ""}`)
       .not("actual_pct", "is", null)
       .order("created_at", { ascending: false }).limit(400) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
-    return buildCalibrationMemo(countedCalls((data ?? []).map(asFiled)).counted);
+    return buildCalibrationMemo(countedCalls((data ?? []).map(asFiled)).counted.map((r) => ({ ...r, target_err_pct: targetErrorOf(r) })));
   } catch { return ""; }
 }
 
@@ -492,7 +584,7 @@ export function buildInstrumentMemo(instrument: string, calls: PastCall[]): stri
   const lines: string[] = [];
   for (const c of calls.slice(0, MAX_RECALLED)) {
     const date = String(c.created_at).slice(0, 10);
-    const action = (c.action || "?").toLowerCase();
+    const action = callAction(c.action) ?? (c.action || "?").toLowerCase();
     const conv = c.conviction != null ? ` (conviction ${c.conviction}/5)` : "";
     const target = c.target_text ? ` [${String(c.target_text).slice(0, 60)}]` : "";
     if (c.actual_pct == null) {
@@ -527,14 +619,14 @@ export async function getInstrumentMemo(sb: SupabaseClient, rawInstrument: strin
     if (!raw) return "";
     const ins = resolveInstrument(raw, null, cls);
     const spellings = [...new Set([raw.toUpperCase(), ins?.priced, ins?.label.toUpperCase()].filter((s): s is string => !!s).map(sanitizeInstrument))];
-    type Row = PastCall & { instrument: string; source: string; graded_symbol?: string | null };
+    type Row = PastCall & { instrument: string; source: string; horizon_date: string; graded_symbol?: string | null };
     const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
-      .select(`instrument,source,action,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at${col ? ",graded_symbol" : ""}`)
+      .select(`instrument,source,action,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at,horizon_date${col ? ",graded_symbol" : ""}`)
       .or([...spellings.map((c) => `instrument.ilike."${c}"`), ...(col && ins ? [`graded_symbol.eq."${ins.priced}"`] : [])].join(","))
       .order("created_at", { ascending: false })
       .limit(40) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
     // "HG" the insurer and "HG" the copper future share letters, not a history.
     const mine = (data ?? []).filter((r) => !r.graded_symbol || !ins || r.graded_symbol === ins.priced);
-    return buildInstrumentMemo(raw, countedCalls(mine.map(asFiled)).counted);
+    return buildInstrumentMemo(raw, countedCalls(mine.map(asFiled)).counted.map((r) => ({ ...r, target_err_pct: targetErrorOf(r) })));
   } catch { return ""; }
 }

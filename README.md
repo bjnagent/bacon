@@ -142,14 +142,16 @@ read, and its graded calls are published at `/record` with no login.
 1. Create a dedicated account (not your personal one — its calls become public).
 2. Sign in as it once.
 3. Copy its `auth.users.id` into **`HOUSE_USER_ID`**. The sweep always runs it,
-   and `/api/cron/watch` grades its calls with everyone else's.
+   and `/api/cron/watch` grades its calls before everyone else's.
 
 What the page shows, and why it's structured this way:
 
-- **Every priced call, wins and misses.** There is no outcome filter, so a
+- **Every call over 30 days old, wins and misses.** There is no outcome filter, so a
   flattering subset can't be selected — by accident or otherwise.
 - **Open calls are labelled open.** A call is priced at 30 days but only settles
   when its horizon lands; hiding the in-flight ones would let the record be timed.
+- **Averages cover calls to buy; calls to avoid get their own.** A name that fell
+  after a call to avoid it is a good result, not a loss.
 - **Alpha is computed on the benchmarked subset only**, both sides — averaging
   Bacon over every priced call and SPY over the subset with a benchmark would
   flatter whichever had the better sample.
