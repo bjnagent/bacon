@@ -390,6 +390,8 @@ describe("revenueCatEventToState", () => {
     const row = appRow({ current_period_end: new Date(FUTURE + 30 * DAY).toISOString() });
     expect(map(rc({ type: "EXPIRATION", expiration_at_ms: FUTURE }), row).ok).toBe(false);
     expect(map(rc({ type: "RENEWAL", expiration_at_ms: FUTURE }), row).ok).toBe(false);
+    // The failed payment was for the period they have since renewed.
+    expect(map(rc({ type: "BILLING_ISSUE", expiration_at_ms: FUTURE }), row).ok).toBe(false);
     // A different App Store subscription (new original transaction) isn't stale.
     expect(map(rc({ type: "INITIAL_PURCHASE", original_transaction_id: "otx_2", expiration_at_ms: FUTURE }), row).ok).toBe(true);
   });
