@@ -24,7 +24,6 @@ import { getPlanStateAdmin, resolvePlan, type PlanState } from "@/lib/entitlemen
 import { planHas, type Feature } from "@/lib/plans";
 import { isUuid } from "@/lib/billing";
 import { shortName, tickerTag } from "@/lib/displayName";
-import type { OpportunityBrief } from "@/lib/parsers";
 import { mapPool } from "@/lib/pool";
 
 export interface CronAccount {
@@ -162,7 +161,7 @@ export async function emailFor(admin: SupabaseClient, acct: CronAccount): Promis
 }
 
 /** Push copy for a finished brief: the lead idea and how many more there are. */
-export function briefPushBody(brief: Pick<OpportunityBrief, "items">): string {
+export function briefPushBody(brief: { items: { name: string; ticker: string }[] }): string {
   const n = brief.items.length;
   const first = brief.items[0];
   if (!first) return "Today's brief is ready.";

@@ -279,6 +279,7 @@ describe("GET /api/cron/sweep", () => {
     expect(m.notifyUser).not.toHaveBeenCalled();
     expect(m.sendBriefEmail).not.toHaveBeenCalled();
   });
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("no brief written"));   // it was, and Today shows it
 
   it("one account's failure doesn't stop the others", async () => {
     m.generateBrief.mockImplementation(async (_b: unknown, meta: { userId: string }) => {
@@ -394,15 +395,21 @@ describe("GET /api/cron/sweep", () => {
       kill_alert: { items: [{ ticker: "NKE", name: "Nike", why: "x" }] }, roi: { invested: 1 }, reviewed_at: ago(1),
     });
 
-    it("is kept when the member asked for it, while the rest of the night's work still runs", async () => {
-      db.tables.daily_briefs = [asked(PRO, 5)];
-      expect(await (await run(sweep)).json()).toMatchObject({ swept: 2, briefs: 1, kept: 1, emailed: 0, pushed: 0 });
+    it("is kept and delivered when the member asked for it, while the rest of the night's work still runs", async () => {
+      const whole = { name: "Nike", ticker: "NKE", thesis: "t", action: "Buy", checks: "Confirm: c · Kill: k" };
+      db.tables.daily_briefs = [{ ...asked(PRO, 5), items: [whole] }];
+      expect(await (await run(sweep)).json()).toMatchObject({ swept: 2, briefs: 1, kept: 1, emailed: 1, pushed: 1 });
+      expect((m.sendBriefEmail.mock.calls[0][1] as DailyBrief).items.map((o) => o.name)).toEqual(["Nike"]);
+      expect(m.notifyUser).toHaveBeenCalledWith(PRO, expect.objectContaining({ body: "Nike (NKE) — today's one idea." }));
       expect(sweptIds()).toEqual([HOUSE]);
       expect(db.rows("daily_briefs").find((b) => b.user_id === PRO)).toMatchObject({ intro: "Mine.", kill_alert: { items: [{ ticker: "NKE" }] } });
       expect(m.askCheap.mock.calls.map(routeOf)).toContain("sweep:track");
       expect(setting(PRO).last_sweep_at).toBeTruthy();
       expect(console.error).not.toHaveBeenCalled();
     });
+      await run(sweep);
+      expect(m.sendBriefEmail).toHaveBeenCalledTimes(1);
+      expect(m.notifyUser).toHaveBeenCalledTimes(1);
 
     it("is replaced when it is older or the house's own, along with what was said about the old ideas", async () => {
       db.tables.daily_briefs = [asked(PRO, 13), asked(HOUSE, 1)];
@@ -419,6 +426,36 @@ describe("GET /api/cron/sweep", () => {
   });
 
   it("gives the brief the day's community reading", async () => {
+  it("gets round to every followed name, even when some can never be checked", async () => {
+    vi.useFakeTimers();
+    seed();
+    db.tables.settings = [settings(PRO)];
+    const name = (symbol: string): Row => ({ id: symbol, user_id: PRO, symbol, asset_class: "Equity / Stock", status: "pending", last_scan_at: null });
+    db.tables.watchlist = [...["BADA", "BADB", "BADC", "BADD", "BADE", "BADF", "BADG"], "CCJ", "NKE", "EQT"].map(name);
+    const tried: string[] = [];
+    m.askCheap.mockImplementation(async (...a: unknown[]) => {
+      if (routeOf(a) !== "sweep:track") return "";
+      const symbol = /Asset: (\w+)/.exec((a[1] as { content: string }[])[0].content)![1];
+      tried.push(symbol);
+      return symbol.startsWith("BAD") ? "I couldn't find anything." : "===UPDATE===\nOrders rose.\n===LEAN===\nConstructive — orders rose";
+    });
+    for (let night = 0; night < 8; night++) { await run(sweep); vi.setSystemTime(Date.now() + DAY); }
+    for (const id of ["CCJ", "NKE", "EQT"]) {
+      expect(db.rows("watchlist").find((w) => w.id === id)).toMatchObject({ status: "ok", update_text: "Orders rose." });
+      expect(tried.filter((s) => s === id).length).toBeGreaterThan(3);
+    }
+    expect(new Set(tried).size).toBe(10);   // the failing ones keep getting a turn too
+    expect(tried).toHaveLength(8 * 6);
+  });
+
+  it("keeps the last theme picks on a night the theme search fails", async () => {
+    db.tables.themes = [{ user_id: PRO, label: "uranium" }];
+    const kinds = () => db.rpcCalls.filter((c) => c.name === "replace_scout_picks" && c.args.p_user === PRO).map((c) => c.args.p_kinds);
+    m.askCheap.mockImplementation(async (...a: unknown[]) => { if (routeOf(a) === "sweep:scout") throw new Error("down"); return ""; });
+    await run(sweep);
+    expect(kinds()).toEqual([["opportunity", "brief-intro"], ["mover"]]);
+  });
+
     m.readMarketWide.mockResolvedValue({ ...MARKET, pulse: { text: "CCJ is loud today", crowding: {} } });
     await run(sweep);
     expect(m.generateBrief.mock.calls[0][0]).toMatchObject({ pulse: "CCJ is loud today" });
