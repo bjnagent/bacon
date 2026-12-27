@@ -65,10 +65,12 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
     };
     document.addEventListener("keydown", onKey);
     return () => {
+      // One closing underneath another leaves focus where the person is typing.
+      const wasTop = sheet.isTop();
       sheet.lower();
       cancelAnimationFrame(id);
       document.removeEventListener("keydown", onKey);
-      (lastFocus.current as HTMLElement | null)?.focus?.({ preventScroll: true });
+      if (wasTop) (lastFocus.current as HTMLElement | null)?.focus?.({ preventScroll: true });
     };
   }, [open, initialFocus]);
 
