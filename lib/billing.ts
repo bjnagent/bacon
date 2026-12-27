@@ -176,6 +176,11 @@ export function stripePriceFor(plan: PaidPlan, interval: Interval, env: Env = pr
   return stripePrices(env)[plan][interval] ?? null;
 }
 
+/** Every plan and period has a price to sell, so no buy button can lead nowhere. */
+export function allStripePricesSet(env: Env = process.env): boolean {
+  return Object.values(stripePrices(env)).every((p) => !!p.month && !!p.year);
+}
+
 export function planForStripePrice(priceId: string | null | undefined, env: Env = process.env): PlanInterval | null {
   if (!priceId) return null;
   const prices = stripePrices(env);
@@ -358,7 +363,7 @@ export function revenueCatEventToState(
   // Out-of-order delivery: an event about an OLDER period than the one on the
   // row is stale. (Not applied to CANCELLATION — a refund legitimately moves
   // the expiry earlier.)
-  if (prior && expiresAt && prior.current_period_end && (RC_ACTIVATE.has(e.type) || e.type === "EXPIRATION")) {
+  if (prior && expiresAt && prior.current_period_end && (RC_ACTIVATE.has(e.type) || e.type === "EXPIRATION" || e.type === "BILLING_ISSUE")) {
     const sameSub = !prior.provider_subscription_id || !e.original_transaction_id || prior.provider_subscription_id === e.original_transaction_id;
     if (sameSub && Date.parse(expiresAt) + 1000 < Date.parse(prior.current_period_end)) {
       return { ok: false, reason: `stale ${e.type}: expires ${expiresAt}, row already runs to ${prior.current_period_end}` };

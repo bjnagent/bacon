@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { Button, Chip, Sheet } from "@/components/ui";
+import { Button, Callout, Chip, Sheet } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
 import { ago } from "@/components/today/brief";
 import { useNow } from "@/components/today/useNow";
@@ -17,12 +17,15 @@ type Editable = { thesis?: string; conviction?: number; note?: string };
  * What Bacon last read about a tracked name, and what the member wrote about
  * it. Everything typed saves itself: on leaving a field, and on closing.
  */
-export default function NotesSheet({ row, checking, onClose, onCheck, onSave, onOpen }: {
+export default function NotesSheet({ row, checking, unsaved, onClose, onCheck, onSave, onOpen }: {
   row: NameRow;
   checking: boolean;
+  /** Something written here hasn't reached the server yet. */
+  unsaved: boolean;
   onClose: () => void;
   onCheck: () => void;
-  onSave: (patch: Editable, what: string) => Promise<boolean>;
+  /** With an empty patch: send what is still unsaved. */
+  onSave: (patch: Editable, what: string) => void;
   onOpen: () => void;
 }) {
   const app = useApp();
@@ -38,12 +41,12 @@ export default function NotesSheet({ row, checking, onClose, onCheck, onSave, on
 
   const saveText = (field: "thesis" | "note", value: string) => {
     if (value === (row[field] ?? "")) return;
-    void onSave({ [field]: value }, field === "thesis" ? "Thesis saved" : "Note saved");
+    onSave({ [field]: value }, field === "thesis" ? "Thesis saved" : "Note saved");
   };
   const setConviction = (n: number) => {
     const next = n === conviction ? 0 : n; // tapping the current one clears it
     haptic("selection");
-    void onSave({ conviction: next }, next ? `Conviction: ${CONVICTION_LABELS[next].toLowerCase()}` : "Conviction cleared");
+    onSave({ conviction: next }, next ? `Conviction: ${CONVICTION_LABELS[next].toLowerCase()}` : "Conviction cleared");
   };
 
   // Escape, the backdrop and the close button can all dismiss the sheet without
@@ -78,6 +81,12 @@ export default function NotesSheet({ row, checking, onClose, onCheck, onSave, on
         </section>
 
         <section className={s.fields} aria-label="Your notes">
+          {unsaved && (
+            <Callout tone="warn">
+              Your last change isn’t saved yet.
+              <div className={s.calloutActions}><Button size="sm" onClick={() => onSave({}, "Notes saved")}>Try again</Button></div>
+            </Callout>
+          )}
           <div className="ui-field">
             <label className="ui-label" htmlFor={`thesis-${row.id}`}>Your thesis</label>
             <textarea

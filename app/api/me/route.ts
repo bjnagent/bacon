@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requireUser, isResponse } from "@/lib/api";
 import { getPlanState } from "@/lib/entitlements";
 import { PLANS, limitsFor } from "@/lib/plans";
+import { allStripePricesSet } from "@/lib/billing";
+import { stripeConfigured } from "@/lib/stripe";
 
 // The signed-in account's plan, allowances and this month's usage — everything
 // the client needs to label a button "3 left" or open the right paywall. No
@@ -23,6 +25,9 @@ export async function GET() {
       watchlistMax: plan.watchlistMax,
       themesMax: plan.themesMax,
       trialDaysLeft,
+      // What checkout needs before it can sell anything, so the paywall can say
+      // plans aren't open instead of finding out from a tap.
+      billingOpen: stripeConfigured() && allStripePricesSet(),
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );

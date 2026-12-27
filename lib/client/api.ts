@@ -1,6 +1,6 @@
 "use client";
 
-// One client for every /api/* call. Three things every caller used to hand-roll:
+// One client for every /api/* call. Four things every caller used to hand-roll:
 //
 //  1. Errors. Routes answer `{ error, code? }`; this turns that into a thrown
 //     ApiError with a readable message, so views render `err.message` and stop
@@ -10,10 +10,13 @@
 //  3. Caching. `useApi` reads through the shared cache (lib/clientCache), so
 //     tabs that need the same data share one request and switching back to a
 //     tab is instant.
+//  4. A session that ended. A 401 goes to the sign-in page and back here.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cachedJson, invalidate } from "@/lib/clientCache";
 import { openPaywall, type PaywallRequest } from "./paywall";
+import { signInAgain } from "./session";
+import { STALE_MS, onRefreshStale } from "./stale";
 
 export class ApiError extends Error {
   status: number;
@@ -34,6 +37,13 @@ function friendly(status: number, text: string): Record<string, unknown> {
   if (status === 401) return { error: "You've been signed out. Sign in again to continue.", code: "unauthenticated" };
   if (status >= 500) return { error: "Something went wrong on our side. Please try again." };
   return { error: `Request failed (${status})` };
+}
+
+/** The error for a refused request; when the session has ended, off to sign in as well. */
+function refused(status: number, text: string): ApiError {
+  const err = new ApiError(status, friendly(status, text));
+  if (status === 401 && err.code === "unauthenticated") signInAgain();
+  return err;
 }
 
 /** Raise the paywall for an upgrade error (no-op for anything else). */
@@ -63,7 +73,7 @@ export async function apiFetch<T = Record<string, unknown>>(
   }
   const text = await res.text();
   if (!res.ok) {
-    const err = new ApiError(res.status, friendly(res.status, text));
+    const err = refused(res.status, text);
     if (init.paywall !== false) handleUpgrade(err);
     throw err;
   }
@@ -94,7 +104,7 @@ export async function apiStream(
     throw new ApiError(0, { error: "You appear to be offline. Check your connection and try again.", code: "offline" });
   }
   if (!res.ok || !res.body) {
-    const err = new ApiError(res.status, friendly(res.status, await res.text().catch(() => "")));
+    const err = refused(res.status, await res.text().catch(() => ""));
     handleUpgrade(err);
     throw err;
   }
@@ -104,7 +114,14 @@ export async function apiStream(
   let rafId = 0;
   const flush = () => { rafId = 0; onChunk(acc); };
   for (;;) {
-    const { done, value } = await reader.read();
+    let step: ReadableStreamReadResult<Uint8Array>;
+    try {
+      step = await reader.read();
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") throw e;
+      throw new ApiError(0, { error: "The connection dropped before this finished. Check your connection and try again.", code: "offline" });
+    }
+    const { done, value } = step;
     if (done) break;
     acc += dec.decode(value, { stream: true });
     // Coalesce to one UI update per frame — parsing on every network chunk
@@ -135,6 +152,8 @@ export function useApi<T>(url: string | null, ttlMs = 30_000): ApiState<T> {
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState<boolean>(!!url);
   const live = useRef(true);
+  // The last answer read, so a refresh that finds the same one leaves local edits alone.
+  const read = useRef<unknown>(null);
   // Set on mount as well as cleared on unmount: Strict Mode's simulated
   // unmount/remount would otherwise leave this false and drop every result.
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -149,6 +168,7 @@ export function useApi<T>(url: string | null, ttlMs = 30_000): ApiState<T> {
       if (d && typeof d === "object" && typeof (d as { error?: unknown }).error === "string") {
         setError(new ApiError(400, d as unknown as Record<string, unknown>));
       } else {
+        read.current = d;
         setData(d as T);
         setError(null);
       }
@@ -163,6 +183,20 @@ export function useApi<T>(url: string | null, ttlMs = 30_000): ApiState<T> {
     const id = setTimeout(() => { void load(false); }, 0);
     return () => clearTimeout(id);
   }, [load]);
+
+  // Back in the app after a while: no loading state, and no error over data
+  // that is still good to look at.
+  useEffect(() => {
+    if (!url) return;
+    return onRefreshStale(() => {
+      cachedJson<T & { error?: unknown }>(url, Math.max(ttlMs, STALE_MS)).then((d) => {
+        if (!live.current || d === read.current || !d || typeof d.error === "string") return;
+        read.current = d;
+        setData(d);
+        setError(null);
+      }).catch(() => {});
+    });
+  }, [url, ttlMs]);
 
   const refresh = useCallback(() => load(true), [load]);
   return { data, error, loading, refresh, setData };

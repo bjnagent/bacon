@@ -3,29 +3,36 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { PLANS, annualMonthly, formatPrice, type PlanId } from "@/lib/plans";
 import { openPaywall, type PaywallRequest } from "@/lib/client/paywall";
+import type { StorePrices } from "@/lib/client/purchases";
 
 const h = vi.hoisted(() => ({
   native: false,
   me: null as unknown,
   refreshMe: vi.fn(() => Promise.resolve()),
   startUpgrade: vi.fn((): Promise<string> => Promise.resolve("redirected")),
-  restorePurchases: vi.fn(() => Promise.resolve(true)),
+  restorePurchases: vi.fn((): Promise<boolean> => Promise.resolve(true)),
+  loadStorePrices: vi.fn((): Promise<StorePrices | null> => Promise.resolve(null)),
   track: vi.fn(),
 }));
 vi.mock("@/components/app/AppContext", () => ({ useApp: () => ({ me: h.me, refreshMe: h.refreshMe }) }));
-vi.mock("@/lib/client/billing", () => ({ startUpgrade: h.startUpgrade, restorePurchases: h.restorePurchases }));
+vi.mock("@/lib/client/billing", () => ({ startUpgrade: h.startUpgrade, restorePurchases: h.restorePurchases, loadStorePrices: h.loadStorePrices }));
 vi.mock("@/lib/native", () => ({ isNative: () => h.native, haptic: () => {}, openExternal: () => {} }));
 vi.mock("@/lib/track", () => ({ track: h.track }));
 
+import { Toaster } from "@/components/ui";
 import PaywallSheet from "./PaywallSheet";
 
-const me = (source: string, plan: PlanId) => ({ plan: { source, plan } });
+const me = (source: string, plan: PlanId, billingOpen = true) => ({ plan: { source, plan }, billingOpen });
+const STORE: StorePrices = {
+  pro: { month: { price: "S$17.98", perMonth: "S$17.98" }, year: { price: "S$142.98", perMonth: "S$11.92" } },
+  desk: { month: { price: "S$54.98", perMonth: "S$54.98" }, year: null },
+};
 function open(req?: PaywallRequest) {
   render(<PaywallSheet />);
   act(() => openPaywall(req));
 }
 
-beforeEach(() => { vi.clearAllMocks(); h.native = false; h.me = me("free", "free"); });
+beforeEach(() => { vi.clearAllMocks(); h.native = false; h.me = me("free", "free"); h.loadStorePrices.mockResolvedValue(STORE); });
 afterEach(cleanup);
 
 describe("PaywallSheet", () => {
@@ -60,7 +67,7 @@ describe("PaywallSheet", () => {
     h.native = true;
     h.startUpgrade.mockResolvedValueOnce("purchased");
     open();
-    fireEvent.click(screen.getByRole("button", { name: "Get Pro" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Get Pro" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(h.refreshMe).toHaveBeenCalled();
   });
@@ -93,10 +100,57 @@ describe("PaywallSheet", () => {
     cleanup();
     h.native = true;
     open();
-    expect(screen.getByText(/charged to your Apple ID/)).toBeTruthy();
+    expect(await screen.findByText(/charged to your Apple ID/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Restore purchases" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(h.restorePurchases).toHaveBeenCalledWith(h.me);
     expect(h.refreshMe).toHaveBeenCalled();
+  });
+
+  it("says why a restore failed", async () => {
+    h.native = true;
+    h.restorePurchases.mockRejectedValueOnce(new Error("Couldn't reach the App Store. Check your connection and try again."));
+    render(<><PaywallSheet /><Toaster /></>);
+    act(() => openPaywall());
+    fireEvent.click(screen.getByRole("button", { name: "Restore purchases" }));
+    expect(await screen.findByText(/Couldn't reach the App Store/)).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("says plans aren't open, with nothing to tap, while billing is off", () => {
+    h.me = me("trial", "pro", false);
+    open();
+    expect(screen.getByText(/Paid plans aren’t open yet/).parentElement?.textContent).toBe("Paid plans aren’t open yet. You won’t be charged.");
+    expect(screen.queryByRole("button", { name: /^(Get|Keep)/ })).toBeNull();
+    expect(screen.queryByText(/Renews automatically/)).toBeNull();
+  });
+
+  describe("in the iOS app", () => {
+    beforeEach(() => { h.native = true; });
+
+    it("leads with what the App Store charges and leaves out a plan it doesn't sell", async () => {
+      open();
+      const pro = await screen.findByRole("columnheader", { name: /^Pro/ });
+      expect(await within(pro).findByText("S$142.98")).toBeTruthy();
+      expect(pro.textContent).toMatch(/S\$142\.98 a year.*Billed yearly, S\$11\.92 a month/);
+      expect(screen.queryByRole("columnheader", { name: /^Desk/ })).toBeNull();
+      expect(document.body.textContent).not.toMatch(/US dollars|\$1[0-9]\.99/);
+      fireEvent.click(screen.getByRole("tab", { name: "Monthly" }));
+      expect(screen.getByText("S$54.98")).toBeTruthy();
+    });
+
+    it("says plans aren't open when the App Store has nothing to sell", async () => {
+      h.loadStorePrices.mockResolvedValue(null);
+      open();
+      expect(await screen.findByText(/Paid plans aren’t open yet/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Get/ })).toBeNull();
+    });
+
+    it("offers another try when the prices don't load", async () => {
+      h.loadStorePrices.mockRejectedValueOnce(new Error("offline"));
+      open();
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("S$142.98")).toBeTruthy();
+    });
   });
 });

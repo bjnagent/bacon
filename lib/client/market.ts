@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { apiFetch, useApi } from "./api";
+import { STALE_MS, onRefreshStale } from "./stale";
 import type { MarketResponse, PriceSeries, SeriesResponse } from "@/lib/marketTypes";
 
 const TTL_MS = 5 * 60_000;
@@ -73,7 +74,12 @@ export interface SeriesView {
 export function useSeries(symbols: (string | null | undefined)[]): SeriesView {
   const key = [...new Set(symbols.filter((s): s is string => !!s && !!s.trim()).map(norm))].sort().join(",");
   const v = useSyncExternalStore(subscribe, () => version, () => 0);
-  useEffect(() => { if (key) request(key.split(",")); }, [key]);
+  useEffect(() => {
+    if (!key) return;
+    const want = key.split(",");
+    request(want);
+    return onRefreshStale(() => request(want.filter((s) => Date.now() - (store.get(s)?.at ?? 0) > STALE_MS)));
+  }, [key]);
   return useMemo(() => {
     void v; // recompute when the store changes
     const want = key ? key.split(",") : [];

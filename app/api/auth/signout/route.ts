@@ -28,11 +28,12 @@ export async function POST(request: NextRequest) {
     },
   );
 
-  // signOut revokes the refresh token server-side and clears the cookies. If the
-  // auth server can't be reached it returns an error and leaves the cookies in
-  // place — so expire them ourselves: what the user asked for is that THIS
+  // "local" is this device only; the library's default would sign the person out
+  // everywhere. signOut revokes the refresh token server-side and clears the
+  // cookies. If the auth server can't be reached it returns an error and leaves
+  // the cookies in place — so expire them ourselves: what the user asked for is that THIS
   // browser stops being signed in, and that must not depend on the network.
-  const { error } = await supabase.auth.signOut().catch((e: unknown) => ({ error: e }));
+  const { error } = await supabase.auth.signOut({ scope: "local" }).catch((e: unknown) => ({ error: e }));
   if (error) {
     for (const c of request.cookies.getAll()) {
       if (c.name.startsWith("sb-")) response.cookies.set(c.name, "", { path: "/", maxAge: 0 });
