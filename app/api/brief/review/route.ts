@@ -75,6 +75,7 @@ export async function POST(req: Request) {
     return match ? { ...o, outcome: match.outcome, verdict: match.verdict } : o;
   });
   const reviewed_at = new Date().toISOString();
-  await recordWriter(sb).from("daily_briefs").update({ items: reviewed, reviewed_at }).eq("id", id).eq("user_id", user.id);
+  const { error: saveErr } = await recordWriter(sb).from("daily_briefs").update({ items: reviewed, reviewed_at }).eq("id", id).eq("user_id", user.id);
+  if (saveErr) swallowed("brief-review: save", saveErr);
   return NextResponse.json({ items: reviewed, reviewed_at, note: review.note });
 }

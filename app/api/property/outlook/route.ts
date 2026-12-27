@@ -1,7 +1,7 @@
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
 import { recordWriter } from "@/lib/supabase/records";
 import { gate } from "@/lib/entitlements";
-import { askStream } from "@/lib/anthropic";
+import { askStream, TruncatedError } from "@/lib/anthropic";
 import { propertyOutlookPrompt } from "@/lib/prompts";
 import { parseDebate } from "@/lib/parsers";
 import { normStance } from "@/lib/lenses";
@@ -19,8 +19,7 @@ export const maxDuration = 300;
 // seeded with the REAL index stats (the only numbers the model may assert).
 // Streams; the parsed result is persisted per user+market after the last chunk.
 // Metered (one "deep": it costs what a pressure test does) and needs the
-// property feature. The member types nothing here, so a reply that fails, stops
-// short or can't be read is never their doing and always refunded.
+// property feature. The unit goes back when the work fails.
 export async function POST(req: Request) {
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
@@ -54,11 +53,11 @@ export async function POST(req: Request) {
   const calCtx = calibration ? `\n\nYOUR CALIBRATION (from your graded past calls — correct for these biases in the VERDICT):\n${calibration}` : "";
   return textStreamResponse(
     askStream(propertyOutlookPrompt(market.label, statsLine), [{ role: "user", content: `Write the current deep view for ${market.label} — policy, rates, supply, district development & major projects, sentiment, rentals, 12-mo scenarios, 5/10-yr long run, the rent-vs-mortgage carry math, and your verdict.${pulseCtx}${calCtx}${instrumentMemo}` }], true, 1800, 6, { route: "property", userId: user.id }, undefined, { whole: true }),
-    async (full, ok) => {
-      // Don't persist (or charge for) a truncated or unparseable outlook.
-      if (!ok) { await g.refund(); return; }
+    async (full, ok, err) => {
+      // A truncated or unparseable outlook is never saved.
+      if (!ok && !(err instanceof TruncatedError)) { await g.refund(); return; }
       const sec = parseDebate(full); // generic ===SECTION=== splitter
-      if (!sec.READ) { await g.refund(); return; }
+      if (!ok || !sec.READ) { await g.refundUnusable(full); return; }
       const bodyJson = {
         read: sec.READ, policy: sec.POLICY || "", rates: sec.RATES || "", supply: sec.SUPPLY || "",
         sentiment: sec.SENTIMENT || "", rental: sec.RENTAL || "", scenarios: sec.SCENARIOS || "",
