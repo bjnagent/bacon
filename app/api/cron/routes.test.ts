@@ -552,6 +552,17 @@ describe("GET /api/cron/watch", () => {
     expect(m.sendKillAlertEmail.mock.calls[0][2]).toMatch(/^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}$/);
   });
 
+  it("sends what the closes proved when the rest gets no answer, and keeps last night's alerts", async () => {
+    const bar = (back: number, close: number) => ({ date: ago(back * DAY).slice(0, 10), close });
+    const item = (name: string, ticker: string, kill: string) => ({ name, ticker, cls: "Equity / Stock", thesis: "t", checks: `Confirm: x · Kill: ${kill}` });
+    db.tables.settings = [settings(PRO)];
+    db.tables.daily_briefs = [{ ...brief(PRO, { at: ago(DAY), items: [{ ticker: "NKE", name: "Nike", why: "x" }] }), items: [item("Cameco", "CCJ", "CCJ closes below $45"), item("Nike", "NKE", "The CEO leaves")] }];
+    m.getCachedSeriesMany.mockResolvedValue(new Map([["CCJ", { ticker: "CCJ", bars: [bar(0, 44.1), bar(1, 46), bar(2, 50)] }]]));
+    m.askCheap.mockRejectedValue(new Error("model down"));
+    expect(await (await run(watch)).json()).toMatchObject({ watched: 0, alerts: 1, pushed: 1 });
+    expect(db.rows("daily_briefs")[0].kill_alert).toMatchObject({ items: [{ ticker: "NKE", why: "x" }, { ticker: "CCJ" }] });
+  });
+
   it("doesn't push the same standing kill again the next morning", async () => {
     db.tables.daily_briefs = [brief(PRO, { at: ago(DAY), items: [{ ticker: "CCJ", name: "Cameco", why: "x" }] })];
     await run(watch);

@@ -10,7 +10,7 @@ describe("priceKill", () => {
   it.each([
     [ccj, "CCJ closes below $45.", "CCJ", true, 45],
     [ccj, "Cameco closes below $45", "CCJ", true, 45],
-    [ccj, "The stock closes back below $45.50 before 31 January.", "CCJ", true, 45.5],
+    [ccj, "The stock closes back below $45.50.", "CCJ", true, 45.5],
     [ccj, "A close below $45.", "CCJ", true, 45],
     [oil, "Brent closes below $80.", "BZ=F", true, 80],
     [{ name: "Bitcoin", ticker: "BTC-USD", cls: "Crypto" }, "Bitcoin closes under $70,227", "BTC-USD", true, 70227],
@@ -37,7 +37,25 @@ describe("priceKill", () => {
     "The spread closes back under $10",
     "Oil breaks decisively lower",
     "A strike ends before 31 January",
+    "Brent closes below $80 by March 31",                       // a later close would not count
+    "Brent closes below $80 before 31 January.",
   ])("leaves %s alone", (kill) => { expect(one(oil, kill)).toBeNull(); });
+});
+
+describe("whose price it is", () => {
+  const silver = { name: "Silver", ticker: "SLV", cls: "ETF / Fund" };
+  const oxy = { name: "Occidental", ticker: "OXY", cls: "Equity / Stock" };
+  it("never checks a metal's level against the fund that holds it", () => {
+    expect(one(silver, "Silver closes below $65")).toBeNull();
+    expect(one(silver, "A close below $65")).toBeNull();
+    expect(one(silver, "SLV closes below $60")).toMatchObject({ tests: [{ symbol: "SLV" }] });
+    expect(one(silver, "The fund closes below $60")).toMatchObject({ tests: [{ symbol: "SLV" }] });
+  });
+  it("doesn't guess who the second half of an either-or is about", () => {
+    for (const kill of ["Crude stalls or falls below $60", "Crude stalls, or it falls below $60", "Crude stalls or the price falls below $60"]) expect(one(oxy, kill)).toBeNull();
+    expect(one(oxy, "Crude stalls or the stock falls below $60")).toMatchObject({ tests: [{ symbol: "OXY" }], whole: false });
+    expect(one(oxy, "Crude stalls or a close below $60")).toMatchObject({ tests: [{ symbol: "OXY" }] });
+  });
 });
 
 describe("closedPast", () => {

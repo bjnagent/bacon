@@ -306,7 +306,7 @@ async function classHints(admin: SupabaseClient, rows: CallRow[]): Promise<Map<s
     const { data: briefs } = await admin.from("daily_briefs").select("user_id,brief_date,items").in("user_id", users).in("brief_date", days);
     for (const r of unclear) {
       const brief = (briefs ?? []).find((b) => b.user_id === r.user_id && String(b.brief_date) === String(r.created_at).slice(0, 10));
-      const item = (Array.isArray(brief?.items) ? brief.items as { name?: string; ticker?: string; cls?: string }[] : []).find((o) => same(o.ticker, r.instrument));
+      const item = (Array.isArray(brief?.items) ? brief.items as ({ name?: string; ticker?: string; cls?: string } | null)[] : []).find((o) => !!o && same(o.ticker, r.instrument));
       if (item) out.set(r.id, { name: item.name, cls: item.cls });
     }
     const analysed = unclear.filter((r) => r.source === "analyze" && !out.has(r.id));
