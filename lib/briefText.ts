@@ -12,14 +12,20 @@ import { resolveInstrument, type ResolvedInstrument } from "./instruments";
 
 // ---------------------------------------------------------------- basics
 
-/** Citation tags, zero-width characters, stray ===MARKERS=== and @@TAGS@@. */
+/**
+ * Citation tags, zero-width characters, stray ===MARKERS=== and @@TAGS@@.
+ *
+ * Runs on stored text of any length, so no pattern here may try the same
+ * stretch twice: each space or tag is read once, however many there are.
+ */
 export function stripMarkers(s: string): string {
-  return (s ?? "")
-    .replace(/<\/?cite[^>]*>/gi, "")
+  const out = (s ?? "")
+    .replace(/<\/?cite[^<>]*>/gi, "")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
-    .replace(/===\s*[A-Z][A-Z ]*\s*===/g, "\n")
-    .replace(/@@\s*[A-Z]+\s*@@/g, "\n")
-    .replace(/\s*===\s*$/g, "");
+    .replace(/===\s*[A-Z][A-Z ]*===/g, "\n")
+    .replace(/@@\s*[A-Z]+\s*@@/g, "\n");
+  const end = out.trimEnd();
+  return end.endsWith("===") ? end.slice(0, -3).trimEnd() : out;
 }
 
 const LIST_MARK = /^\s*(?:[-•*▪]\s+|\(\d{1,2}\)\s*|\d{1,2}[.)]\s+)/;
