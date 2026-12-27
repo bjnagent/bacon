@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { emailEnabled } from "@/lib/email";
+import { getPlanState } from "@/lib/entitlements";
+import { planHas } from "@/lib/plans";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safeNext";
 import Onboarding from "./Onboarding";
@@ -21,5 +24,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   if (!data?.claims?.sub) redirect("/login?next=/onboarding");
 
   const sp = await searchParams;
-  return <Onboarding next={safeNext(sp.next)} />;
+  // Only what this account can have today: a switch for an email nobody sends, or
+  // one the plan would refuse, is a promise broken on day one.
+  const { plan } = await getPlanState(sb, { id: data.claims.sub, email: data.claims.email });
+  const offers = { watch: planHas(plan, "kill_watch"), email: emailEnabled() && planHas(plan, "email_brief"), personal: planHas(plan, "personal_brief") };
+  return <Onboarding next={safeNext(sp.next)} offers={offers} />;
 }
