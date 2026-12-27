@@ -5,8 +5,8 @@
 //   Crypto    — REAL-TIME, from a public exchange endpoint. Keyless, no venue
 //               agreement needed, because crypto venues publish their own book.
 //   Equities  — DELAYED. Real-time equity data is a licensed product with a
-//               market-data agreement behind it; Stooq and Yahoo are delayed
-//               and their terms do not cover redistribution. So an equity quote
+//               market-data agreement behind it; Yahoo is delayed and its
+//               terms do not cover redistribution. So an equity quote
 //               here is the last daily close, and it says so.
 //
 // Every quote carries `live` and `source`. A number a person may act on has to

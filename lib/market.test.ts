@@ -1,30 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanTicker, stooqSupports, closeOnOrBefore, computeRoi, finishedBars, movingAveragesFrom, getDailySeries, type DailySeries, type DailyBar } from "./market";
-
-// Stooq is queried with a hardcoded `.us` market, so a foreign listing there is
-// a request that cannot resolve. Skipping it is purely removing failed work —
-// anything unrecognised still tries Stooq.
-describe("stooqSupports", () => {
-  it("keeps US symbols and US share classes on Stooq", () => {
-    expect(stooqSupports("AAPL")).toBe(true);
-    expect(stooqSupports("SPY")).toBe(true);
-    expect(stooqSupports("BRK.B")).toBe(true);   // share class, not an exchange
-  });
-  it("skips Stooq for foreign listings", () => {
-    for (const t of ["0700.HK", "7203.T", "600519.SS", "D05.SI", "RELIANCE.NS", "SHOP.TO", "BHP.AX", "AZN.L"]) {
-      expect(stooqSupports(t)).toBe(false);
-    }
-  });
-  it("skips Stooq for crypto pairs and FX", () => {
-    expect(stooqSupports("BTC-USD")).toBe(false);
-    expect(stooqSupports("EURUSD=X")).toBe(false);
-  });
-  it("skips Stooq for futures and indices, but not for a dashed share class", () => {
-    expect(stooqSupports("HG=F")).toBe(false);
-    expect(stooqSupports("^GSPC")).toBe(false);
-    expect(stooqSupports("BRK-B")).toBe(true);
-  });
-});
+import { cleanTicker, closeOnOrBefore, computeRoi, finishedBars, movingAveragesFrom, getDailySeries, type DailySeries, type DailyBar } from "./market";
 
 describe("cleanTicker", () => {
   it("pulls a plausible symbol out of the stored ticker field", () => {
@@ -150,26 +125,19 @@ const unix = (d: string) => Math.floor(new Date(d + "T00:00:00Z").getTime() / 10
 describe("getDailySeries (keyless-first, multi-source)", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("parses Stooq CSV (keyless) and prices from it — no API key needed", async () => {
-    vi.stubGlobal("fetch", mockFetch([["stooq", () => ({ ok: true, text: async () => "Date,Open,High,Low,Close,Volume\n2026-07-01,1,1,1,100,1\n2026-07-08,1,1,1,110,1\n2026-07-09,1,1,1,120,1" })]]));
-    const s = await getDailySeries("STQT", "2026-07-01");
-    expect(s?.bars[0].close).toBe(120); // newest-first
-    expect(computeRoi(s!, "2026-07-01", 10_000)?.value).toBeCloseTo(12_000, 6);
-  });
-
-  it("falls back to Yahoo when Stooq yields nothing", async () => {
-    vi.stubGlobal("fetch", mockFetch([
-      ["stooq", () => ({ ok: true, text: async () => "N/A" })],
+  it("prices a US share from one request, with no key", async () => {
+    const f = mockFetch([
       ["query1.finance.yahoo", () => ({ ok: true, json: async () => ({ chart: { result: [{ timestamp: [unix("2026-07-01"), unix("2026-07-08"), unix("2026-07-09")], indicators: { quote: [{ close: [100, 110, 132] }] } }] } }) })],
-    ]));
+    ]);
+    vi.stubGlobal("fetch", f);
     const s = await getDailySeries("YHOT", "2026-07-01");
     expect(s?.bars[0].close).toBe(132);
     expect(computeRoi(s!, "2026-07-01", 10_000)?.roiPct).toBeCloseTo(32, 6);
+    expect(f).toHaveBeenCalledTimes(1);
   });
 
   it("drops null/zero closes from Yahoo rather than fabricating them", async () => {
     vi.stubGlobal("fetch", mockFetch([
-      ["stooq", () => ({ ok: true, text: async () => "N/A" })],
       ["query1.finance.yahoo", () => ({ ok: true, json: async () => ({ chart: { result: [{ timestamp: [unix("2026-07-01"), unix("2026-07-08"), unix("2026-07-09")], indicators: { quote: [{ close: [100, null, 120] }] } }] } }) })],
     ]));
     const s = await getDailySeries("YHNL", "2026-07-01");

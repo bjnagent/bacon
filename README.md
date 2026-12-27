@@ -48,7 +48,7 @@ ledger — are in [`docs/pricing-and-unit-economics.md`](docs/pricing-and-unit-e
 | UI | Own design system: tokens + primitives in `app/globals.css`, React kit in `components/ui`, CSS Modules per feature. See [`docs/design-system.md`](docs/design-system.md). |
 | Data | Supabase (Postgres + Auth + RLS). Schema in [`supabase/schema.sql`](supabase/schema.sql). |
 | AI | Anthropic (Sonnet for user-facing work, Haiku for bulk), Gemini as the cheap tier for background refreshes, Grok for community pulse — all server-side, every call metered to `ai_events`. |
-| Real data | Alpha Vantage / Stooq / Yahoo (prices), FRED (macro, commodities, FX), SEC EDGAR (fundamentals, insider filings), Polymarket (odds), data.gov.sg / ABS / BIS (property). |
+| Real data | Yahoo / Alpha Vantage (prices), FRED (macro, commodities, FX), SEC EDGAR (fundamentals, insider filings), Polymarket (odds), data.gov.sg / ABS / BIS (property). |
 | Billing | Stripe (web) and the App Store via RevenueCat (iOS), one `subscriptions` table. |
 | iOS | Capacitor 8 shell loading the deployed app; APNs push, StoreKit, universal links. See [`docs/ios.md`](docs/ios.md). |
 | Hosting | Vercel, functions pinned to `sin1` (next to the Supabase database), daily crons. |

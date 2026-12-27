@@ -1,7 +1,7 @@
 // Real market data (server-only). The ONE place Bacon is allowed real-time
 // numbers — per the no-fabricated-data rule, figures must come from a real
-// provider, never the model. Prices come from keyless sources first (Stooq,
-// Yahoo) with Alpha Vantage behind them; MARKET_DATA_PROVIDER turns that off.
+// provider, never the model. Prices come from Yahoo, with Alpha Vantage behind
+// it; MARKET_DATA_PROVIDER turns that off.
 
 import { NON_US_SUFFIX, pricedSymbol, yahooOnly } from "./instruments";
 import { orEmpty, swallowed } from "./log";
@@ -129,40 +129,7 @@ export const finishedBars = (bars: DailyBar[], ticker: string, now = new Date())
   return bars.filter((b) => b.date <= last);
 };
 
-/**
- * Stooq's CSV endpoint is market-namespaced and this app only ever asks for the
- * US one (`&s=<sym>.us`). A symbol carrying a foreign exchange suffix therefore
- * becomes a request that cannot resolve — 7203.T asks for "7203-t.us" — so it
- * burns a guaranteed-failed round trip before falling through to Yahoo, which
- * serves those natively.
- *
- * Suffixes are matched against known EXCHANGES rather than by shape, because
- * shape cannot separate them: BRK.B is a US share class and AZN.L is London,
- * both a dot and one letter. Anything unrecognised still tries Stooq, so this
- * can only skip work that was already certain to fail.
- */
-export function stooqSupports(ticker: string): boolean {
-  if (yahooOnly(ticker) || ticker.includes("=")) return false;   // BTC-USD, EURUSD=X, HG=F, ^GSPC
-  if (/-[A-Z]{2,}$/.test(ticker)) return false;     // any other pair; BRK-B is a share class and stays
-  const dot = ticker.lastIndexOf(".");
-  if (dot < 0) return true;                         // plain US symbol
-  return !NON_US_SUFFIX.has(ticker.slice(dot + 1).toUpperCase());
-}
-
-// --- Source 1: Stooq (keyless, no daily cap) — one CSV = full daily history. ---
-async function fetchStooq(ticker: string): Promise<DailyBar[]> {
-  const sym = ticker.toLowerCase().replace(/\./g, "-"); // BRK.B → brk-b
-  const res = await fetch(`https://stooq.com/q/d/l/?s=${encodeURIComponent(sym)}.us&i=d`, { cache: "no-store", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  if (!res.ok) return [];
-  const text = await res.text();
-  if (!/^Date,/i.test(text)) return []; // "N/A" / error page
-  return clean(text.trim().split("\n").slice(1).map((line) => {
-    const c = line.split(",");
-    return { date: c[0], close: parseFloat(c[4]) }; // Date,Open,High,Low,Close,Volume
-  }));
-}
-
-// --- Source 2: Yahoo chart v8 (keyless) — history + current in one JSON. ---
+// --- Source 1: Yahoo chart v8 (keyless) — history + current in one JSON. ---
 async function fetchYahoo(ticker: string): Promise<DailyBar[]> {
   // Yahoo spells a US share class with a dash (BRK-B); a dot means an exchange.
   const dot = ticker.lastIndexOf(".");
@@ -186,7 +153,7 @@ async function fetchYahoo(ticker: string): Promise<DailyBar[]> {
   return clean([...byDay].map(([date, close]) => ({ date, close })));
 }
 
-// --- Source 3: Alpha Vantage (needs a key, 25/day) — last-resort fallback. ---
+// --- Source 2: Alpha Vantage (needs a key, 25/day) — last-resort fallback. ---
 async function fetchAlphaVantage(ticker: string, full: boolean): Promise<DailyBar[]> {
   if (!KEY || PROVIDER !== "alphavantage") return [];
   const size = full ? "full" : "compact"; // compact = last 100 trading days
@@ -200,7 +167,7 @@ async function fetchAlphaVantage(ticker: string, full: boolean): Promise<DailyBa
 }
 
 // Daily close series for one ticker, tried across sources KEYLESS-FIRST so we
-// don't lean on any metered tier: Stooq → Yahoo → Alpha Vantage. First source
+// don't lean on any metered tier: Yahoo → Alpha Vantage. First source
 // whose history reaches `since` (the flag date) wins; otherwise the longest
 // partial. Every source is validated (finite, positive, real dates) — a bad or
 // blocked source silently yields to the next, never a fabricated number.
@@ -222,10 +189,6 @@ export async function getDailySeries(rawTicker: string, since?: string): Promise
   }
 
   const sources: Array<() => Promise<DailyBar[]>> = [
-    // Stooq only where it can actually answer; for a foreign listing it leads
-    // with a request that cannot resolve, and Yahoo is the source that serves
-    // those anyway.
-    ...(stooqSupports(ticker) ? [() => fetchStooq(ticker)] : []),
     () => fetchYahoo(ticker),
     // Futures, FX pairs, indices and coins exist only on Yahoo. Asking Alpha
     // Vantage would spend one of 25 daily requests on a certain miss.
