@@ -1,14 +1,18 @@
 "use client";
 
 // What is true of all the open sheets together: which one is on top, the page
-// held still behind them, and one history entry, so the browser's Back closes
-// the top sheet and nothing else.
+// held still behind them, where focus goes back to, and one history entry, so the
+// browser's Back closes the top sheet and nothing else.
 //
 // There is one entry however many sheets are open. Closing the last sheet any
 // other way steps back over it, and a page opened from a sheet takes its place
 // (changeUrl), so Back never needs an extra press.
 
-interface OpenSheet { close: () => void }
+interface OpenSheet {
+  close: () => void;
+  /** What had focus when it opened, and gets it back. */
+  from: Element | null;
+}
 
 const open: OpenSheet[] = [];
 let pageOverflow = "";
@@ -59,22 +63,27 @@ function onPop() {
   syncSoon();
 }
 
-/** A sheet opened. `close` is what Back does to it while it is on top. */
-export function raiseSheet(close: () => void): { isTop: () => boolean; lower: () => void } {
+/** A sheet opened. `close` is what Back does to it while it is on top. `lower` answers with what to focus next. */
+export function raiseSheet(close: () => void): { isTop: () => boolean; lower: () => Element | null } {
   if (!listening) { listening = true; window.addEventListener("popstate", onPop); }
   // Held once for all of them: sheets don't always close in the order they
   // opened, and each restoring its own copy left the page stuck.
   if (!open.length) { pageOverflow = document.body.style.overflow; document.body.style.overflow = "hidden"; }
-  const me = { close };
+  const me: OpenSheet = { close, from: document.activeElement };
   open.push(me);
   syncSoon();
   return {
     isTop: () => open[open.length - 1] === me,
     lower: () => {
       const i = open.indexOf(me);
-      if (i >= 0) open.splice(i, 1);
+      // The one above keeps focus. It was opened from this one, which is going,
+      // so it takes over the place to return to.
+      const above = open[i + 1];
+      if (above) above.from = me.from;
+      open.splice(i, 1);
       if (!open.length) document.body.style.overflow = pageOverflow;
       syncSoon();
+      return above ? null : me.from;
     },
   };
 }
