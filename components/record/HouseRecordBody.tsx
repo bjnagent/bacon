@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { HouseSummary, PublicCall } from "@/lib/houseRecord";
-import { isVoidCall } from "@/lib/recordStats";
+import { countedCalls } from "@/lib/recordStats";
 import { CallTable } from "./CallTable";
 import { GradingMethod } from "./GradingMethod";
 import { RecordAnswer } from "./RecordAnswer";
@@ -13,10 +13,10 @@ import s from "./Record.module.css";
 // page (which only loads the data) so it renders in tests with fixtures; the
 // guarantees below are tested in HouseRecordBody.test.tsx, not taken on trust.
 //
-//   - Every priced call is listed; nothing is dropped for its outcome, and
-//     there is no control to sort or filter by it.
+//   - Every call over 30 days old is listed, priced or not; nothing is dropped
+//     for its outcome, and there is no control to sort or filter by it.
 //   - Open (unsettled) calls say they're open.
-//   - Live (unpriced) calls never render, even if a caller passes them: that
+//   - Live calls (new and unpriced) never render, even if a caller passes them: that
 //     would let the public page front-run members. They are counted instead.
 //   - Targets never render. What a member paid for stays with members.
 
@@ -24,7 +24,6 @@ export interface HouseRecordBodyProps {
   configured: boolean;
   summary: HouseSummary | null;
   calls: PublicCall[];
-  truncated: boolean;
   /** YYYY-MM-DD, from the server, so status text doesn't depend on the viewer's clock. */
   today: string;
 }
@@ -32,7 +31,7 @@ export interface HouseRecordBodyProps {
 const EYEBROW = "Bacon's own track record";
 const keyOf = (c: PublicCall, i: number) => `${c.instrument}-${c.calledAt}-${i}`;
 
-export function HouseRecordBody({ configured, summary, calls, truncated, today }: HouseRecordBodyProps) {
+export function HouseRecordBody({ configured, summary, calls, today }: HouseRecordBodyProps) {
   if (!configured) {
     return (
       <State title="The house record isn't live yet">
@@ -48,9 +47,9 @@ export function HouseRecordBody({ configured, summary, calls, truncated, today }
       </State>
     );
   }
-  // Belt and braces: the loader already withholds live calls. One that names
-  // nothing to price never gets a price, so it shows once it is as old as the rest.
-  const shown = calls.filter((c) => c.actualPct != null || (isVoidCall(c) && pricedFrom(c) <= today));
+  // Belt and braces: the loader already withholds live calls. One that no price
+  // was found for shows once it is as old as the rest.
+  const shown = calls.filter((c) => c.actualPct != null || pricedFrom(c) < today);
   if (summary.priced === 0 || !shown.length) {
     return (
       <State title="Nothing graded yet">
@@ -62,7 +61,7 @@ export function HouseRecordBody({ configured, summary, calls, truncated, today }
   }
 
   const view = recordView(shown);
-  const waiting = summary.filed - summary.priced;
+  const waiting = summary.filed - countedCalls(shown).counted.length;
 
   return (
     <div className={s.public}>
@@ -84,10 +83,9 @@ export function HouseRecordBody({ configured, summary, calls, truncated, today }
           </p>
         </div>
         <CallTable rows={view.all} keyOf={keyOf} today={today} label="Every call old enough to price, newest first" />
-        {(truncated || waiting > 0) && (
+        {waiting > 0 && (
           <p className={s.fine}>
-            {truncated ? "These are the most recent 500 calls. " : ""}
-            {waiting > 0 ? `${count(waiting, "newer call is", "newer calls are")} filed but not graded yet. ${waiting === 1 ? "It appears" : "They appear"} here once priced at 30 days.` : ""}
+            {`${count(waiting, "newer call is", "newer calls are")} filed but not graded yet. ${waiting === 1 ? "It appears" : "They appear"} here after 30 days.`}
           </p>
         )}
       </section>

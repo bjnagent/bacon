@@ -1,9 +1,10 @@
 import { unstable_cache } from "next/cache";
+import { allRows } from "@/lib/allRows";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { callCompany, companyNamer } from "@/lib/companyNames";
 import { withGradedSymbol } from "@/lib/gradedSymbol";
 import { summarise, toPublicCall, type CallRecord, type HouseSummary, type PublicCall } from "@/lib/houseRecord";
-import { countedCalls, isVoidCall } from "@/lib/recordStats";
+import { countedCalls } from "@/lib/recordStats";
 
 // Server-only loader, split from `lib/houseRecord.ts` for the same reason
 // `lib/adminTypes.ts` is split from `lib/admin.ts`: the pure module holds the
@@ -14,10 +15,8 @@ export interface HouseRecord {
   configured: boolean;
   summary: HouseSummary | null;
   calls: PublicCall[];
-  truncated: boolean;
 }
 
-const MAX_CALLS = 500;
 const CACHE_SECONDS = 300;
 /** A call this old is no longer news. Younger ones are only counted, never shown. */
 const LIVE_DAYS = 30;
@@ -25,15 +24,16 @@ const LIVE_DAYS = 30;
 /** Returns `configured: false` when HOUSE_USER_ID is unset — never a fallback account. */
 async function fetchHouseRecord(): Promise<HouseRecord> {
   const houseId = process.env.HOUSE_USER_ID;
-  if (!houseId) return { configured: false, summary: null, calls: [], truncated: false };
+  if (!houseId) return { configured: false, summary: null, calls: [] };
 
   try {
-    const { data, error } = await withGradedSymbol<CallRecord[]>((col) => createAdminClient()
+    const admin = createAdminClient();
+    const { data, error } = await withGradedSymbol<CallRecord[]>((col) => allRows((from, to) => admin
       .from("calls")
       .select(`instrument,action,source,conviction,target_text,created_at,horizon_date,actual_pct,bench_pct,direction_hit,graded_at${col ? ",graded_symbol" : ""}`)
       .eq("user_id", houseId)
-      .order("created_at", { ascending: false })
-      .limit(MAX_CALLS) as unknown as PromiseLike<{ data: CallRecord[] | null; error: { message: string } | null }>);
+      .order("created_at", { ascending: false }).order("id")
+      .range(from, to) as unknown as PromiseLike<{ data: CallRecord[] | null; error: { message: string } | null }>));
     if (error) throw new Error(error.message);
 
     const named = await companyNamer();
@@ -45,12 +45,11 @@ async function fetchHouseRecord(): Promise<HouseRecord> {
       // The summary counts every distinct call, including ones too new to price
       // — otherwise "filed" would silently mean "filed and priced".
       summary: { ...summarise(counted), repeats: repeats.length, voids: voids.length },
-      // The list keeps the repeats and the voids, so nothing set aside is hidden.
-      calls: all.filter((c) => c.actualPct != null || (isVoidCall(c) && c.calledAt < liveFrom)),
-      truncated: all.length === MAX_CALLS,
+      // The list keeps the repeats, the voids and the ones no price was found for, so nothing is hidden.
+      calls: all.filter((c) => c.actualPct != null || c.calledAt < liveFrom),
     };
   } catch {
-    return { configured: true, summary: null, calls: [], truncated: false };
+    return { configured: true, summary: null, calls: [] };
   }
 }
 

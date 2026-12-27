@@ -39,7 +39,6 @@ export interface RecordPayload {
   /** Direction-graded calls needed before the memo says anything. */
   minGraded: number;
   calls: RecordCall[];
-  truncated: boolean;
 }
 
 /** A call is first priced this many days after it is filed. */

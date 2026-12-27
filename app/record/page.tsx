@@ -47,11 +47,11 @@ export async function generateMetadata(): Promise<Metadata> {
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export default async function RecordPage() {
-  const { configured, summary, calls, truncated } = await loadHouseRecord();
+  const { configured, summary, calls } = await loadHouseRecord();
   return (
     <MarketingShell current="record">
       <div className={m.container}>
-        <HouseRecordBody configured={configured} summary={summary} calls={calls} truncated={truncated} today={todayIso()} />
+        <HouseRecordBody configured={configured} summary={summary} calls={calls} today={todayIso()} />
       </div>
       <ClosingLine title="Keep a record of your own">
         Bacon files a call for every idea in your brief and grades them exactly like this.

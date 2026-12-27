@@ -70,13 +70,13 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
             {avg && (view.benched.length === 1
               ? <>The price moved <Move value={avg.calls} />; the S&amp;P&nbsp;500 moved <Move value={avg.market} /> over the same days.</>
               : <>The names it called moved <Move value={avg.calls} /> on average; the S&amp;P&nbsp;500 moved <Move value={avg.market} /> over the same days.</>)}
-            {running && <> Of the {count(priced, "open call", "open calls")}{priced < view.open ? " old enough to price" : ""}, {ahead || "none"} {ahead > 1 ? "are" : "is"} going the right way so far.</>}
+            {running && <> Of the {count(priced, "open call", "open calls")}{priced < view.open ? " with a price" : ""}, {ahead || "none"} {ahead > 1 ? "are" : "is"} going the right way so far.</>}
           </p>
         ) : (
           <p className={s.lede}>
             {next ? <>The first settles {fmtDay(next)}. </> : null}
             {view.soFar.priced > 0
-              ? <>So far {view.soFar.right} of the {view.soFar.priced} old enough to price {view.soFar.right === 1 ? "is" : "are"} going the right way, and that can still change.</>
+              ? <>So far {view.soFar.right} of the {view.soFar.priced} with a price {view.soFar.right === 1 ? "is" : "are"} going the right way, and that can still change.</>
               : view.open > 0 ? <>Each call is first priced 30 days after it&apos;s made, then every night until it settles.</> : null}
           </p>
         )}

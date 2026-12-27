@@ -26,7 +26,7 @@ const all = [...priced, live];
 afterEach(cleanup);
 
 const TODAY = "2026-10-11";
-const show = (calls: PublicCall[], filed = all) => render(<HouseRecordBody configured summary={summarise(filed)} calls={calls} truncated={false} today={TODAY} />);
+const show = (calls: PublicCall[], filed = all) => render(<HouseRecordBody configured summary={summarise(filed)} calls={calls} today={TODAY} />);
 const table = () => screen.getByRole("table", { name: /every call old enough to price/i });
 
 /** The name on a row, without the letter on its tile. */
@@ -75,6 +75,14 @@ describe("HouseRecordBody", () => {
     expect(screen.getByText(/1 that names no single thing to price/)).toBeTruthy();
   });
 
+  it("lists an old call no price was found for, and doesn't count it as a newer one", () => {
+    const lost = call({ instrument: "LOST", calledAt: "2026-08-03", horizonDate: "2027-02-01" });
+    show([...priced, lost], [...all, lost]);
+    const row = within(table()).getByRole("rowheader", { name: /LOST/ }).closest("tr")!;
+    expect(within(row).getByText("No price yet")).toBeTruthy();
+    expect(screen.getByText(/1 newer call is filed but not graded yet/)).toBeTruthy();
+  });
+
   it("never shows a target or any other level", () => {
     const { container } = show([...priced.slice(1), { ...priced[0], targetText: "base $212.50 by March" }]);
     expect(container.innerHTML).not.toContain("212.50");
@@ -105,13 +113,13 @@ describe("HouseRecordBody", () => {
   });
 
   it("says plainly when the record isn't live, and never shows another account's calls", () => {
-    render(<HouseRecordBody configured={false} summary={null} calls={priced} truncated={false} today={TODAY} />);
+    render(<HouseRecordBody configured={false} summary={null} calls={priced} today={TODAY} />);
     expect(screen.getByRole("heading", { level: 1, name: "The house record isn't live yet" })).toBeTruthy();
     expect(screen.queryByText("NVDA")).toBeNull();
   });
 
   it("owns up when the record can't be loaded", () => {
-    render(<HouseRecordBody configured summary={null} calls={[]} truncated={false} today={TODAY} />);
+    render(<HouseRecordBody configured summary={null} calls={[]} today={TODAY} />);
     expect(screen.getByRole("heading", { level: 1, name: "The record couldn't be loaded just now" })).toBeTruthy();
   });
 
