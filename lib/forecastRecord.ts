@@ -291,8 +291,13 @@ export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: n
   for (let i = 0; i < symbols.length; i += POOL) {
     await Promise.all(symbols.slice(i, i + POOL).map(([s, l]) => gradeSymbol(s, l).catch(() => {})));
   }
-  const overdue = new Date(Date.now() - GIVE_UP_DAYS * 86_400_000).toISOString().slice(0, 10);
-  for (const r of waiting) if (r.due_date < overdue) await save(r, {});
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const overdue = [...waiting].filter((r) => r.due_date < daysAgo(GIVE_UP_DAYS));
+  if (overdue.length) {
+    // Not on a night when no prices came through at all: that says nothing about these.
+    const spy = await getCachedSeries(admin, "SPY").catch(orNull("forecast grading: SPY"));
+    if (spy && spy.bars[0]?.date >= daysAgo(5)) for (const r of overdue) await save(r, {});
+  }
   return { graded };
 }
 

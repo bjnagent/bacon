@@ -50,12 +50,21 @@ describe("recordForecasts", () => {
 describe("gradeForecasts", () => {
   const due = (p: Row): Row => { const r = { id: `f${h.rows.length}`, symbol: "NVDA", horizon_days: 21, base: 100, expected: 105, lo: 90, hi: 120, base_date: "2026-10-01", due_date: "2026-10-31", graded_at: null, ...p }; h.rows.push(r); return r; };
   it("closes one that still has no price a month after it was due, and waits until then", async () => {
+    h.series.SPY = { ticker: "SPY", bars: [{ date: "2026-12-21", close: 600 }] };
     h.series.OLD = { ticker: "OLD", bars: [{ date: "2026-10-05", close: 100 }, { date: "2026-10-01", close: 100 }] };
     const lost = [due({ symbol: "GONE" }), due({ symbol: "CIFR / HUT" }), due({ symbol: "OLD" })];
     const late = due({ symbol: "GONE", due_date: "2026-12-10" });
     expect(await gradeForecasts(client)).toEqual({ graded: 0 });
     for (const r of lost) { expect(r.graded_at).not.toBeNull(); expect(r.abs_error_pct).toBeUndefined(); }
     expect(late.graded_at).toBeNull();
+  });
+  it("closes nothing on a night when no prices came through", async () => {
+    h.series.SPY = { ticker: "SPY", bars: [{ date: "2026-12-10", close: 600 }] };
+    const r = due({ symbol: "GONE" });
+    await gradeForecasts(client);
+    h.series = {};
+    await gradeForecasts(client);
+    expect(r.graded_at).toBeNull();
   });
   it("grades one that has a price, however late", async () => {
     h.series.NVDA = { ticker: "NVDA", bars: [{ date: "2026-12-21", close: 130 }, { date: "2026-10-30", close: 110 }, { date: "2026-10-01", close: 100 }] };
