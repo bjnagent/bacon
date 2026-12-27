@@ -361,6 +361,7 @@ Constructive — momentum building`);
     for (const dash of ["—", "–", "-"]) expect(parseTrackingUpdate(`===UPDATE===\nQuiet.\n===LEAN===\nLimited-data ${dash} thin coverage, no follow-up`)).toMatchObject({ lean: "limited-data", leanReason: "thin coverage, no follow-up" });
     expect(parseTrackingUpdate("===LEAN===\nCautious—rates are rising")).toMatchObject({ lean: "cautious", leanReason: "rates are rising" });
     expect(parseTrackingUpdate("===LEAN===\nLimited-data")).toMatchObject({ lean: "limited-data", leanReason: "" });
+    for (const v of ["Cautious- margins slipping", "Cautious-margins slipping", "**Cautious** — margins slipping", "Cautious: margins slipping"]) expect(parseTrackingUpdate(`===LEAN===\n${v}`), v).toMatchObject({ lean: "cautious", leanReason: "margins slipping" });
   });
 });
 
