@@ -161,6 +161,20 @@ describe("recordCalls", () => {
     await recordCalls(db.client, "u", [copper]);
     expect(db.tables.calls).toHaveLength(1201);
   });
+  it("files a call taken back and made again, though the change of mind has ended since", async () => {
+    const past = { user_id: "u", source: "brief", instrument: "HG=F", graded_symbol: "HG=F" };
+    db.tables.calls = [
+      { ...past, action: "buy", call_date: "2026-09-01", horizon_date: "2027-02-28" },
+      { ...past, action: "avoid", call_date: "2026-10-01", horizon_date: "2026-11-01" },
+    ];
+    await recordCalls(db.client, "u", [copper]);
+    expect(db.tables.calls).toHaveLength(3);
+  });
+  it("says so when an action isn't one it knows, instead of dropping it silently", async () => {
+    await recordCalls(db.client, "u", [copper, { ...copper, instrument: "GC=F", action: "Nibble — momentum" }]);
+    expect(db.tables.calls).toHaveLength(1);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("GC=F: Nibble"));
+  });
   it("ignores another account's calls", async () => {
     db.tables.calls = [{ user_id: "other", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21", horizon_date: "2027-02-15" }];
     await recordCalls(db.client, "u", [copper]);

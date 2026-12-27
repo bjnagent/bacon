@@ -159,14 +159,17 @@ export async function recordCalls(sb: SupabaseClient, userId: string, calls: New
   const callDate = new Date().toISOString().slice(0, 10); // UTC day — the dedup key
   // Calibration is additive: nothing here may block the caller.
   try {
-    // Every call runs for at least 30 days, so the open ones include all of the last fortnight's.
+    // No call runs for more than a year, so a year back holds every open one, and whatever was said after it.
+    const yearAgo = plusDays(callDate, -365);
     const recent = await withGradedSymbol<RecentCall[]>((col) => allRows((from, to) => sb.from("calls")
       .select(`source,instrument,action,call_date,horizon_date${col ? ",graded_symbol" : ""}`)
-      .eq("user_id", userId).gt("horizon_date", callDate)
+      .eq("user_id", userId).gt("call_date", yearAgo)
       .order("id").range(from, to) as unknown as PromiseLike<{ data: RecentCall[] | null; error: null }>));
     // Unreadable history means filing a possible repeat, which the record folds away anyway.
-    if (recent.error) swallowed("calls: open calls", recent.error);
+    if (recent.error) swallowed("calls: earlier calls", recent.error);
 
+    const unread = calls.filter((c) => !callAction(c.action)).map((c) => `${c.instrument}: ${c.action.slice(0, 40)}`);
+    if (unread.length) swallowed("calls: not filed, the action isn't a call", unread.join(" | "));
     const filing = callsToFile(calls, recent.data ?? [], callDate).map((c) => {
       const t = parseTargets(c.targetText);
       const row = {
