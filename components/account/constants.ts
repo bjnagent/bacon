@@ -1,7 +1,9 @@
-// Fixed strings the Account tab links out to. One place, so the support
-// address in the app, the App Store listing and the legal pages can't drift.
+// Fixed strings the Account tab links out to.
 
-export const SUPPORT_EMAIL = "support@bacon.app";
+import { CONTACT_EMAIL } from "@/components/marketing/site";
+
+/** The same address the public and legal pages give. */
+export const SUPPORT_EMAIL = CONTACT_EMAIL;
 
 export const LEGAL = {
   terms: "/legal/terms",

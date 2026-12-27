@@ -28,6 +28,11 @@ describe("DeleteAccountSheet", () => {
     expect(JSON.parse(String(init.body))).toEqual({ confirm: "DELETE" });
   });
 
+  it("says the sign-in is shared with Sona, and goes too", () => {
+    render(<DeleteAccountSheet open onClose={vi.fn()} appStoreSubscriber={false} />);
+    expect(screen.getByText(/It shares this sign-in, so your Sona account goes too/)).toBeTruthy();
+  });
+
   it("warns App Store subscribers that Apple keeps billing", () => {
     render(<DeleteAccountSheet open onClose={vi.fn()} appStoreSubscriber />);
     expect(screen.getByText(/billed by Apple/)).toBeTruthy();

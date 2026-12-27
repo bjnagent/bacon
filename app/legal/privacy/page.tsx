@@ -211,11 +211,17 @@ const SECTIONS: LegalSection[] = [
     id: "delete",
     title: "Deleting your account",
     body: (
-      <p>
-        You can delete your account at any time from inside the app: <strong>Account → Delete account</strong>. That removes
-        your account and the data listed above, as described under &ldquo;How long we keep it&rdquo;. If you subscribed through
-        the App Store, cancel the subscription in your Apple ID settings too — only Apple can stop Apple&apos;s billing.
-      </p>
+      <>
+        <p>
+          You can delete your account at any time from inside the app: <strong>Account → Delete account</strong>. That removes
+          your account and the data listed above, as described under &ldquo;How long we keep it&rdquo;. If you subscribed through
+          the App Store, cancel the subscription in your Apple ID settings too — only Apple can stop Apple&apos;s billing.
+        </p>
+        <p>
+          <strong>If you also use Sona, our other app:</strong> both apps share one sign-in. Deleting your Bacon account
+          deletes that sign-in, so you lose your Sona account too.
+        </p>
+      </>
     ),
   },
   {
