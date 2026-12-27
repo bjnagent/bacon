@@ -191,15 +191,17 @@ export function toDailyBrief(row: BriefRow, previous: BriefRow[] = [], opts: { l
   });
 
   let changes: BriefChanges | null = null;
-  if (past.length) {
+  // An idea can go wrong in someone's very first brief, with nothing to compare it to.
+  const killed = killsOf(before.length ? [row, before[0]] : [row]);
+  if (past.length || killed.length) {
     const now = new Set(ideas.map((o) => o.key));
-    const dropped = [...past[0].said].filter(([key]) => !now.has(key))
+    const dropped = [...(past[0]?.said ?? [])].filter(([key]) => !now.has(key))
       .map(([key, o]): DroppedIdea => ({ ...o, firstFlagged: runFrom(key, 0).first }));
     changes = {
-      since: past[0].date,
+      since: past[0]?.date ?? null,
       newCount: items.filter((i) => i.status === "new").length,
       standingCount: items.filter((i) => i.status === "standing").length,
-      dropped, killed: killsOf([row, before[0]]),
+      dropped, killed,
     };
   }
 
