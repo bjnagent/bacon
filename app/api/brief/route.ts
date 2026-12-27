@@ -4,6 +4,7 @@ import { requireUser, isResponse, fail } from "@/lib/api";
 import { gate, getPlanState } from "@/lib/entitlements";
 import { planHas } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { recordWriter } from "@/lib/supabase/records";
 import { readMarketWide, fetchMarketWide } from "@/lib/snapshot";
 import { BRIEF_MAX_TOKENS, buildSignalBundle, briefToRows, briefToDailyRow, readBriefOutput, splitVoices, type StoredBriefItem } from "@/lib/brief";
 import { callsFromBrief, getCalibrationMemo, recordCalls } from "@/lib/calls";
@@ -194,7 +195,7 @@ export async function POST() {
       if (!ok) { await g.refund(); return; }
       const brief = readBriefOutput(full);
       if (!brief.items.length) { await g.refund(); return; }
-      await sb.from("daily_briefs").upsert({ ...briefToDailyRow(user.id, brief), brief_date: new Date().toISOString().slice(0, 10) }, { onConflict: "user_id,brief_date" });
+      await recordWriter(sb).from("daily_briefs").upsert({ ...briefToDailyRow(user.id, brief), brief_date: new Date().toISOString().slice(0, 10) }, { onConflict: "user_id,brief_date" });
       const rows = briefToRows(user.id, brief);
       // Atomic replace so a failed insert can't leave the feed wiped (RLS scopes
       // the RPC to the caller's own rows).

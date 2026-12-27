@@ -1,4 +1,5 @@
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { gate } from "@/lib/entitlements";
 import { askStream } from "@/lib/anthropic";
 import { analysisPrompt } from "@/lib/prompts";
@@ -205,7 +206,7 @@ export async function POST(req: Request) {
       // keep it out of history and the shared cache.
       if (!ok || !isUsableBriefing(parsed)) { await g.refund(); return; }
 
-      await sb.from("analyses").insert(newRow({
+      await recordWriter(sb).from("analyses").insert(newRow({
         id, userId: user.id, key, query: asset, assetClass: cls, content: full, personal, meta: storedMeta,
       })).then(() => undefined, () => undefined);
 

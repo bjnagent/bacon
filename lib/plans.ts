@@ -74,6 +74,9 @@ const FREE_LIMITS: Record<Meter, number> = { analysis: 3, deep: 0, chat: 10, swe
 const PRO_LIMITS: Record<Meter, number> = { analysis: 25, deep: 15, chat: 80, sweep: 20, update: 40 };
 const DESK_LIMITS: Record<Meter, number> = { analysis: 80, deep: 50, chat: 250, sweep: 40, update: 100 };
 
+/** Longest theme anyone can save. The nightly brief reads every theme, so this bounds its cost. */
+export const THEME_LABEL_MAX = 80;
+
 export const PLANS: Record<PlanId, Plan> = {
   free: {
     id: "free",

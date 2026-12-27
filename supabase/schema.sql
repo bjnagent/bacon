@@ -1191,3 +1191,19 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke execute on function public.cron_accounts(uuid[]) from public, anon, authenticated;
 grant  execute on function public.cron_accounts(uuid[]) to service_role;
+
+-- ---------------------------------------------------------------- records only the server writes
+-- Records a member may read but not write. RLS lets each member touch their own
+-- rows, but a member also holds a database token, so an own-row write policy means
+-- "write anything": an account age that never leaves the trial, a graded call, or
+-- a report that is then served to everyone who opens the same name. The server
+-- writes these with the service role (lib/supabase/records.ts), which grants do
+-- not limit.
+revoke all on public.profiles, public.calls, public.daily_briefs, public.analyses,
+  public.property_outlooks, public.watchlist, public.themes, public.properties
+  from anon, authenticated;
+grant select on public.profiles, public.calls, public.daily_briefs, public.property_outlooks to authenticated;
+grant select, delete on public.analyses, public.themes, public.properties to authenticated;
+-- Following a name is counted against the plan, so the server adds it. The app
+-- still updates and removes a member's own rows as the member.
+grant select, update, delete on public.watchlist to authenticated;

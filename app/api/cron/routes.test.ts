@@ -225,6 +225,19 @@ describe("GET /api/cron/sweep", () => {
   });
 
   // Today reads daily_briefs: a notification sent without it would open yesterday's brief.
+  it("bounds what a member's own rows can add to the night's AI bill", async () => {
+    // Written straight to the database, past the app's own limits.
+    db.tables.themes = Array.from({ length: 400 }, (_, i) => ({ id: `t${i}`, user_id: PRO, label: `theme ${i} `.repeat(60) }));
+    Object.assign(db.rows("settings").find((r) => r.user_id === PRO)!, { news_focus: "f".repeat(50_000), news_source: "s".repeat(50_000), voices: "v".repeat(50_000) });
+    await run(sweep);
+    const input = m.generateBrief.mock.calls.map((c) => c[0]).find((c) => c.audience === "personal")!;
+    expect(input.themes).toHaveLength(10);
+    expect(Math.max(...input.themes.map((t: string) => t.length))).toBeLessThanOrEqual(80);
+    expect(input.voices.join("").length).toBeLessThanOrEqual(8 * 40);
+    const sent = m.askCheap.mock.calls.map((c) => JSON.stringify(c)).sort((a, b) => b.length - a.length);
+    expect(sent[0].length).toBeLessThan(12_000);
+  });
+
   it("doesn't notify when the brief itself couldn't be saved", async () => {
     const from = db.from.bind(db);
     db.from = (table: string) => {

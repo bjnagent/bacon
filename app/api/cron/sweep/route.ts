@@ -19,6 +19,8 @@ import { getCachedSeries } from "@/lib/priceCache";
 import { notifyUser } from "@/lib/push";
 import { dayLabel } from "@/lib/marketClock";
 import { getStanding } from "@/lib/standing";
+import { PLANS, THEME_LABEL_MAX } from "@/lib/plans";
+import { NEWS_FOCUS_MAX, NEWS_SOURCE_MAX } from "@/components/account/settings";
 import { briefForEmail, pricesForEmail } from "../_lib/briefEmail";
 import {
   briefPushBody, emailFor, entitled, hasFeature, houseUserId, isDue, loadCronAccounts, mapPool, type CronAccount,
@@ -205,14 +207,19 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
   // Never for the house account: its brief is broadcast to every free member.
   const advice = !isHouseAccount(userId) && (adviceEmails().length ? adviceEnabled(await emailFor(admin, acct)) : false);
   const voices = splitVoices(s.voices);
+  // Members write their own themes and settings, so what a night costs is bounded
+  // here and not only where the app saves them.
+  const themesMax = PLANS[userId === houseUserId() ? "desk" : acct.plan.plan].themesMax;
+  const newsSource = (s.news_source || "All").slice(0, NEWS_SOURCE_MAX);
+  const newsFocus = (s.news_focus || "").slice(0, NEWS_FOCUS_MAX);
 
   const [{ data: themes }, { data: items }, { data: cachedNews }, standing] = await Promise.all([
-    admin.from("themes").select("label").eq("user_id", userId),
+    admin.from("themes").select("label").eq("user_id", userId).order("created_at", { ascending: true }).limit(themesMax),
     admin.from("watchlist").select("id,symbol,asset_class").eq("user_id", userId).order("last_scan_at", { ascending: true, nullsFirst: true }).limit(6),
     admin.from("news_items").select("headline,source,why,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(10),
     getStanding(admin, userId),
   ]);
-  const themeLabels = (themes ?? []).map((t) => t.label as string);
+  const themeLabels = (themes ?? []).map((t) => String(t.label).slice(0, THEME_LABEL_MAX));
   const tracked = (items ?? []) as { id: string; symbol: string; asset_class: string }[];
 
   // Fire the user's AI calls concurrently.
@@ -220,8 +227,8 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
     ? askCheap(scoutPrompt(themeLabels), [{ role: "user", content: `Themes: ${themeLabels.join("; ")}` }], true, 1100, 6, { route: "sweep:scout", userId }).then(parseScout).catch(orNull("sweep:scout"))
     : Promise.resolve(null);
   const newsP: Promise<NewsResult | null> = askCheap(
-    newsPrompt(s.news_source || "All", s.news_focus || ""),
-    [{ role: "user", content: `Source focus: ${s.news_source || "All"}\nTopic focus: ${s.news_focus || "(general markets)"}\n\nSurface the latest market-moving business headlines now.` }],
+    newsPrompt(newsSource, newsFocus),
+    [{ role: "user", content: `Source focus: ${newsSource}\nTopic focus: ${newsFocus || "(general markets)"}\n\nSurface the latest market-moving business headlines now.` }],
     true,
     1500,
     4,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { mapClass } from "@/lib/lenses";
 import { WATCH_COLUMNS } from "@/lib/types";
 import { findListing } from "@/lib/listing";
@@ -51,7 +52,7 @@ export async function POST(req: Request) {
   // Insert and let the (user_id, symbol) unique index decide duplicates: a
   // check-then-insert races when the same name is tapped twice in quick
   // succession (a double tap, or Follow from two screens).
-  const { data, error } = await sb
+  const { data, error } = await recordWriter(sb)
     .from("watchlist")
     .insert({ user_id: user.id, symbol, asset_class, status: "pending" })
     .select(WATCH_COLUMNS)

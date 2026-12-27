@@ -73,6 +73,8 @@ export function normalizeSettings(row: Record<string, unknown> | null | undefine
 /** The brief prompt reads at most this many (lib/brief splitVoices). */
 export const MAX_VOICES = 8;
 const MAX_VOICE_LEN = 40;
+export const NEWS_SOURCE_MAX = 40;
+export const NEWS_FOCUS_MAX = 200;
 const HANDLE = /^@?[A-Za-z0-9_]{1,15}$/;
 
 /**
@@ -168,11 +170,11 @@ export function parseSettingsPatch(body: Record<string, unknown>, now: Date = ne
     patch.voices = formatVoices(parsed.voices);
   }
   if ("news_source" in body) {
-    if (typeof body.news_source !== "string" || body.news_source.length > 40) return bad("news_source must be a short string.");
+    if (typeof body.news_source !== "string" || body.news_source.length > NEWS_SOURCE_MAX) return bad("news_source must be a short string.");
     patch.news_source = body.news_source.trim() || "All";
   }
   if ("news_focus" in body) {
-    if (typeof body.news_focus !== "string" || body.news_focus.length > 200) return bad("news_focus must be under 200 characters.");
+    if (typeof body.news_focus !== "string" || body.news_focus.length > NEWS_FOCUS_MAX) return bad(`news_focus must be under ${NEWS_FOCUS_MAX} characters.`);
     patch.news_focus = body.news_focus.trim();
   }
   if ("timezone" in body) {

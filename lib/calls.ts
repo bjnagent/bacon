@@ -14,6 +14,7 @@ import { cleanTicker, closeOnOrBefore, type DailyBar, type DailySeries } from ".
 import { getCachedSeries } from "./priceCache";
 import { getPropertySeries } from "./property";
 import { callKey, countedCalls, repeatTracker, RUN_GAP_DAYS, VOID } from "./recordStats";
+import { recordWriter } from "@/lib/supabase/records";
 import { orNull, swallowed } from "@/lib/log";
 
 export { actionHead, expectedDirection };
@@ -161,7 +162,8 @@ export async function recordCalls(sb: SupabaseClient, userId: string, calls: New
     // merge (NOT ignoreDuplicates) so a same-day RE-record — the user refines the
     // call from "watch" to "buy, base $200" — UPDATES the row instead of being
     // dropped; the later, better-informed call is the one the loop should grade.
-    const { error } = await withGradedSymbol<null>((col) => sb.from("calls")
+    const db = recordWriter(sb);
+    const { error } = await withGradedSymbol<null>((col) => db.from("calls")
       .upsert(filing.map(({ row, symbol }) => (col ? { ...row, graded_symbol: symbol } : row)), { onConflict: "user_id,source,instrument,call_date" }));
     if (error) swallowed("calls: record", error);
   } catch (err) { swallowed("calls: record", err); }

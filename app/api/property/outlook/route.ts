@@ -1,4 +1,5 @@
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { gate } from "@/lib/entitlements";
 import { askStream } from "@/lib/anthropic";
 import { propertyOutlookPrompt } from "@/lib/prompts";
@@ -70,7 +71,7 @@ export async function POST(req: Request) {
       if (head.startsWith("buy")) bodyJson.stance = "constructive";
       else if (head.startsWith("avoid") || head.startsWith("sell")) bodyJson.stance = "cautious";
       else if (head.startsWith("hold")) bodyJson.stance = "mixed";
-      await sb.from("property_outlooks").upsert({ user_id: user.id, market_key: market.key, body: bodyJson, created_at: new Date().toISOString() }, { onConflict: "user_id,market_key" });
+      await recordWriter(sb).from("property_outlooks").upsert({ user_id: user.id, market_key: market.key, body: bodyJson, created_at: new Date().toISOString() }, { onConflict: "user_id,market_key" });
       // Calibration: the property verdict is a graded call too (12-mo, vs the index).
       if (sec.VERDICT) {
         await recordCalls(sb, user.id, [{

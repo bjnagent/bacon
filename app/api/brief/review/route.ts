@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, badRequest, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { gate } from "@/lib/entitlements";
 import { withinQuota, QUOTA_MESSAGE } from "@/lib/quota";
 import { ask } from "@/lib/anthropic";
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
       return match ? { ...o, outcome: match.outcome, verdict: match.verdict } : o;
     });
     const reviewed_at = new Date().toISOString();
-    await sb.from("daily_briefs").update({ items: reviewed, reviewed_at }).eq("id", id);
+    await recordWriter(sb).from("daily_briefs").update({ items: reviewed, reviewed_at }).eq("id", id).eq("user_id", user.id);
     return NextResponse.json({ items: reviewed, reviewed_at, note: review.note });
   } catch (err) {
     await g.refund();

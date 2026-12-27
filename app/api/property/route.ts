@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { requireFeature } from "@/lib/entitlements";
 import { PROPERTY_MARKETS, marketByKey, getPropertySeries, computeMarketStats, valueProperty } from "@/lib/property";
 import { orNull } from "@/lib/log";
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
   if (!Number.isFinite(price) || price <= 0 || price > 1e10) return fail(400, "Purchase price must be a positive number.", { code: "bad_request", field: "purchase_price" });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > new Date().toISOString().slice(0, 10)) return fail(400, "Purchase date must be in the past.", { code: "bad_request", field: "purchase_date" });
 
-  const { data, error } = await sb.from("properties")
+  const { data, error } = await recordWriter(sb).from("properties")
     .insert({ user_id: user.id, label, market_key, purchase_price: price, purchase_date: date, notes: str(body.notes, 500) })
     .select("id").single();
   if (error) return fail(500, "Couldn't save that property. Try again.", { code: "db_error" });

@@ -59,7 +59,7 @@ const signedPct = (n: number): string => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 // Split the comma-separated settings.voices column into clean labels.
 export function splitVoices(raw: unknown): string[] {
   if (typeof raw !== "string") return [];
-  return raw.split(",").map((v) => v.trim()).filter(Boolean).slice(0, 8);
+  return raw.slice(0, 1000).split(",").map((v) => v.trim().slice(0, 40)).filter(Boolean).slice(0, 8);
 }
 
 // ---------- dates ----------
