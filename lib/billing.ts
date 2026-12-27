@@ -176,6 +176,11 @@ export function stripePriceFor(plan: PaidPlan, interval: Interval, env: Env = pr
   return stripePrices(env)[plan][interval] ?? null;
 }
 
+/** Every plan and period has a price to sell, so no buy button can lead nowhere. */
+export function allStripePricesSet(env: Env = process.env): boolean {
+  return Object.values(stripePrices(env)).every((p) => !!p.month && !!p.year);
+}
+
 export function planForStripePrice(priceId: string | null | undefined, env: Env = process.env): PlanInterval | null {
   if (!priceId) return null;
   const prices = stripePrices(env);

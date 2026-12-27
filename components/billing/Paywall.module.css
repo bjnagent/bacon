@@ -3,6 +3,8 @@
 .intro { margin-bottom: 18px; }
 .intro h2 { font-size: 32px; font-weight: 800; letter-spacing: -0.018em; line-height: 1.12; text-wrap: balance; }
 .intro p { margin-top: 6px; font-size: 16px; line-height: 1.5; color: var(--text-2); max-width: 60ch; text-wrap: pretty; }
+.notice { margin-bottom: 18px; }
+.retry { margin-top: 10px; }
 
 .table { width: 100%; margin-top: 18px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .table th, .table td { text-align: left; vertical-align: top; font-weight: 400; }
@@ -17,6 +19,9 @@
 .name { display: block; font-family: var(--font-display); font-size: 21px; font-weight: 750; letter-spacing: -0.014em; line-height: 1.2; }
 .price { display: block; margin-top: 4px; }
 .amount { font-family: var(--font-display); font-size: 34px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.15; font-variant-numeric: tabular-nums lining-nums; }
+/* The App Store's price comes in any currency, so it can be long. */
+.amount[data-store] { font-size: 24px; overflow-wrap: anywhere; }
+.wait { display: block; width: 80%; height: 30px; margin-bottom: 36px; }
 .per { font-size: 15px; white-space: nowrap; }
 .billed { display: block; margin: 1px 0 13px; font-size: 14px; line-height: 1.4; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .plan[data-marked] .billed { color: inherit; }
@@ -48,6 +53,7 @@
   .table thead th + th { border-left-width: 5px; }
   .name { font-size: 19px; }
   .amount { font-size: 24px; }
+  .amount[data-store] { font-size: 16px; }
   .per { display: block; font-size: 14px; }
   .billed { font-size: 13px; line-height: 1.35; margin-bottom: 10px; }
   .plan :global(.ui-btn) { padding-inline: 4px; }

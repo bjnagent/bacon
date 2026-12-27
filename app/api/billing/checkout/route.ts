@@ -21,7 +21,7 @@ import {
 //    SAME plan starts billing when the comp ends (a Stripe trial up to that
 //    date) instead of charging for days they already have.
 
-const unconfigured = () => fail(503, "Billing isn't configured yet.", { code: "billing_unconfigured" });
+const unconfigured = () => fail(503, "Paid plans aren't open yet. You haven't been charged.", { code: "billing_unconfigured" });
 const TWO_DAYS = 2 * 24 * 3600 * 1000; // Checkout requires trial_end ≥ 48h out
 
 export async function POST(req: Request) {

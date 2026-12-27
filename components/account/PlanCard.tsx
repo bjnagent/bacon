@@ -85,7 +85,7 @@ export default function PlanCard({ me, refreshMe }: { me: MeState; refreshMe: ()
             <strong>{planTitle(me)}.</strong> {status.text}
           </p>
         </div>
-        {actions.primary === "upgrade" && <Button variant="primary" onClick={browse}>{me.plan.source === "trial" ? "Choose a plan" : "See plans"}</Button>}
+        {actions.primary === "upgrade" && <Button variant="primary" onClick={browse}>{me.plan.source === "trial" && me.billingOpen ? "Choose a plan" : "See plans"}</Button>}
         {actions.primary === "fix_payment" && <Button variant="primary" loading={busy === "manage"} onClick={() => void manage()}>Update payment method</Button>}
         {actions.changePlan && <Button onClick={browse}>Change plan</Button>}
       </div>
