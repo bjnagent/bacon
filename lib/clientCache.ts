@@ -20,7 +20,13 @@ export async function cachedJson<T = Record<string, unknown>>(url: string, ttlMs
   const p = (async () => {
     try {
       const res = await fetch(url);
-      const data = await res.json();
+      // A crash answers in plain text. That is our fault, not the reader's
+      // connection, so it comes back as an error body; only a request that never
+      // got through throws.
+      const data = await res.json().catch((err) => {
+        if (res.ok) throw err;
+        return { error: "Something went wrong on our side. Try again." };
+      });
       if (res.ok && epoch === startEpoch) store.set(url, { t: Date.now(), data });
       return data as T;
     } finally {
