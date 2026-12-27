@@ -19,6 +19,7 @@ const stripe = vi.hoisted(() => ({
   retrieveSubscription: vi.fn(),
   listSubscriptions: vi.fn(),
   cancelSubscription: vi.fn(),
+  createCustomer: vi.fn(),
   retrievePrice: vi.fn(),
 }));
 const anthropic = vi.hoisted(() => ({ ask: vi.fn() }));
@@ -56,10 +57,11 @@ const ENV: Record<string, string> = {
   CRON_SECRET: "cron_secret",
 };
 const saved: Record<string, string | undefined> = {};
-const EXTRA = ["STRIPE_AUTOMATIC_TAX", "REVENUECAT_ACCEPT_SANDBOX", "ADMIN_EMAILS"];
+const EXTRA = ["STRIPE_AUTOMATIC_TAX", "REVENUECAT_SANDBOX_USERS", "ADMIN_EMAILS"];
 
 let db: FakeDb;
 let deleteUser: ReturnType<typeof vi.fn>;
+let getUserById: ReturnType<typeof vi.fn>;
 let signOut: ReturnType<typeof vi.fn>;
 let deletedCookies: string[];
 let claims: { sub: string; email: string | null } | null;
@@ -73,10 +75,11 @@ beforeEach(() => {
 
   db = new FakeDb([U1, U2, HOUSE]);
   deleteUser = vi.fn(async () => ({ error: null }));
+  getUserById = vi.fn(async () => ({ error: null }));
   signOut = vi.fn(async () => ({ error: null }));
   deletedCookies = [];
   claims = { sub: U1, email: "a@x.test" };
-  h.admin = Object.assign(db, { auth: { admin: { deleteUser } }, rpc: async () => ({ data: [], error: null }) });
+  h.admin = Object.assign(db, { auth: { admin: { deleteUser, getUserById } }, rpc: async () => ({ data: [], error: null }) });
   h.user = {
     from: (t: string) => db.from(t),
     auth: {
@@ -185,6 +188,17 @@ describe("POST /api/billing/webhook (Stripe)", () => {
     expect(db.sub(U1)).toMatchObject({ plan: "pro", status: "active" });
   });
 
+  it("a run that dies part way leaves the event to be done again", async () => {
+    // A killed function can't undo anything, so the event must not be on record
+    // while it is still being worked on.
+    let onRecord = -1;
+    stripe.retrieveSubscription.mockImplementationOnce(async () => { onRecord = db.rows("billing_events").length; return sub(); });
+    await webhook(signed(event()));
+    expect(onRecord).toBe(0);
+    expect(db.sub(U1)).toMatchObject({ plan: "pro" });
+    expect(db.rows("billing_events")).toHaveLength(1);
+  });
+
   it("500 when the event ledger is missing (schema not applied) — never processes without it", async () => {
     db.failNext.billing_events = { code: "42P01", message: 'relation "billing_events" does not exist' };
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -244,12 +258,19 @@ describe("POST /api/billing/revenuecat", () => {
     expect(await (await post(rcEvent())).json()).toMatchObject({ duplicate: true });
   });
 
-  it("ignores other stores, and sandbox when told to", async () => {
+  it("ignores other stores", async () => {
     expect(await (await post(rcEvent({ store: "PLAY_STORE" }))).json()).toMatchObject({ ignored: "store PLAY_STORE" });
-    process.env.REVENUECAT_ACCEPT_SANDBOX = "0";
-    expect(await (await post(rcEvent({ id: "rc_2", environment: "SANDBOX" }))).json()).toMatchObject({ ignored: "sandbox" });
-    delete process.env.REVENUECAT_ACCEPT_SANDBOX;
-    expect(await (await post(rcEvent({ id: "rc_3", environment: "SANDBOX" }))).json()).toMatchObject({ applied: true });
+  });
+
+  it("a test purchase unlocks a plan only for the accounts listed for testing", async () => {
+    const sandbox = (id: string, o: Record<string, unknown> = {}) => post(rcEvent({ id, environment: "SANDBOX", ...o })).then((r) => r.json());
+    expect(await sandbox("rc_1")).toMatchObject({ ignored: "sandbox" });
+    process.env.REVENUECAT_SANDBOX_USERS = `${U2}, ${U1.toUpperCase()}`;
+    expect(await sandbox("rc_2")).toMatchObject({ applied: true });
+    // Moving a test purchase to another account needs that account to be listed.
+    process.env.REVENUECAT_SANDBOX_USERS = U1;
+    expect(await sandbox("rc_3", { type: "TRANSFER", transferred_from: [U1], transferred_to: [U2] })).toMatchObject({ ignored: "sandbox" });
+    expect(db.sub(U2)).toBeUndefined();
   });
 
   it("a lapsing App Store plan falls back to a live Stripe subscription", async () => {
@@ -264,7 +285,11 @@ describe("POST /api/billing/revenuecat", () => {
 describe("POST /api/billing/checkout", () => {
   const post = (body: unknown) => checkout(json("/api/billing/checkout", body));
   const params = () => stripe.createCheckoutSession.mock.calls[0][0] as Record<string, unknown>;
-  beforeEach(() => { stripe.createCheckoutSession.mockResolvedValue({ id: "cs_1", url: "https://checkout.stripe.test/cs_1" }); });
+  beforeEach(() => {
+    stripe.createCheckoutSession.mockResolvedValue({ id: "cs_1", url: "https://checkout.stripe.test/cs_1" });
+    stripe.createCustomer.mockResolvedValue({ id: "cus_new" });
+    stripe.listSubscriptions.mockResolvedValue({ data: [] });
+  });
 
   it("401 signed out; 400 on a bad plan, interval or body", async () => {
     claims = null;
@@ -298,8 +323,38 @@ describe("POST /api/billing/checkout", () => {
       allow_promotion_codes: true,
       metadata: { user_id: U1, plan: "pro", interval: "year" },
       subscription_data: { metadata: { user_id: U1, plan: "pro" } },
-      customer_email: "a@x.test",
+      customer: "cus_new",
     });
+  });
+
+  it("makes one Stripe customer per account and remembers it before anyone pays", async () => {
+    await post({ plan: "pro", interval: "month" });
+    expect(stripe.createCustomer).toHaveBeenCalledWith({ email: "a@x.test", metadata: { user_id: U1 } }, { idempotencyKey: `customer-${U1}` });
+    expect(db.sub(U1)).toEqual({ user_id: U1, stripe_customer_id: "cus_new" });
+    await post({ plan: "desk", interval: "month" });
+    expect(stripe.createCustomer).toHaveBeenCalledTimes(1);
+    expect(stripe.createCheckoutSession.mock.calls[1][0]).toMatchObject({ customer: "cus_new" });
+  });
+
+  it("the same choice in two tabs opens one checkout; another choice opens its own", async () => {
+    await post({ plan: "pro", interval: "month" });
+    await post({ plan: "pro", interval: "month" });
+    await post({ plan: "desk", interval: "month" });
+    const keys = stripe.createCheckoutSession.mock.calls.map((c) => c[1].idempotencyKey);
+    expect(keys[0]).toContain(U1);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("asks Stripe before selling a second plan: one our row doesn't show yet goes to the portal", async () => {
+    stripe.createPortalSession.mockResolvedValue({ id: "bps_1", url: "https://billing.stripe.test/p" });
+    for (const status of ["active", "unpaid", "paused"]) {
+      db.tables.subscriptions = [{ user_id: U1, stripe_customer_id: "cus_1" }];
+      stripe.listSubscriptions.mockResolvedValue({ data: [sub({ id: "sub_0", status: "canceled" }), sub({ status })] });
+      stripe.retrieveSubscription.mockResolvedValue(sub({ status }));
+      expect(await (await post({ plan: "desk", interval: "month" })).json()).toEqual({ url: "https://billing.stripe.test/p" });
+    }
+    expect(stripe.createCheckoutSession).not.toHaveBeenCalled();
   });
 
   it("409 inside the iOS app — purchases there must go through the App Store", async () => {
@@ -320,7 +375,6 @@ describe("POST /api/billing/checkout", () => {
     db.rows("subscriptions").push(liveRow({ status: "canceled" }));
     await post({ plan: "desk", interval: "month" });
     expect(params()).toMatchObject({ customer: "cus_1" });
-    expect(params().customer_email).toBeUndefined();
   });
 
   it("reuses a Stripe customer kept while another channel owned the row", async () => {
@@ -376,6 +430,33 @@ describe("POST /api/billing/checkout", () => {
     stripe.createCheckoutSession.mockClear();
     await post({ plan: "desk", interval: "month" });
     expect((params().subscription_data as Record<string, unknown>).trial_end).toBeUndefined();
+  });
+
+  it("a comp on a higher plan, or one about to end, also puts billing off", async () => {
+    const trialEnd = () => (params().subscription_data as Record<string, number>).trial_end;
+    const ends = future(60);
+    db.rows("subscriptions").push(liveRow({ provider: "manual", plan: "desk", provider_customer_id: null, provider_subscription_id: null, current_period_end: ends }));
+    await post({ plan: "pro", interval: "month" });
+    expect(trialEnd()).toBe(Math.floor(Date.parse(ends) / 1000));
+    // Stripe won't start billing less than two days out, so the last days are on us.
+    stripe.createCheckoutSession.mockClear();
+    db.sub(U1)!.current_period_end = future(1);
+    await post({ plan: "pro", interval: "month" });
+    expect(trialEnd() * 1000).toBeGreaterThan(Date.now() + 2 * DAY);
+    expect(trialEnd() * 1000).toBeLessThan(Date.now() + 2.2 * DAY);
+  });
+
+  it("starts nothing when it can't tell what the account already pays for", async () => {
+    db.rows("subscriptions").push(liveRow());
+    db.failNext.subscriptions = { code: "57014", message: "timeout" };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await post({ plan: "pro", interval: "month" });
+    err.mockRestore();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "billing_error" });
+    expect(stripe.createCustomer).not.toHaveBeenCalled();
+    expect(stripe.createCheckoutSession).not.toHaveBeenCalled();
+    expect(db.sub(U1)).toMatchObject({ provider_customer_id: "cus_1" });
   });
 
   it("502 with a readable message when Stripe fails", async () => {
@@ -438,7 +519,7 @@ describe("DELETE /api/account", () => {
     const res = await del({ confirm: "DELETE" });
     info.mockRestore();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, appStore: false });
+    expect(await res.json()).toEqual({ ok: true, appStore: false, stillBilled: false });
     expect(stripe.cancelSubscription.mock.calls.map((c) => c[0]).sort()).toEqual(["sub_1", "sub_2"]);
     expect(deleteUser).toHaveBeenCalledWith(U1);
     expect(signOut).toHaveBeenCalled();
@@ -450,11 +531,11 @@ describe("DELETE /api/account", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const res = await del({ confirm: "DELETE" });
     info.mockRestore();
-    expect(await res.json()).toEqual({ ok: true, appStore: true });
+    expect(await res.json()).toEqual({ ok: true, appStore: true, stillBilled: false });
     expect(stripe.listSubscriptions).not.toHaveBeenCalled();
   });
 
-  it("still deletes when Stripe is down (best effort, logged for manual follow-up)", async () => {
+  it("still deletes when Stripe is down, and says the subscription is still open", async () => {
     db.rows("subscriptions").push(liveRow());
     stripe.listSubscriptions.mockRejectedValue(new Error("Couldn't reach Stripe"));
     stripe.cancelSubscription.mockRejectedValue(new Error("Couldn't reach Stripe"));
@@ -464,11 +545,14 @@ describe("DELETE /api/account", () => {
     const logged = err.mock.calls.map((c) => String(c[0])).join("\n");
     err.mockRestore(); info.mockRestore();
     expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, stillBilled: true });
     expect(deleteUser).toHaveBeenCalled();
     expect(logged).toMatch(/MANUAL ACTION.*sub_1/);
   });
 
-  it("500 — and still signed in — when the deletion itself fails", async () => {
+  it("500 — still signed in, still on their plan — when the deletion itself fails", async () => {
+    db.rows("subscriptions").push(liveRow());
+    stripe.listSubscriptions.mockResolvedValue({ data: [sub()] });
     deleteUser.mockResolvedValueOnce({ error: { message: "db down" } });
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await del({ confirm: "DELETE" });
@@ -476,6 +560,49 @@ describe("DELETE /api/account", () => {
     expect(res.status).toBe(500);
     expect(signOut).not.toHaveBeenCalled();
     expect(deletedCookies).toHaveLength(0);
+    expect(stripe.cancelSubscription).not.toHaveBeenCalled();
+  });
+
+  it("finishes the job when the deletion went through but its answer was lost", async () => {
+    db.rows("subscriptions").push(liveRow());
+    stripe.listSubscriptions.mockResolvedValue({ data: [sub()] });
+    deleteUser.mockResolvedValueOnce({ error: { status: 504, message: "upstream timeout" } });
+    getUserById.mockResolvedValueOnce({ error: { status: 404, message: "User not found" } });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await del({ confirm: "DELETE" });
+    info.mockRestore();
+    expect(await res.json()).toEqual({ ok: true, appStore: false, stillBilled: false });
+    expect(stripe.cancelSubscription).toHaveBeenCalledWith("sub_1");
+    expect(signOut).toHaveBeenCalled();
+  });
+
+  it("doesn't warn about a subscription that Stripe says is over, even if our row lags behind", async () => {
+    db.rows("subscriptions").push(liveRow());
+    stripe.listSubscriptions.mockResolvedValue({ data: [sub({ status: "canceled" })] });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await del({ confirm: "DELETE" });
+    info.mockRestore();
+    expect(await res.json()).toMatchObject({ ok: true, stillBilled: false });
+    expect(stripe.cancelSubscription).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when it can't tell whether there is a subscription to cancel", async () => {
+    db.failNext.subscriptions = { code: "57014", message: "timeout" };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await del({ confirm: "DELETE" });
+    err.mockRestore();
+    expect(res.status).toBe(503);
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("without Stripe keys, a subscription that can't be read doesn't block deletion", async () => {
+    delete process.env.STRIPE_SECRET_KEY;
+    db.failNext.subscriptions = { code: "42P01", message: "no such table" };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await del({ confirm: "DELETE" });
+    warn.mockRestore(); info.mockRestore();
+    expect(await res.json()).toEqual({ ok: true, appStore: false, stillBilled: false });
   });
 
   it("401 signed out", async () => {

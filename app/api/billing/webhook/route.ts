@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { claimEvent, processStripeEvent, releaseEvent, STRIPE_EVENTS } from "@/lib/billing";
-import { retrieveSubscription, verifyStripeSignature, type StripeEvent } from "@/lib/stripe";
+import { claimEvent, eventDone, findLiveStripeSubscription, processStripeEvent, STRIPE_EVENTS } from "@/lib/billing";
+import { cancelSubscription, retrieveSubscription, verifyStripeSignature, type StripeEvent } from "@/lib/stripe";
 
 // Stripe webhook. Point a Stripe webhook endpoint at /api/billing/webhook with
 // these events: checkout.session.completed, customer.subscription.created,
@@ -12,9 +12,12 @@ import { retrieveSubscription, verifyStripeSignature, type StripeEvent } from "@
 //   400 — signature invalid / body unreadable. Stripe will retry, and it will
 //         keep failing until the secret is right, which is what we want to see.
 //   200 — processed, a duplicate, or an event we deliberately don't act on.
-//   500 — processing failed. The event's ledger row is released first so
-//         Stripe's retry (with backoff, for up to three days) is processed.
+//   500 — processing failed. Stripe retries (with backoff, for up to three days).
 //   503 — billing isn't configured on this deployment.
+//
+// An event goes in the ledger only once it has been processed, so a run that is
+// cut short is done again on the retry. Doing one twice is harmless: each run
+// reads the subscription from Stripe afresh.
 //
 // The body is read RAW (req.text()) — the signature covers the exact bytes.
 
@@ -51,21 +54,23 @@ export async function POST(req: Request) {
 
   const db = createAdminClient();
   try {
-    if ((await claimEvent(db, event.id, "stripe", event.type)) === "duplicate") {
-      return NextResponse.json({ ok: true, duplicate: true });
-    }
+    if (await eventDone(db, event.id)) return NextResponse.json({ ok: true, duplicate: true });
   } catch (e) {
-    console.error(`[billing] stripe ${event.id}: couldn't record the event — ${(e as Error).message}`);
+    console.error(`[billing] stripe ${event.id}: couldn't read the ledger — ${(e as Error).message}`);
     return NextResponse.json({ error: "Event ledger unavailable" }, { status: 500 });
   }
 
   try {
-    const res = await processStripeEvent(db, event, { retrieveSubscription: (id) => retrieveSubscription(id) });
+    const res = await processStripeEvent(db, event, {
+      retrieveSubscription: (id) => retrieveSubscription(id),
+      cancelSubscription: (id) => cancelSubscription(id),
+      findLiveStripeSubscription,
+    });
+    await claimEvent(db, event.id, "stripe", event.type);
     const o = res.outcome;
     console.info(`[billing] stripe ${event.type} ${event.id}: ${o ? `${o.applied ? "applied" : "skipped"} for ${o.userId} — ${o.reason}` : res.note ?? "no-op"}`);
     return NextResponse.json({ ok: true, handled: res.handled, applied: o?.applied ?? false });
   } catch (e) {
-    await releaseEvent(db, event.id);
     console.error(`[billing] stripe ${event.type} ${event.id} failed: ${(e as Error).message}`);
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }

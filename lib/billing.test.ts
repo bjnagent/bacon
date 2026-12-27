@@ -237,6 +237,18 @@ describe("decideWrite — provider precedence", () => {
     expect(decideWrite(row, state({ provider_subscription_id: "sub_old" }), NOW).apply).toBe(true);
   });
 
+  it("two live Stripe subscriptions: the better plan stays, whichever spoke last", () => {
+    const desk = live({ plan: "desk", provider_subscription_id: "sub_desk" });
+    expect(decideWrite(desk, state({ plan: "pro", provider_subscription_id: "sub_pro" }), NOW).apply).toBe(false);
+    expect(decideWrite(live({ provider_subscription_id: "sub_pro" }), state({ plan: "desk", provider_subscription_id: "sub_desk" }), NOW).apply).toBe(true);
+  });
+
+  it("a comp ends on its date: a plan they pay for takes over, even a lower one", () => {
+    const comp = live({ provider: "manual", plan: "desk", current_period_end: new Date(NOW.getTime() - 60_000).toISOString() });
+    expect(decideWrite(comp, state({ plan: "pro" }), NOW).apply).toBe(true);
+    expect(decideWrite(comp, state({ status: "canceled" }), NOW).apply).toBe(false);
+  });
+
   it("Stripe never downgrades a live App Store plan", () => {
     const appStore = live({ provider: "app_store", plan: "pro" });
     expect(decideWrite(appStore, state({ status: "canceled" }), NOW)).toMatchObject({ apply: false });
@@ -435,6 +447,8 @@ describe("event ledger", () => {
 describe("processStripeEvent", () => {
   const deps = (subs: Record<string, StripeSubscription>) => ({
     env: ENV, now: NOW,
+    cancelSubscription: vi.fn(async () => {}),
+    findLiveStripeSubscription: vi.fn(async (): Promise<StripeSubscription | null> => Object.values(subs).find((s) => s.status === "active") ?? null),
     retrieveSubscription: vi.fn(async (id: string) => {
       if (!subs[id]) throw new Error(`no such subscription ${id}`);
       return subs[id];
@@ -564,8 +578,41 @@ describe("processStripeEvent", () => {
     const db = new FakeDb();
     db.users.delete(U1);
     const sub = stripeSub({ status: "canceled" });
-    const res = await processStripeEvent(db.asClient(), evt("customer.subscription.deleted", sub), deps({ sub_1: sub }));
+    const d = deps({ sub_1: sub });
+    const res = await processStripeEvent(db.asClient(), evt("customer.subscription.deleted", sub), d);
     expect(res.outcome).toMatchObject({ applied: false, reason: "account no longer exists" });
+    expect(d.cancelSubscription).not.toHaveBeenCalled();
+  });
+
+  it("a payment finished after the account was deleted is cancelled, and logged for a refund", async () => {
+    const db = new FakeDb();
+    db.users.delete(U1);
+    const sub = stripeSub();
+    const d = deps({ sub_1: sub });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await processStripeEvent(db.asClient(), evt("checkout.session.completed", { id: "cs", mode: "subscription", client_reference_id: U1, subscription: "sub_1" }), d);
+    const logged = err.mock.calls.join("\n");
+    err.mockRestore();
+    expect(d.cancelSubscription).toHaveBeenCalledWith("sub_1");
+    expect(logged).toMatch(/MANUAL ACTION: refund.*cus_1/);
+  });
+
+  it("never cancels because the database failed: only when the account is gone", async () => {
+    const db = new FakeDb();
+    const sub = stripeSub();
+    const d = deps({ sub_1: sub });
+    db.failNext.subscriptions = { code: "57014", message: "timeout" };
+    await expect(processStripeEvent(db.asClient(), evt("customer.subscription.updated", sub), d)).rejects.toThrow(/57014/);
+    expect(d.cancelSubscription).not.toHaveBeenCalled();
+  });
+
+  it("when one of two subscriptions ends, the one still paid for is shown", async () => {
+    const db = new FakeDb();
+    db.rows("subscriptions").push({ user_id: U1, ...state({ plan: "desk", provider_subscription_id: "sub_desk" }), stripe_customer_id: "cus_1" });
+    const ended = stripeSub({ id: "sub_desk", price: "price_desk_m", status: "canceled" });
+    const res = await processStripeEvent(db.asClient(), evt("customer.subscription.deleted", ended), deps({ sub_desk: ended, sub_pro: stripeSub({ id: "sub_pro" }) }));
+    expect(res.outcome?.applied).toBe(true);
+    expect(db.sub(U1)).toMatchObject({ plan: "pro", status: "active", provider_subscription_id: "sub_pro" });
   });
 
   it("a live subscription on an unknown price links the customer but writes no plan", async () => {

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/safeNext";
+import { openedLinkRecently } from "./recentLink";
 import {
   friendlyAuthError, parseIntent, validateAuth, validateNewPassword,
   type AuthState,
@@ -93,6 +94,7 @@ export async function updatePasswordAction(_prev: ResetState, formData: FormData
   const sb = await createClient();
   const { data } = await sb.auth.getClaims();
   if (!data?.claims?.sub) return { message: "Your reset link has expired. Request a new one from the sign-in page." };
+  if (!openedLinkRecently(data.claims)) return { message: "Your reset link has expired. Go to Account, then Change password, to get a new one." };
 
   const { error } = await sb.auth.updateUser({ password });
   if (error) {
