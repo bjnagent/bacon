@@ -492,11 +492,23 @@ describe("GET /api/cron/watch", () => {
     expect(m.gradeCalls).not.toHaveBeenCalled();
   });
 
-  it("grades every account's calls, even when nobody is watched", async () => {
-    db.tables.settings = [];
+  it("grades every account's calls and checks the shared brief, even when nobody asked to be alerted", async () => {
+    db.tables.settings = [settings(HOUSE, { watch_enabled: false })];
     const body = await (await run(watch)).json();
     expect(m.gradeCalls).toHaveBeenCalledTimes(1);
-    expect(body).toMatchObject({ ok: true, watched: 0, graded: 3, finalized: 1, forecastsGraded: 2 });
+    expect(body).toMatchObject({ ok: true, watched: 1, alerts: 1, pushed: 0, graded: 3, finalized: 1, forecastsGraded: 2 });
+    expect(db.rows("daily_briefs").find((b) => b.user_id === HOUSE)?.kill_alert).toMatchObject({ items: [{ ticker: "CCJ" }] });
+    expect(m.sendKillAlertEmail).not.toHaveBeenCalled();
+  });
+
+  it("settles a price condition from the closes, without asking the model", async () => {
+    db.tables.settings = [settings(PRO)];
+    db.tables.daily_briefs = [{ ...brief(PRO), items: [{ name: "Cameco", ticker: "CCJ", thesis: "t", checks: "Confirm: x · Kill: CCJ closes below $45" }] }];
+    const bar = (back: number, close: number) => ({ date: ago(back * DAY).slice(0, 10), close });
+    m.getCachedSeriesMany.mockResolvedValue(new Map([["CCJ", { ticker: "CCJ", bars: [bar(0, 44.1), bar(1, 46), bar(2, 50)] }]]));
+    expect(await (await run(watch)).json()).toMatchObject({ watched: 1, alerts: 1, pushed: 1 });
+    expect(m.askCheap).not.toHaveBeenCalled();
+    expect(JSON.stringify(db.rows("daily_briefs")[0].kill_alert)).toContain("Cameco closed at $44.10");
   });
 
   it("watches only kill_watch plans (and the house), and pushes a new kill to /track-record", async () => {
@@ -675,7 +687,7 @@ describe("GET /api/cron/watch", () => {
 
   it("reaches a member past the first thousand who switched it on", async () => {
     db.tables.settings = [...strangers(1_200), settings(PRO)];
-    expect(await (await run(watch)).json()).toMatchObject({ watched: 1 });
+    expect(await (await run(watch)).json()).toMatchObject({ watched: 2 });   // and the house, always
   });
 
   it("prunes the billing-event ledger past its retention", async () => {

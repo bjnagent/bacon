@@ -8,12 +8,15 @@ import { killWatchPrompt } from "@/lib/prompts";
 import { parseKillWatch } from "@/lib/parsers";
 import { gradeCalls } from "@/lib/calls";
 import { gradeForecasts } from "@/lib/forecastRecord";
+import type { DailySeries } from "@/lib/market";
+import { getCachedSeriesMany } from "@/lib/priceCache";
 import { sendKillAlertEmail, emailEnabled } from "@/lib/email";
 import { withGradedSymbol } from "@/lib/gradedSymbol";
 import { notifyUser } from "@/lib/push";
 import { alertOn } from "@/lib/standing";
 import { allSettings, emailFor, entitled, hasFeature, houseUserId, killPushMessage, loadCronAccounts, mapPool, within, type CronAccount } from "../_lib/accounts";
 import { brokenIdeas, ideaLabel, ideasToWatch, type OpenCall, type WatchedBrief } from "../_lib/killWatch";
+import { checkCloses, symbolsIn } from "../_lib/priceKill";
 
 export const maxDuration = 300;
 
@@ -84,8 +87,11 @@ export async function GET(req: Request) {
     await admin.from("billing_events").delete().lt("received_at", billingCutoff);
   } catch { /* table may not exist yet */ }
 
-  const { rows: optedIn, error: settingsErr } = await allSettings<WatchSettings>(admin, "watch");
+  const { rows: chose, error: settingsErr } = await allSettings<WatchSettings>(admin, "watch");
   if (settingsErr) swallowed("watch: settings", settingsErr);
+  // The shared brief is every free member's, so its ideas are checked whatever
+  // the house account's own switches say. With them off, nobody is messaged.
+  const optedIn = !house || chose.some((u) => u.user_id === house) ? chose : [...chose, { user_id: house, brief_email_enabled: false, push_enabled: false }];
   if (!optedIn.length) return NextResponse.json({ ok: true, watched: 0, alerts: 0, pruned, forecastsGraded, ...grading });
 
   const { accounts, via } = await loadCronAccounts(admin, optedIn.map((u) => u.user_id));
@@ -121,7 +127,11 @@ export async function GET(req: Request) {
       const ideas = ideasToWatch(briefs, open.data ?? []);
       if (!ideas.length) return none;
 
-      const listing = ideas.map((o, i) => `${i + 1}. ${o.name} (${o.ticker || "—"}) — flagged ${o.brief.brief_date} — thesis: ${o.thesis} — ${o.checks}`).join("\n");
+      // A level is a question about a number we hold. Only the rest is asked.
+      const symbols = symbolsIn(ideas);
+      const series = symbols.length ? await getCachedSeriesMany(admin, symbols).catch((e) => { swallowed(`watch: prices ${u.user_id}`, e); return new Map<string, DailySeries>(); }) : new Map<string, DailySeries>();
+      const closes = checkCloses(ideas, series), asked = closes.ask.map((q) => q.idea);
+      const listing = closes.ask.map(({ idea: o, known }, i) => `${i + 1}. ${o.name} (${o.ticker || "—"}) — flagged ${o.brief.brief_date} — thesis: ${o.thesis} — ${o.checks}${known}`).join("\n");
       // askCheap, not ask. This is the same shape of job as sweep:track — read
       // current public information about a named position and report whether a
       // stated condition has triggered — and that runs on Gemini for $0.0006.
@@ -129,7 +139,7 @@ export async function GET(req: Request) {
       // more, and had quietly become 35% of the entire bill on 7 calls a week.
       // askCheap keeps the quality floor: a short or degenerate reply falls
       // through to Claude, now on the bulk model rather than the frontier one.
-      const text = await within(REPLY_MS, askCheap(
+      const text = !asked.length ? "" : await within(REPLY_MS, askCheap(
         killWatchPrompt("the dates given"),
         [{ role: "user", content: `Opportunities & their kill conditions:\n${listing}\n\nCheck whether any kill condition has triggered.` }],
         // Governs the Claude fallback only — askGemini takes no search cap. 2,
@@ -138,8 +148,9 @@ export async function GET(req: Request) {
         { route: "watch", userId: u.user_id },
       ));
       const { items: answers, note } = parseKillWatch(text);
-      const found = brokenIdeas(answers, ideas).map(({ idea, why }) => ({ idea, alert: { ticker: ideaLabel(idea), name: idea.name, why } }));
-      if (found.length < answers.length) swallowed(`watch: ${answers.length - found.length} answer(s) not used ${u.user_id}`, answers.map((a) => a.ticker).join(", "));
+      const said = brokenIdeas(answers, asked);
+      if (said.length < answers.length) swallowed(`watch: ${answers.length - said.length} answer(s) not used ${u.user_id}`, answers.map((a) => a.ticker).join(", "));
+      const found = [...closes.broken, ...said].map(({ idea, why }) => ({ idea, alert: { ticker: ideaLabel(idea), name: idea.name, why } }));
 
       // Each alert goes on the brief that carried the idea. The latest brief's is
       // written or cleared every night, so stale triggers don't linger; an older
