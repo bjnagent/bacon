@@ -18,8 +18,9 @@ export const maxDuration = 300;
 // POST: a web-search-grounded qualitative outlook for one property market,
 // seeded with the REAL index stats (the only numbers the model may assert).
 // Streams; the parsed result is persisted per user+market after the last chunk.
-// Metered (one "update") and needs the property feature; the unit is refunded
-// when the stream fails or yields nothing usable.
+// Metered (one "deep": it costs what a pressure test does) and needs the
+// property feature. The member types nothing here, so a reply that fails, stops
+// short or can't be read is never their doing and always refunded.
 export async function POST(req: Request) {
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
   const pulseCtx = pulse ? `\n\nCOMMUNITY PULSE (live X via Grok — weigh in SENTIMENT; noisy, contrarian at extremes):\n${pulse.text}` : "";
   const calCtx = calibration ? `\n\nYOUR CALIBRATION (from your graded past calls — correct for these biases in the VERDICT):\n${calibration}` : "";
   return textStreamResponse(
-    askStream(propertyOutlookPrompt(market.label, statsLine), [{ role: "user", content: `Write the current deep view for ${market.label} — policy, rates, supply, district development & major projects, sentiment, rentals, 12-mo scenarios, 5/10-yr long run, the rent-vs-mortgage carry math, and your verdict.${pulseCtx}${calCtx}${instrumentMemo}` }], true, 1800, 6, { route: "property", userId: user.id }),
+    askStream(propertyOutlookPrompt(market.label, statsLine), [{ role: "user", content: `Write the current deep view for ${market.label} — policy, rates, supply, district development & major projects, sentiment, rentals, 12-mo scenarios, 5/10-yr long run, the rent-vs-mortgage carry math, and your verdict.${pulseCtx}${calCtx}${instrumentMemo}` }], true, 1800, 6, { route: "property", userId: user.id }, undefined, { whole: true }),
     async (full, ok) => {
       // Don't persist (or charge for) a truncated or unparseable outlook.
       if (!ok) { await g.refund(); return; }

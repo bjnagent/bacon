@@ -22,6 +22,8 @@ describe("plan catalog", () => {
   });
 
   it("gates every route on a meter the catalog defines", () => {
+    // An outlook is a Sonnet call with six searches, the cost of a pressure test.
+    expect(ROUTE_GATES["property-outlook"].meter).toBe("deep");
     for (const g of Object.values(ROUTE_GATES)) {
       expect(PLANS.desk.limits[g.meter]).toBeGreaterThan(0);
       if (g.feature) expect(planHas("desk", g.feature)).toBe(true);

@@ -165,7 +165,7 @@ export const ROUTE_GATES: Record<string, { meter: Meter; feature?: Feature }> = 
   scout: { meter: "update", feature: "personal_brief" },
   news: { meter: "update" },
   "track-update": { meter: "update" },
-  "property-outlook": { meter: "update", feature: "property" },
+  "property-outlook": { meter: "deep", feature: "property" },
 };
 
 export function isPlanId(v: unknown): v is PlanId {
@@ -226,10 +226,10 @@ export const UNIT_COST_USD: Record<Meter, number> = {
   // $0.01 a call on every model and is now about half of each user-initiated
   // cost, so these move with the search caps more than with the model.
   analysis: 0.12,  // Sonnet 5.5 + up to 6 searches; ledger repriced to 5.5: 0.085 (n=2)
-  deep: 0.11,      // debate/personas/redteam/chain; ledger debate repriced: 0.096 (n=2)
+  deep: 0.11,      // debate/personas/redteam/chain/property outlook; ledger debate repriced: 0.096 (n=2)
   chat: 0.05,      // Sonnet 5.5 streaming turn with ≤5 searches; ledger repriced: 0.046 (n=1)
   sweep: 0.04,     // on-demand brief on Haiku 5.5 with up to 6 searches; nightly brief call 0.012, p90 0.025
-  update: 0.01,    // scout/news/track refresh on the cheap tier (0.0007–0.0036), Haiku 5.5 fallback
+  update: 0.01,    // scout/news/track refresh/brief review on the cheap tier (0.0007–0.0036), Haiku 5.5 fallback
 };
 
 /**

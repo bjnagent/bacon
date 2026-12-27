@@ -23,15 +23,16 @@ const listJoin = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0,
 export const METERS = Object.keys(METER_LABEL) as Meter[];
 
 // Which tools draw down the "pressure test" meter, straight from the gate map.
+// The property outlook does too, but isn't run on an idea.
 const DEEP_TOOLS = Object.values(ROUTE_GATES)
-  .filter((g) => g.meter === "deep" && g.feature)
+  .filter((g) => g.meter === "deep" && g.feature && g.feature !== "property")
   .map((g) => FEATURE_LABEL[g.feature as Feature]);
 
 // What each meter and feature is, in plain words. Typed against the catalog, so
 // adding one there fails the build here until it has a definition.
 export const METER_HELP: Record<Meter, string> = {
   analysis: "A full look at any one stock, fund, currency or commodity.",
-  deep: `One run of ${listJoin(DEEP_TOOLS)} on an idea.`,
+  deep: `One run of ${listJoin(DEEP_TOOLS)} on an idea, or one property outlook.`,
   chat: "A question you ask Bacon.",
   sweep: "Your brief rewritten when you ask, outside the overnight run.",
   update: "A fresh read on a name, a theme or the headlines.",

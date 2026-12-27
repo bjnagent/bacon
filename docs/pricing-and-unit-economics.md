@@ -12,10 +12,10 @@ targets below.
 | Price | $0 | $19.99/mo · $179.99/yr | $49.99/mo · $449.99/yr |
 | Daily brief | House (shared) | Personal | Personal |
 | Deep dives / mo | 3 | 25 | 80 |
-| Pressure tests / mo (Bull vs Bear, investor takes; Desk adds red team, chain map) | — | 15 | 50 |
+| Pressure tests / mo (Bull vs Bear, investor takes, property outlook; Desk adds red team, chain map) | — | 15 | 50 |
 | Chat messages / mo | 10 | 80 | 250 |
 | On-demand briefs / mo | — | 20 | 40 |
-| Refreshes / mo (tracked-name updates, theme scout, headlines, property outlook) | 3 | 40 | 100 |
+| Refreshes / mo (tracked-name updates, theme scout, headlines, brief review) | 3 | 40 | 100 |
 | Tracked names / themes | 5 / 3 | 30 / 10 | 100 / 25 |
 | Kill watch, push, morning email, property tracker | — | ✓ | ✓ |
 
@@ -25,7 +25,10 @@ trial allowances (`TRIAL_LIMITS`: 8 deep dives, 4 pressure tests, 25 chats,
 
 Allowances reset on the 1st of each month (UTC). Metering is atomic
 (`consume_feature`), happens after request validation and before any paid
-work, and is refunded (`release_feature`) when the work fails. The existing
+work, and is refunded (`release_feature`) when the work fails: always for a
+provider error, a refusal or an empty reply, and at most twice a day for a reply
+that came back cut short or in the wrong shape. A trial is counted apart
+(`trial:*`), so the month's Free allowance is whole when it ends. The existing
 150-call daily cap remains as a burst limiter.
 
 **Advice mode** (BUY/SELL with entry, stop and size) is not for sale: it stays

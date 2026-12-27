@@ -91,7 +91,7 @@ export function planStatus(me: MeState, fmt: DateFmt = {}): { text: string; tone
 /** What each allowance buys, for someone who has never used it. */
 export const METER_PLAIN: Record<Meter, string> = {
   analysis: "A full look at one name, ending in a verdict.",
-  deep: "One tool that argues with an idea, like Bull vs Bear.",
+  deep: "One tool that argues with an idea, like Bull vs Bear, or one property outlook.",
   chat: "Questions you ask Bacon.",
   sweep: "Your brief, rewritten when you ask.",
   update: "A fresh read on a name, a theme or the headlines.",
