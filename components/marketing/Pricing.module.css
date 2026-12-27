@@ -7,7 +7,7 @@
 
 /* Both prices are server-rendered; the switch only flips this attribute. */
 .toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 22px; font-size: 14px; color: var(--text-2); }
-.toggle :global(.ui-seg-btn) { min-height: 40px; }
+.toggle :global(.ui-seg-btn) { min-height: 44px; }
 .intervals[data-interval="month"] :global(.onlyYear),
 .intervals[data-interval="year"] :global(.onlyMonth) { display: none; }
 

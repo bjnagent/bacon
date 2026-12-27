@@ -5,7 +5,7 @@ import s from "./CallTable.module.css";
 
 // The calls as a table: what was said, when, what the price did, what the
 // S&P 500 did over the same days, and the result as a word. Aligned columns
-// where there's room, two lines a call on a phone. Server-safe, so the public
+// where there's room, three lines a call on a phone. Server-safe, so the public
 // page renders it as plain HTML; the Record tab passes `onOpen` and each name
 // becomes a button that covers its row.
 //
@@ -48,19 +48,13 @@ export function CallTable<T extends GradableCall>({ rows, keyOf, today, label, o
               <td role="cell" className={`${s.date} t-num`}>{fmtDay(c.calledAt)}</td>
               <td role="cell" className={s.move}>{c.actualPct != null ? <Move value={c.actualPct} /> : <Unpriced x={x} today={today} />}</td>
               <td role="cell" className={s.bench}>{c.benchPct != null ? <><span className={s.benchLabel} aria-hidden="true">S&amp;P 500 </span><Move value={c.benchPct} /></> : <span className={s.none}>–</span>}</td>
-              <td role="cell" className={s.result} data-outcome={x.outcome}><Result text={resultText(x, today)} /></td>
+              <td role="cell" className={s.result} data-outcome={x.outcome}><span className={s.word}>{resultText(x, today)}</span></td>
             </tr>
           );
         })}
       </tbody>
     </table>
   );
-}
-
-/** "Open until Jan 14": on a phone, beside the market's move, there is only room for "Open". */
-function Result({ text }: { text: string }) {
-  const m = text.match(/^(Open|Repeat) (.+)$/);
-  return <span className={s.word}>{m ? <>{m[1]}<span className={s.until}> {m[2]}</span></> : text}</span>;
 }
 
 /** No price yet: say when it gets one, or that none was found, rather than leave a hole. */
