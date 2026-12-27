@@ -49,12 +49,14 @@ export default function FullAnalysis({ api, name, asset, cls, series, allowance,
   // ---- the four questions ----------------------------------------------------
   const [tool, setTool] = useState<ExtraKey | null>(null);
   const runAsset = meta?.query || asset;
+  // The questions are about the listing the report is on, whatever was typed to find it.
+  const toolAsset = meta?.verified ? meta.symbol : runAsset;
   const tryTool = useCallback((key: ExtraKey) => {
     const t = TOOL_BY_KEY[key];
     if (!meta || phase !== "ready" || !usable || extras[key] || tools[key].loading || tools[key].error) return;
     if (!app.can(t.feature)) return;
-    void runTool(key, meta, runAsset).then(() => void refreshMe());
-  }, [meta, phase, usable, extras, tools, app, runTool, runAsset, refreshMe]);
+    void runTool(key, meta, toolAsset).then(() => void refreshMe());
+  }, [meta, phase, usable, extras, tools, app, runTool, toolAsset, refreshMe]);
   const toggleTool = (key: ExtraKey) => {
     const next = tool === key ? null : key;
     setTool(next);
@@ -144,7 +146,7 @@ export default function FullAnalysis({ api, name, asset, cls, series, allowance,
           open={tool} can={(t) => app.can(t.feature)} ready={done && usable} extras={extras} tools={tools}
           planName={app.me ? PLANS[app.me.plan.plan].name : undefined} left={app.remaining("deep")}
           onToggle={toggleTool}
-          onRun={(k) => { if (meta) void runTool(k, meta, runAsset).then(() => void refreshMe()); }}
+          onRun={(k) => { if (meta) void runTool(k, meta, toolAsset).then(() => void refreshMe()); }}
           onName={(sym) => app.openName(sym)}
         />
       )}

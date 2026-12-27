@@ -48,8 +48,8 @@ export default function ChatSheet({ open, context, onClose }: { open: boolean; c
   const chat = useChat({
     open,
     context,
-    // A finished reply used a unit of the monthly allowance; refresh the count.
-    onReply: () => { if (appRef.current.remaining("chat") != null) void appRef.current.refreshMe(); },
+    // A message is used by a reply, or by stopping one; refresh the count.
+    onSettled: () => { if (appRef.current.remaining("chat") != null) void appRef.current.refreshMe(); },
     onUnsend: (text) => setDraft((d) => (d.trim() ? d : text)),
   });
   const { thread, saved, streaming, error } = chat;
