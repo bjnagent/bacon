@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { candidates, unverified } from "./symbols";
 
-vi.mock("./fundamentals", () => ({
+vi.mock("./fundamentals", async (orig) => ({
+  ...(await orig<typeof import("./fundamentals")>()),
   isKnownTicker: vi.fn(),
   tickerForName: vi.fn(),
 }));
+vi.mock("./worldListings", async (orig) => ({ ...(await orig<typeof import("./worldListings")>()), searchListings: vi.fn() }));
 import { isKnownTicker, tickerForName } from "./fundamentals";
+import { searchListings } from "./worldListings";
 import { resolveSymbol } from "./symbols";
 
 const known = (...list: string[]) => {
@@ -15,8 +18,10 @@ const known = (...list: string[]) => {
 beforeEach(() => {
   vi.mocked(isKnownTicker).mockReset();
   vi.mocked(tickerForName).mockReset();
+  vi.mocked(searchListings).mockReset();
   known();
   vi.mocked(tickerForName).mockResolvedValue(null);
+  vi.mocked(searchListings).mockResolvedValue([]);
 });
 
 describe("candidates", () => {
@@ -63,6 +68,26 @@ describe("resolveSymbol", () => {
   it("keeps the leading symbol in a stored multi-listing string", async () => {
     known("TYOYY", "ADR");
     expect((await resolveSymbol("TYOYY (ADR) / 6976.T (Tokyo)")).symbol).toBe("TYOYY");
+  });
+
+  // OPEN, AIR and S are all listed, and none of them is what was typed. The
+  // report is written about whatever this returns, so a wrong one is a report
+  // on another company.
+  it("reads several words as a name before reading the first one as a ticker", async () => {
+    known("OPEN", "AIR", "S", "DOW");
+    vi.mocked(tickerForName).mockImplementation(async (n: string) => (n === "OPEN TEXT" ? "OTEX" : null));
+    vi.mocked(searchListings).mockResolvedValue([{ symbol: "APD", name: "Air Products and Chemicals" }]);
+    expect(await resolveSymbol("OPEN TEXT")).toEqual({ symbol: "OTEX", how: "name", verified: true });
+    expect(await resolveSymbol("Air Products")).toEqual({ symbol: "APD", how: "name", verified: true });
+    expect(await resolveSymbol("S&P 500")).toEqual({ symbol: "^GSPC", how: "guess", verified: false });
+    expect(await resolveSymbol("Dow Jones")).toEqual({ symbol: "^DJI", how: "guess", verified: false });
+  });
+
+  it("still finds the ticker in front of a remark", async () => {
+    known("NVDA");
+    expect(await resolveSymbol("NVDA bear case")).toEqual({ symbol: "NVDA", how: "symbol", verified: true });
+    vi.mocked(searchListings).mockResolvedValue(null);   // the search is down
+    expect((await resolveSymbol("NVDA bear case")).symbol).toBe("NVDA");
   });
 
   // Everything not on a US exchange has to keep working exactly as before.
