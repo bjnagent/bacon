@@ -132,7 +132,7 @@ export default function RecordScreen({ active }: { active: boolean }) {
           ) : briefs.length ? (
             <BriefHistory briefs={briefs} api={briefApi} results={byDay} />
           ) : !data.migrationNeeded ? (
-            <p className={s.emptyList}>No briefs yet. Each morning&apos;s brief is kept here, with what its ideas did next.</p>
+            <p className={s.emptyList}>No briefs yet. Each day&apos;s brief is kept here, with what its ideas did next.</p>
           ) : null}
         </Section>
         <div className={s.column}>

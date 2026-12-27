@@ -51,7 +51,7 @@ export default function YourNames({ get }: { get: (symbol: string | null) => Pri
         </div>
       ) : (
         <div className={s.empty}>
-          <p>Follow a few companies and they show up here every morning, biggest move first.</p>
+          <p>Follow a few companies and they show up here every day, biggest move first.</p>
           <Button size="sm" variant="tonal" icon={<Plus />} onClick={() => app.navigate(paths.watchlist())}>Add some</Button>
         </div>
       )}

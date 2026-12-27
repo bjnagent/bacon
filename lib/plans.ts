@@ -95,14 +95,14 @@ export const PLANS: Record<PlanId, Plan> = {
   pro: {
     id: "pro",
     name: "Pro",
-    tagline: "Your own overnight research desk.",
+    tagline: "Your own research desk, every day.",
     price: { monthly: 19.99, annual: 179.99 },
     limits: PRO_LIMITS,
     watchlistMax: 30,
     themesMax: 10,
     features: ["house_brief", "personal_brief", "kill_watch", "email_brief", "push_alerts", "debate", "personas", "property"],
     highlights: [
-      "A brief built from your watchlist & themes, every morning",
+      "A brief built from your watchlist & themes, every day",
       `${PRO_LIMITS.analysis} full reports + ${PRO_LIMITS.deep} pressure tests a month`,
       "Bull vs Bear and investor takes",
       "Kill-condition watch with push alerts",
