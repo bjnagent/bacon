@@ -54,11 +54,10 @@ export async function POST(req: Request) {
   const body = await readJson<{ asset?: unknown; assetClass?: unknown; force?: unknown }>(req);
   if (!body) return fail(400, "Bad request", { code: "bad_request" });
   const asset = str(body.asset, 120);
-  const assetClass = str(body.assetClass, 60);
+  const cls = mapClass(str(body.assetClass, 60));
   // `force` is the Refresh button: skip history and the shared cache, run fresh.
   const force = body.force === true;
   if (!asset) return fail(400, "Enter a ticker or company name to analyze.", { code: "bad_request" });
-  const cls = mapClass(assetClass);
 
   // ---- free paths first: nothing past them is spent until they all miss.
   //
@@ -78,11 +77,8 @@ export async function POST(req: Request) {
   // result (Grok's X search, the SEC fan-out).
   const withDeadline = <T,>(p: Promise<T>, ms: number, fallback: T) =>
     Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
-  const isEquity = /equity|stock|etf|fund/i.test(assetClass) || !assetClass;
-  // Fundamentals are company filings — only meaningful for individual stocks
-  // (not ETFs/funds/FX/commodities). `sb` gives the shared DB cache; the signal
-  // lets the 8s deadline cancel a slow SEC fetch.
-  const isStock = /equity|stock/i.test(assetClass) || !assetClass;
+  const isStock = cls === "Equity / Stock";
+  const isEquity = isStock || cls === "ETF / Fund";
 
   // Resolve what the user typed to a symbol that actually exists, BEFORE
   // anything is priced. This is the fix for the bug that produced a Nike
@@ -148,8 +144,10 @@ export async function POST(req: Request) {
   const [macro, ma, fundamentals, pulse] = await Promise.all([
     withDeadline(getMacroSnapshot().catch(orEmpty("analyze: macro snapshot")), 4000, [] as Awaited<ReturnType<typeof getMacroSnapshot>>),
     isEquity ? getMovingAverages(symbol).catch(orNull(`analyze: moving averages ${symbol}`)) : Promise.resolve(null),
+    // Company filings, so only for individual stocks. `sb` gives the shared DB
+    // cache; the signal lets the 8s deadline cancel a slow SEC fetch.
     isStock ? raceAbort((signal) => getFundamentals(symbol, sb, signal), 8000, null) : Promise.resolve(null),
-    raceAbort((signal) => communityPulse([subject], `the asset ${subject}`, signal, { route: "analyze", userId: user.id }), 12_000, null),
+    raceAbort((signal) => communityPulse([resolved.verified ? symbol : asset], `the asset ${subject}`, signal, { route: "analyze", userId: user.id }), 12_000, null),
   ]);
   // Real FRED backdrop — context for the Macro lens, not the asset's own figures.
   const macroCtx = macro.length

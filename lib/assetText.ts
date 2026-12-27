@@ -1,5 +1,5 @@
 /** Openings of a request, matched as phrases: single words such as "your", "is" or "recipe" are in the names of real companies. */
-const REQUEST = /\b(?:ignore|disregard|explain|describe|summari[sz]e|essay|poem|please|(?:write|tell|give|show|make|teach|help) (?:me|us|a|an|my)|(?:what|why|who|when|where|how|should|can|could|would) (?:is|are|was|were|do|does|did|i|we|you))\b/i;
+const REQUEST = /\b(?:ignore|disregard|explain|describe|summari[sz]e|essay|poem|please|(?:write|tell|give|show|make|teach|help) (?:me|us|a|an)|(?:what|why|who|when|where|how|should|can|could|would) (?:is|are|was|were|do|does|did|i|we|you))\b/i;
 /** "First Trust NASDAQ Clean Edge Smart Grid Infrastructure Index Fund" is ten. */
 const MAX_WORDS = 12;
 
