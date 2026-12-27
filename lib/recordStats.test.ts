@@ -77,7 +77,7 @@ describe("recordStats", () => {
       call({ instrument: "CIFR / HUT", actualPct: 80, benchPct: 1, hit: true }),   // void
       call({ instrument: "NVDA" }),                                                // too new
     ]);
-    expect(s).toEqual({ filed: 6, graded: 2, hits: 1, hitRatePct: 50, benchmarked: 2, avgMovePct: 8, avgSpyPct: 3, repeats: 1, voids: 1 });
+    expect(s).toEqual({ filed: 6, graded: 2, hits: 1, hitRatePct: 50, benchmarked: 1, avgMovePct: 10, avgSpyPct: 2, repeats: 1, voids: 1 });
   });
   it("averages both sides over the same calls", () => {
     const s = recordStats([call({ actualPct: 10, benchPct: 4, hit: true }), call({ instrument: "SG HDB", source: "property", actualPct: 90, hit: true })]);

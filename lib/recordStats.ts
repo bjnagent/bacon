@@ -104,7 +104,7 @@ export interface RecordStats {
   graded: number;
   hits: number;
   hitRatePct: number | null;
-  /** The two averages cover the same calls over the same days: the graded ones that have a benchmark. */
+  /** The two averages cover the same calls over the same days: the graded calls to buy that have a benchmark. */
   benchmarked: number;
   avgMovePct: number | null;
   avgSpyPct: number | null;
@@ -116,7 +116,7 @@ export interface RecordStats {
 export function recordStats(calls: FiledCall[]): RecordStats {
   const { counted, repeats, voids } = countedCalls(calls);
   const graded = counted.filter((c) => c.hit != null);
-  const benched = graded.filter((c) => c.actualPct != null && c.benchPct != null);
+  const benched = graded.filter((c) => expectedDirection(c.action) === 1 && c.actualPct != null && c.benchPct != null);
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   const hits = graded.filter((c) => c.hit).length;
   return {

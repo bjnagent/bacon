@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type P
 import s from "./ValueChart.module.css";
 import { chartGeometry, compactUsd, count, fmtDate, fmtDay, nearestIndex, pct, signedUsd0, usd0, type ValuePoint } from "./recordModel";
 
-// $10,000 in every settled call against the same money in the S&P 500: an ink
+// $10,000 in every settled call to buy against the same money in the S&P 500: an ink
 // line, a dashed grey one, and each named at its end. Y is the cumulative gain
 // or loss, not the raw value: the stake grows by $10,000 a call, so raw value is
 // two near-identical staircases and the gap, which is the thing worth seeing,
@@ -50,7 +50,7 @@ export function ValueChart({ points }: { points: ValuePoint[] }) {
   return (
     <div
       ref={box} className={s.plot} style={{ height: HEIGHT }} tabIndex={0} role="group"
-      aria-label="$10,000 in every call against the S&P 500. Left and right arrows read each date."
+      aria-label="$10,000 in every call to buy against the S&P 500. Left and right arrows read each date."
       onKeyDown={onKey} onBlur={() => setActive(null)}
     >
       <svg
@@ -60,7 +60,7 @@ export function ValueChart({ points }: { points: ValuePoint[] }) {
         onPointerCancel={() => setActive(null)}
       >
         <desc id={`${id}-d`}>
-          {`Gain or loss on $10,000 in each of ${count(last.calls, "settled call")} made from ${fmtDate(first.date)} to ${fmtDate(last.date)}: ${signedUsd0(gain)} (${pct((gain / last.invested) * 100)}) on ${usd0(last.invested)}. The same money in the S&P 500 over the same days: ${signedUsd0(market)} (${pct((market / last.invested) * 100)}).`}
+          {`Gain or loss on $10,000 in each of ${count(last.calls, "settled call")} to buy made from ${fmtDate(first.date)} to ${fmtDate(last.date)}: ${signedUsd0(gain)} (${pct((gain / last.invested) * 100)}) on ${usd0(last.invested)}. The same money in the S&P 500 over the same days: ${signedUsd0(market)} (${pct((market / last.invested) * 100)}).`}
         </desc>
         {g.yTicks.map((t) => (
           <g key={t.value}>

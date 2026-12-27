@@ -227,7 +227,7 @@ async function Score() {
       <div><dt>Still open</dt><dd>{open}</dd></div>
       {average && (
         <>
-          <div><dt>Average move since the call</dt><dd>{formatMove(average.calls)}</dd></div>
+          <div><dt>Average move, calls to buy</dt><dd>{formatMove(average.calls)}</dd></div>
           <div><dt>S&amp;P 500, same days</dt><dd>{formatMove(average.market)}</dd></div>
         </>
       )}

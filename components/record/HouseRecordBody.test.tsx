@@ -92,7 +92,16 @@ describe("HouseRecordBody", () => {
   it("compares with the S&P 500 only over calls that have a comparison", () => {
     show(priced);
     // NVDA +21.4 and XOM −3.2 against +6.1 and +2.2; the property call is in neither side.
-    expect(screen.getByText(/The names it called moved/).textContent).toMatch(/moved \+9\.1% on average; the S&P\s500 moved \+4\.2%/);
+    expect(screen.getByText(/The names it said to buy moved/).textContent).toMatch(/moved \+9\.1% on average; the S&P\s500 moved \+4\.2%/);
+  });
+
+  it("reports calls to avoid on their own, so a good one doesn't read as a loss", () => {
+    const avoid = call({ instrument: "TLT", action: "avoid", calledAt: "2026-08-10", actualPct: -8, benchPct: 1, hit: true, settled: true });
+    show([...drawn, avoid]);
+    const said = screen.getByText(/The names it said to buy moved/).textContent!;
+    expect(said).toMatch(/The names it said to buy moved \+1\.7% on average; the S&P\s500 moved \+3\.0% over the same days\./);
+    expect(said).toMatch(/The one name it said to avoid or sell moved \u22128\.0%; the S&P\s500 moved \+1\.0% over the same days\./);
+    expect(screen.getByText(/5 calls, \$50,000 in all/)).toBeTruthy();
   });
 
   it("draws nothing for a handful of calls, whichever way they went", () => {

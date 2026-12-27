@@ -1,5 +1,5 @@
 import { Move } from "@/components/ui/Price";
-import { count, fmtDay, listOf, nextSettleDate, TOO_FEW, type GradableCall, type RecordView } from "./recordModel";
+import { count, fmtDay, listOf, nextSettleDate, TOO_FEW, type Average, type GradableCall, type RecordView } from "./recordModel";
 import s from "./Record.module.css";
 
 // The answer, first, as a sentence. The same words whether the number is good
@@ -24,6 +24,11 @@ export function leftOutText({ repeats, unpriceable, undirected }: RecordView["le
   ].filter(Boolean));
 }
 
+/** "The names it said to buy moved +1.2% on average; the S&P 500 moved +3.0% over the same days." */
+const Moved = ({ said, avg }: { said: string; avg: Average }) => (
+  <>The {avg.count === 1 ? "one name" : "names"} it said to {said} moved <Move value={avg.calls} />{avg.count > 1 && " on average"}; the S&amp;P&nbsp;500 moved <Move value={avg.market} /> over the same days. </>
+);
+
 export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id }: {
   view: RecordView<T>;
   today: string;
@@ -34,7 +39,7 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
   const n = view.right + view.wrong;
   const left = leftOutText(view.leftOut);
   const next = nextSettleDate(view.all, today);
-  const avg = view.average;
+  const only = view.benched[0];
   // While few have settled, how the open ones are doing says more than the score,
   // and it is said as plainly: one early win must not hide seven losses in progress.
   const { priced, right: ahead } = view.soFar;
@@ -67,10 +72,10 @@ export function RecordAnswer<T extends GradableCall>({ view, today, eyebrow, id 
             {n > 1 && <>That&apos;s {Math.round((view.right / n) * 100)}%, and a coin flip gets about half. </>}
             {n > 1 && n < TOO_FEW && <>It&apos;s also too few calls to judge by. </>}
             {n === 1 && <>It went the {view.right ? "right" : "wrong"} way. </>}
-            {avg && (view.benched.length === 1
-              ? <>The price moved <Move value={avg.calls} />; the S&amp;P&nbsp;500 moved <Move value={avg.market} /> over the same days.</>
-              : <>The names it called moved <Move value={avg.calls} /> on average; the S&amp;P&nbsp;500 moved <Move value={avg.market} /> over the same days.</>)}
-            {running && <> Of the {count(priced, "open call", "open calls")}{priced < view.open ? " with a price" : ""}, {ahead || "none"} {ahead > 1 ? "are" : "is"} going the right way so far.</>}
+            {n === 1 && only && <>The price moved <Move value={only.actualPct} />; the S&amp;P&nbsp;500 moved <Move value={only.benchPct} /> over the same days. </>}
+            {n > 1 && view.average && <Moved said="buy" avg={view.average} />}
+            {n > 1 && view.avoided && <Moved said="avoid or sell" avg={view.avoided} />}
+            {running && <>Of the {count(priced, "open call", "open calls")}{priced < view.open ? " with a price" : ""}, {ahead || "none"} {ahead > 1 ? "are" : "is"} going the right way so far.</>}
           </p>
         ) : (
           <p className={s.lede}>
