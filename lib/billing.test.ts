@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
-  claimEvent, decideWrite, invoiceSubscriptionId, isLive, isUuid, mapStripeStatus, planForStripePrice,
+  allStripePricesSet, claimEvent, decideWrite, invoiceSubscriptionId, isLive, isUuid, mapStripeStatus, planForStripePrice,
   processRevenueCatEvent, processStripeEvent, releaseEvent, revenueCatEventToState, revenueCatProducts,
   revenueCatUserId, safeEqual, sanitizeReturnPath, siteOrigin, stripeCustomerOf, stripePriceFor,
   stripeSubscriptionToState, DEFAULT_REVENUECAT_PRODUCTS,
@@ -406,6 +406,14 @@ describe("revenueCatEventToState", () => {
     expect(map(rc({ app_user_id: "$RCAnonymousID:1", original_app_user_id: "$RCAnonymousID:1" })).ok).toBe(false);
     expect(map(rc({ type: "TEST" })).ok).toBe(false);
     expect(map(rc({ type: "NON_RENEWING_PURCHASE" })).ok).toBe(false);
+  });
+});
+
+describe("allStripePricesSet", () => {
+  it("needs a price for every plan and period", () => {
+    expect(allStripePricesSet(ENV)).toBe(true);
+    expect(allStripePricesSet({ ...ENV, STRIPE_PRICE_DESK_YEARLY: "" })).toBe(false);
+    expect(allStripePricesSet({})).toBe(false);
   });
 });
 
