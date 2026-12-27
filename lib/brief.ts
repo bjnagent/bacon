@@ -133,7 +133,7 @@ function moversBlock(title: string, rows: Mover[]): string {
 
 function standingBlock(ideas: StandingIdea[]): string {
   return "LAST BRIEF (ideas the reader has already seen. For each, keep it only if something changed and say what, change the call and say why, or leave it out without mentioning it):\n"
-    + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, in your briefs since ${shortDate(o.firstFlagged)} (${o.run} in a row)${o.since != null && o.asOf ? `; price ${inWords(signedPct(o.since))} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}${o.broken ? `. THE READER WAS TOLD ON ${shortDate(o.broken.date)} THAT THIS HAPPENED: ${o.broken.why} Leave the idea out, or say what happened and why it still holds` : ""}`).join("\n");
+    + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, ${o.run ? `in your briefs since ${shortDate(o.firstFlagged)} (${o.run} in a row)` : `last in your briefs on ${shortDate(o.firstFlagged)}`}${o.since != null && o.asOf ? `; price ${inWords(signedPct(o.since))} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}${o.broken ? `. THE READER WAS TOLD ON ${shortDate(o.broken.date)} THAT THIS HAPPENED, so leave the idea out, or say what happened and why it still holds: ${o.broken.why}` : ""}`).join("\n");
 }
 
 export function buildSignalBundle(b: SignalBundle): string {

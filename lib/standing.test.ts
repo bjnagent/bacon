@@ -31,6 +31,18 @@ describe("standingFrom", () => {
     // jsonb: checked, not trusted.
     for (const odd of [{}, { items: "x" }, { items: [null, { ticker: 4 }] }, "x"]) expect(standingFrom([{ ...latest, kill_alert: odd }], "2026-12-22", prices)[0].broken).toBeNull();
   });
+  it("also lists an idea that had left the brief when the reader was told it is wrong", () => {
+    const told = (at: string) => [brief("2026-12-21", item("EQT", "EQT")), brief("2026-12-18", item("EQT", "EQT"), item("Frontline", "FRO")), { ...brief("2026-12-16", item("Cameco", "CCJ"), item("EQT", "EQT")), kill_alert: { at, items: [{ ticker: "CCJ", name: "Cameco", why: "A restart: Reuters, Dec 21." }, { ticker: "EQT", name: "EQT", why: "x" }] } }];
+    expect(standingFrom(told("2026-12-21T22:00:00Z"), "2026-12-22", prices)).toMatchObject([
+      { name: "EQT", run: 3 },
+      { name: "Cameco", ticker: "CCJ", run: 0, firstFlagged: "2026-12-16", broken: { date: "2026-12-21", why: "A restart: Reuters, Dec 21." } },
+    ]);
+    expect(standingFrom(told("2026-12-01T22:00:00Z"), "2026-12-22", prices)).toHaveLength(1);   // old news by now
+  });
+  it("knows what was said about a brief written earlier today, when it is written again", () => {
+    const today = { ...brief("2026-12-22", item("EQT", "EQT"), item("Nike", "NKE")), kill_alert: { at: "2026-12-22T22:00:00Z", items: [{ ticker: "EQT", name: "EQT", why: "Output rose." }, { ticker: "NKE", name: "Nike", why: "Guidance was cut." }] } };
+    expect(standingFrom([today, ...rows], "2026-12-22", prices).map((o) => [o.ticker, o.run, o.broken?.why])).toEqual([["FRO", 3, undefined], ["EQT", 1, "Output rose."], ["NKE", 0, "Guidance was cut."]]);
+  });
   it("lets ideas lapse when there has been no brief for a fortnight", () => expect(standingFrom(rows, "2027-01-10", prices)).toEqual([]));
   it("is empty for a first brief", () => expect(standingFrom([], "2026-12-22", prices)).toEqual([]));
 });
