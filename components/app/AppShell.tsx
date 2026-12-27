@@ -31,14 +31,15 @@ import type { Feature, Meter } from "@/lib/plans";
 
 // Code-split: only the screen you land on (and Today, the default) is in the
 // first download; the others load when first opened and then stay mounted.
-// Search and chat load on first use — most sessions open neither.
+// Search and chat load on first use — most sessions open neither. They need a
+// fallback of their own, or the first tap blanks the whole app while they load.
 const screenFallback = () => <div className="page" aria-busy="true"><SkeletonCard lines={4} /><SkeletonCard lines={3} /></div>;
 const WatchlistScreen = dynamic(() => import("@/components/screens/WatchlistScreen"), { loading: screenFallback });
 const AnalyzeScreen = dynamic(() => import("@/components/screens/AnalyzeScreen"), { loading: screenFallback });
 const RecordScreen = dynamic(() => import("@/components/screens/RecordScreen"), { loading: screenFallback });
 const AccountScreen = dynamic(() => import("@/components/screens/AccountScreen"), { loading: screenFallback });
-const CommandPalette = dynamic(() => import("@/components/CommandPalette"));
-const ChatSheet = dynamic(() => import("@/components/chat/ChatSheet"));
+const CommandPalette = dynamic(() => import("@/components/CommandPalette"), { loading: () => null });
+const ChatSheet = dynamic(() => import("@/components/chat/ChatSheet"), { loading: () => null });
 
 const TAB_ICON: Record<TabId, React.ComponentType<{ size?: number; strokeWidth?: number }>> = {
   today: Sunrise,
@@ -93,17 +94,14 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   const tab = route.tab;
 
   // ---- navigation -------------------------------------------------------
-  const scrollByTab = useRef<Partial<Record<TabId, number>>>({});
-  const prevTab = useRef<TabId>(tab);
   const navigate = useCallback((path: string, opts?: { replace?: boolean }) => {
-    if (typeof window === "undefined") return;
-    // Noted here, before the caller scrolls or the next screen is drawn.
-    scrollByTab.current[prevTab.current] = window.scrollY;
-    changeUrl(path, opts?.replace);
+    if (typeof window !== "undefined") changeUrl(path, opts?.replace);
   }, []);
 
   // Keep visited tabs mounted; restore each tab's own scroll position.
   const [visited, setVisited] = useState<Set<TabId>>(() => new Set([tab]));
+  const scrollByTab = useRef<Partial<Record<TabId, number>>>({});
+  const prevTab = useRef<TabId>(tab);
   useLayoutEffect(() => {
     if (prevTab.current === tab) return;
     prevTab.current = tab;
@@ -113,7 +111,12 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
 
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 36);
+    const on = () => {
+      setScrolled(window.scrollY > 36);
+      // Between an address change and the next screen being drawn, the page is
+      // moved for the new screen while the old one is still up. Not its place.
+      if (parsePath(window.location.pathname).tab === prevTab.current) scrollByTab.current[prevTab.current] = window.scrollY;
+    };
     on();
     window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
@@ -281,7 +284,8 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
 
   // ---- coming back to the app --------------------------------------------
   // It stays open for days on a phone. Screens refresh themselves on this signal
-  // (useApi, useSeries); the plan and the watchlist are the shell's own.
+  // (useApi, useSeries); the plan and the watchlist are the shell's own. A phone
+  // is often back on screen before it is back online, so both count.
   useEffect(() => onRefreshStale(() => {
     void loadMe(STALE_MS);
     const asked = watchlistRef.current;
@@ -290,7 +294,8 @@ export default function AppShell({ email, isAdmin }: { email: string; isAdmin: b
   useEffect(() => {
     const onShow = () => { if (document.visibilityState === "visible") refreshStale(); };
     document.addEventListener("visibilitychange", onShow);
-    return () => document.removeEventListener("visibilitychange", onShow);
+    window.addEventListener("online", onShow);
+    return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("online", onShow); };
   }, []);
 
   // ---- analyze / chat / search -----------------------------------------

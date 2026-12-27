@@ -15,7 +15,7 @@ import { useApp } from "./AppContext";
 import { hideSplash, isNative, plugin, setStatusBar } from "@/lib/native";
 import { isAppPath } from "@/lib/client/routes";
 import { refreshStale } from "@/lib/client/stale";
-import { cachedJson } from "@/lib/clientCache";
+import { cachedJson, invalidate } from "@/lib/clientCache";
 import { OPEN_URL_EVENT, type OpenUrlEvent } from "@/components/PwaRegister";
 
 type Handle = { remove?: () => unknown };
@@ -87,7 +87,8 @@ export default function NativeBridge() {
   }, [navigate]);
 
   // Notification taps (including the one that cold-started the app): open the
-  // screen the payload names, with today's news on it even if it was already open.
+  // screen the payload names. It is about something new, so nothing already read
+  // is recent enough, however new.
   useEffect(() => {
     if (!isNative()) return;
     let off = () => {};
@@ -95,8 +96,10 @@ export default function NativeBridge() {
     void import("@/lib/client/push").then((m) => {
       if (!live) return;
       off = m.onNotificationOpened((path) => {
-        if (isAppPath(path.split(/[?#]/)[0])) { navigate(path.replace(/#.*$/, "")); refreshStale(); }
-        else window.location.assign(path);
+        if (!isAppPath(path.split(/[?#]/)[0])) { window.location.assign(path); return; }
+        navigate(path.replace(/#.*$/, ""));
+        invalidate("/api/");
+        refreshStale();
       });
     }).catch(() => {});
     return () => { live = false; off(); };

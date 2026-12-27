@@ -33,7 +33,7 @@ type Answer = { status?: number; body: unknown; wait?: Promise<void> };
 let routes: Record<string, () => Answer>;
 const calls: string[] = [];
 const hold = () => { let go = () => {}; const wait = new Promise<void>((r) => { go = r; }); return { wait, go: () => act(async () => { go(); await new Promise((r) => setTimeout(r, 0)); }) }; };
-const scrollTo = (y: number) => Object.defineProperty(window, "scrollY", { value: y, configurable: true });
+const scrollTo = (y: number) => { Object.defineProperty(window, "scrollY", { value: y, configurable: true }); fireEvent.scroll(window); };
 const called = (what: string) => calls.filter((c) => c === what).length;
 
 beforeEach(() => {
@@ -114,6 +114,17 @@ describe("coming back to the app", () => {
     await waitFor(() => expect(names()).toEqual(["NVDA", "XOM"]));
     expect(called("GET /api/me")).toBe(2);
   });
+
+  it("tries again when the connection comes back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await open();
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    await show();
+    routes["GET /api/watchlist"] = () => ({ body: { items: [row("x", "XOM")] } });
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(names()).toEqual(["XOM"]));
+  });
 });
 
 describe("getting around", () => {
@@ -133,6 +144,20 @@ describe("getting around", () => {
     expect(window.scrollY).toBe(0);
     fireEvent.click(tabButton("Watchlist"));
     expect(window.scrollY).toBe(500);
+  });
+
+  it("returns to where a tab was scrolled to after the browser's Back left it", async () => {
+    await open();
+    act(() => app.navigate("/watchlist"));
+    scrollTo(300);
+    await act(async () => {
+      window.history.back();
+      await new Promise((r) => window.addEventListener("popstate", r, { once: true }));
+      scrollTo(900); // the browser moves the page for Today while the Watchlist is still up
+    });
+    expect(window.location.pathname).toBe("/");
+    fireEvent.click(tabButton("Watchlist"));
+    expect(window.scrollY).toBe(300);
   });
 
   it("remembers which screen a name was opened from, through other names", async () => {
