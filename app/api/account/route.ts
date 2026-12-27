@@ -55,7 +55,9 @@ export async function DELETE(req: Request) {
   const appStore = row?.provider === "app_store" && isLive(row);
 
   const { error } = await admin.auth.admin.deleteUser(user.id);
-  if (error) {
+  // A lost answer (a timeout) reads as a failure too, but the account may be
+  // gone, and then its subscription still has to be stopped.
+  if (error && (await admin.auth.admin.getUserById(user.id)).error?.status !== 404) {
     console.error(`[account] delete ${user.id} failed: ${error.message}`);
     return fail(500, "We couldn't delete your account. Please try again, or contact support.", { code: "delete_failed" });
   }
@@ -89,7 +91,8 @@ async function cancelStripe(userId: string, row: ExistingRow | null): Promise<{ 
   if (customer) {
     try {
       const list = await listSubscriptions(customer);
-      for (const s of list.data) if (isOpenSubscription(s)) ids.add(s.id);
+      // Stripe knows better than our row, which can lag behind.
+      for (const s of list.data) if (isOpenSubscription(s)) ids.add(s.id); else ids.delete(s.id);
     } catch (e) {
       failed++;
       console.error(`[account] MANUAL ACTION: couldn't list Stripe subscriptions for customer ${customer} (deleted user ${userId}): ${(e as Error).message}`);

@@ -61,6 +61,7 @@ const EXTRA = ["STRIPE_AUTOMATIC_TAX", "REVENUECAT_SANDBOX_USERS", "ADMIN_EMAILS
 
 let db: FakeDb;
 let deleteUser: ReturnType<typeof vi.fn>;
+let getUserById: ReturnType<typeof vi.fn>;
 let signOut: ReturnType<typeof vi.fn>;
 let deletedCookies: string[];
 let claims: { sub: string; email: string | null } | null;
@@ -74,10 +75,11 @@ beforeEach(() => {
 
   db = new FakeDb([U1, U2, HOUSE]);
   deleteUser = vi.fn(async () => ({ error: null }));
+  getUserById = vi.fn(async () => ({ error: null }));
   signOut = vi.fn(async () => ({ error: null }));
   deletedCookies = [];
   claims = { sub: U1, email: "a@x.test" };
-  h.admin = Object.assign(db, { auth: { admin: { deleteUser } }, rpc: async () => ({ data: [], error: null }) });
+  h.admin = Object.assign(db, { auth: { admin: { deleteUser, getUserById } }, rpc: async () => ({ data: [], error: null }) });
   h.user = {
     from: (t: string) => db.from(t),
     auth: {
@@ -444,6 +446,19 @@ describe("POST /api/billing/checkout", () => {
     expect(trialEnd() * 1000).toBeLessThan(Date.now() + 2.2 * DAY);
   });
 
+  it("starts nothing when it can't tell what the account already pays for", async () => {
+    db.rows("subscriptions").push(liveRow());
+    db.failNext.subscriptions = { code: "57014", message: "timeout" };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await post({ plan: "pro", interval: "month" });
+    err.mockRestore();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "billing_error" });
+    expect(stripe.createCustomer).not.toHaveBeenCalled();
+    expect(stripe.createCheckoutSession).not.toHaveBeenCalled();
+    expect(db.sub(U1)).toMatchObject({ provider_customer_id: "cus_1" });
+  });
+
   it("502 with a readable message when Stripe fails", async () => {
     stripe.createCheckoutSession.mockRejectedValue(new Error("Stripe POST /v1/checkout/sessions failed (400 resource_missing): No such price"));
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -545,6 +560,29 @@ describe("DELETE /api/account", () => {
     expect(res.status).toBe(500);
     expect(signOut).not.toHaveBeenCalled();
     expect(deletedCookies).toHaveLength(0);
+    expect(stripe.cancelSubscription).not.toHaveBeenCalled();
+  });
+
+  it("finishes the job when the deletion went through but its answer was lost", async () => {
+    db.rows("subscriptions").push(liveRow());
+    stripe.listSubscriptions.mockResolvedValue({ data: [sub()] });
+    deleteUser.mockResolvedValueOnce({ error: { status: 504, message: "upstream timeout" } });
+    getUserById.mockResolvedValueOnce({ error: { status: 404, message: "User not found" } });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await del({ confirm: "DELETE" });
+    info.mockRestore();
+    expect(await res.json()).toEqual({ ok: true, appStore: false, stillBilled: false });
+    expect(stripe.cancelSubscription).toHaveBeenCalledWith("sub_1");
+    expect(signOut).toHaveBeenCalled();
+  });
+
+  it("doesn't warn about a subscription that Stripe says is over, even if our row lags behind", async () => {
+    db.rows("subscriptions").push(liveRow());
+    stripe.listSubscriptions.mockResolvedValue({ data: [sub({ status: "canceled" })] });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await del({ confirm: "DELETE" });
+    info.mockRestore();
+    expect(await res.json()).toMatchObject({ ok: true, stillBilled: false });
     expect(stripe.cancelSubscription).not.toHaveBeenCalled();
   });
 

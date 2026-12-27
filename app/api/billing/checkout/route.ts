@@ -28,6 +28,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 //    to that date) instead of charging for days they already have.
 
 const unconfigured = () => fail(503, "Billing isn't configured yet.", { code: "billing_unconfigured" });
+const failed = () => fail(502, "We couldn't start checkout. Please try again in a moment.", { code: "billing_error" });
 const HOUR = 3600 * 1000;
 const MIN_TRIAL = 49 * HOUR; // Checkout requires trial_end ≥ 48h out; the extra hour is slack
 const SAME_CHECKOUT = 10 * 60 * 1000;
@@ -57,12 +58,13 @@ export async function POST(req: Request) {
   if (!stripeConfigured() || !price) return unconfigured();
 
   // Own row, through the user's session (RLS: own subscription read).
-  let row: ExistingRow | null = null;
+  let row: ExistingRow | null;
   try {
     row = await readSubscription(sb, user.id);
   } catch (e) {
-    // Billing schema not applied yet → treat as no subscription.
-    console.warn(`[billing] checkout: couldn't read subscription for ${user.id}: ${(e as Error).message}`);
+    // They may already be paying: going on could sell them a second plan.
+    console.error(`[billing] checkout: couldn't read subscription for ${user.id}: ${(e as Error).message}`);
+    return failed();
   }
   const now = new Date();
   const live = isLive(row, now);
@@ -128,7 +130,7 @@ export async function POST(req: Request) {
     const err = e as StripeError;
     console.error(`[billing] checkout failed for ${user.id}: ${err.message}`);
     if (err.code === "billing_unconfigured") return unconfigured();
-    return fail(502, "We couldn't start checkout. Please try again in a moment.", { code: "billing_error" });
+    return failed();
   }
 }
 
