@@ -124,8 +124,8 @@ export interface DroppedIdea {
 }
 
 export interface BriefChanges {
-  /** Date of the brief this one is compared with. */
-  since: string;
+  /** Date of the brief this one is compared with; null when there is none. */
+  since: string | null;
   newCount: number;
   standingCount: number;
   dropped: DroppedIdea[];

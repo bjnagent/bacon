@@ -3,6 +3,7 @@
 import { shortName, tickerTag } from "@/lib/displayName";
 import { needsClass, pricedSymbol } from "@/lib/instruments";
 import type { MarketClock, PriceSeries } from "@/lib/marketTypes";
+import { METER_LABEL, type Meter } from "@/lib/plans";
 import type { WatchRow } from "@/lib/types";
 
 /** A shell watchlist item plus whatever detail columns the row carries. */
@@ -235,10 +236,11 @@ export function checkAllPlan(rows: NameRow[], left: number | null): { targets: N
 }
 
 /** "Uses 1 refresh. 9 left this month." for anything that costs exactly one. */
-export function oneRefreshHint(left: number | null): string {
-  if (left == null) return "Uses 1 refresh.";
-  if (left === 0) return "No refreshes left this month.";
-  return `Uses 1 refresh. ${left} left this month.`;
+export function oneRefreshHint(left: number | null, meter: Meter = "update"): string {
+  const { one, many } = METER_LABEL[meter];
+  if (left == null) return `Uses 1 ${one}.`;
+  if (left === 0) return `No ${many} left this month.`;
+  return `Uses 1 ${one}. ${left} left this month.`;
 }
 
 // ---- nightly picks ------------------------------------------------------------------

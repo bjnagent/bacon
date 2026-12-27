@@ -12,9 +12,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "./supabase/admin";
+import { orEmpty } from "./log";
 import { closeOnOrBefore, type DailyBar, type DailySeries } from "./market";
 
 const FRED_KEY = process.env.FRED_API_KEY;
+/** A source that accepts the request and never answers must not hold up the page or the nightly grading. */
+const FETCH_TIMEOUT_MS = 8000;
+/** The Australian file is the whole dataset since 2012, so it gets longer. */
+const ABS_TIMEOUT_MS = 15_000;
 
 export interface PropertyMarket {
   key: string;
@@ -62,7 +67,7 @@ async function fetchFred(seriesId: string): Promise<DailyBar[]> {
   u.searchParams.set("file_type", "json");
   u.searchParams.set("sort_order", "desc");
   u.searchParams.set("limit", "120"); // 30y of quarters
-  const res = await fetch(u, { cache: "no-store" });
+  const res = await fetch(u, { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) return [];
   const data = await res.json();
   return clean(((data.observations ?? []) as { date: string; value: string }[])
@@ -76,7 +81,7 @@ const SG_HDB_RPI_ID = process.env.DATAGOV_SG_HDB_RPI_ID || "d_14f63e595975691e7c
 const SG_URA_PPI_ID = process.env.DATAGOV_SG_URA_PPI_ID || "d_97f8a2e995022d311c6c68cfda6d034c";
 
 async function fetchDataGovSG(resourceId: string, filter?: (rec: Record<string, unknown>) => boolean): Promise<DailyBar[]> {
-  const res = await fetch(`https://data.gov.sg/api/action/datastore_search?resource_id=${encodeURIComponent(resourceId)}&limit=500`, { cache: "no-store" });
+  const res = await fetch(`https://data.gov.sg/api/action/datastore_search?resource_id=${encodeURIComponent(resourceId)}&limit=500`, { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) return [];
   const data = await res.json();
   const records = data?.result?.records;
@@ -110,7 +115,7 @@ async function fetchAbsMeanPrice(marketKey: string): Promise<DailyBar[]> {
   const codes = ABS_STATE_CODES[marketKey];
   if (!codes) return [];
   const res = await fetch(`https://data.api.abs.gov.au/rest/data/${ABS_TVD_FLOW}/all?format=csv&startPeriod=2012-Q1`, {
-    cache: "no-store", headers: { Accept: "text/csv" },
+    cache: "no-store", headers: { Accept: "text/csv" }, signal: AbortSignal.timeout(ABS_TIMEOUT_MS),
   });
   if (!res.ok) return [];
   const text = await res.text();
@@ -152,15 +157,15 @@ const todayUTC = () => new Date().toISOString().slice(0, 10);
 
 export async function getPropertySeries(read: SupabaseClient, key: string): Promise<DailySeries | null> {
   if (!marketByKey(key)) return null;
+  let held: DailyBar[] = [];
   try {
     const { data } = await read.from("property_series").select("bars,fetched_at").eq("series_key", key).maybeSingle();
-    if (data && String(data.fetched_at).slice(0, 10) >= todayUTC()) {
-      const bars = data.bars as DailyBar[];
-      if (Array.isArray(bars) && bars.length) return { ticker: key, bars };
-    }
+    if (Array.isArray(data?.bars)) held = data.bars as DailyBar[];
+    if (held.length && String(data?.fetched_at).slice(0, 10) >= todayUTC()) return { ticker: key, bars: held };
   } catch { /* cold */ }
-  const bars = await fetchMarketBars(key).catch(() => [] as DailyBar[]);
-  if (!bars.length) return null;
+  const bars = await fetchMarketBars(key).catch(orEmpty(`property: ${key}`));
+  // An index moves once a quarter: yesterday's copy, dates and all, beats an empty card.
+  if (!bars.length) return held.length ? { ticker: key, bars: held } : null;
   try { await createAdminClient().from("property_series").upsert({ series_key: key, bars, fetched_at: new Date().toISOString() }); }
   catch { /* cache is best-effort */ }
   return { ticker: key, bars };
@@ -197,12 +202,13 @@ export interface PropertyValuation {
 }
 
 // Index-implied estimate: scale the purchase price by the market index's move
-// since purchase. Explicitly NOT an appraisal — the UI must say so.
+// since purchase. Explicitly NOT an appraisal — the UI must say so. Null when the
+// purchase is older than the index: the growth before it starts isn't known.
 export function valueProperty(bars: DailyBar[], purchasePrice: number, purchaseDate: string): PropertyValuation | null {
   if (!bars.length || !(purchasePrice > 0)) return null;
-  const entry = closeOnOrBefore({ ticker: "", bars }, purchaseDate) ?? bars[bars.length - 1];
+  const entry = closeOnOrBefore({ ticker: "", bars }, purchaseDate);
   const latest = bars[0];
-  if (!(entry.close > 0) || entry.date > latest.date) return null;
+  if (!entry || !(entry.close > 0)) return null;
   const factor = latest.close / entry.close;
   return {
     entryDate: entry.date, entryLevel: entry.close,

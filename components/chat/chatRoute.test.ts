@@ -5,12 +5,12 @@ import { NextResponse } from "next/server";
 import { GET, POST } from "@/app/api/chat/route";
 import { requireUser } from "@/lib/api";
 import { gate } from "@/lib/entitlements";
-import { askStream } from "@/lib/anthropic";
+import { askStream, TruncatedError } from "@/lib/anthropic";
 import { withinQuota } from "@/lib/quota";
 
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), requireUser: vi.fn() }));
 vi.mock("@/lib/entitlements", () => ({ gate: vi.fn() }));
-vi.mock("@/lib/anthropic", () => ({ askStream: vi.fn() }));
+vi.mock("@/lib/anthropic", async (orig) => ({ ...(await orig<typeof import("@/lib/anthropic")>()), askStream: vi.fn() }));
 vi.mock("@/lib/quota", () => ({ withinQuota: vi.fn() }));
 vi.mock("@/lib/log", () => ({ swallowed: vi.fn() }));
 
@@ -18,6 +18,7 @@ const USER = { id: "00000000-0000-4000-8000-000000000001", email: "a@b.c" };
 const CONV = "6f1c1f0e-1d2a-4c55-9a43-2b1f7f3f9a10";
 let inserted: Record<string, unknown>[] = [];
 const refund = vi.fn(async () => {});
+const refundUnusable = vi.fn(async (reply: string) => { void reply; });
 
 function sb() {
   return { from: vi.fn(() => ({ insert: vi.fn(async (rows: Record<string, unknown>[]) => { inserted.push(...rows); return { error: null }; }) })) };
@@ -26,12 +27,12 @@ function sb() {
 const post = (body: unknown) => POST(new Request("http://x/api/chat", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }));
 const ask = (messages: unknown[], extra: Record<string, unknown> = {}) => post({ messages, conversationId: CONV, ...extra });
 
-async function* chunks(parts: string[], failAfter?: number) {
+async function* chunks(parts: string[], failAfter?: number, err = new Error("upstream 529")) {
   for (let i = 0; i < parts.length; i++) {
-    if (failAfter === i) throw new Error("upstream 529");
+    if (failAfter === i) throw err;
     yield parts[i];
   }
-  if (failAfter === parts.length) throw new Error("upstream 529");
+  if (failAfter === parts.length) throw err;
 }
 
 beforeEach(() => {
@@ -39,7 +40,7 @@ beforeEach(() => {
   inserted = [];
   vi.mocked(requireUser).mockResolvedValue({ sb: sb() as never, user: USER });
   vi.mocked(withinQuota).mockResolvedValue(true);
-  vi.mocked(gate).mockResolvedValue({ ok: true, state: {} as never, remaining: 9, refund });
+  vi.mocked(gate).mockResolvedValue({ ok: true, state: {} as never, remaining: 9, refund, refundUnusable });
 });
 
 describe("POST /api/chat", () => {
@@ -109,29 +110,39 @@ describe("POST /api/chat", () => {
     expect(inserted).toEqual([]);
   });
 
-  it("keeps the unit but saves nothing when the reply is cut off mid-way", async () => {
+  it("refunds and saves nothing when the model fails part-way", async () => {
     vi.mocked(askStream).mockReturnValueOnce(chunks(["Half "], 1));
     const res = await ask([{ role: "user", content: "hi" }]);
     expect(await res.text()).toBe("Half \n\n[error: stream failed]");
+    expect(refund).toHaveBeenCalledTimes(1);
+    expect(inserted).toEqual([]);
+  });
+
+  it("says a reply that ran out of room was cut off, and doesn't save it as finished", async () => {
+    vi.mocked(askStream).mockReturnValueOnce(chunks(["A long half "], 1, new TruncatedError()));
+    const res = await ask([{ role: "user", content: "hi" }]);
+    expect(await res.text()).toBe("A long half \n\n[error: stream failed]");
+    expect(vi.mocked(askStream).mock.calls[0][7]).toMatchObject({ whole: true });
+    expect(refundUnusable).toHaveBeenCalledWith("A long half ");
     expect(refund).not.toHaveBeenCalled();
     expect(inserted).toEqual([]);
   });
 
-  it("refunds when the client goes away before the first word, and stops the model", async () => {
-    let release!: () => void;
+  it("stops the model when the reader stops, even mid-thought, without a refund", async () => {
     const finished = vi.fn();
-    vi.mocked(askStream).mockReturnValueOnce((async function* () {
-      try {
-        await new Promise<void>((r) => { release = r; });
-        yield "too late";
-      } finally { finished(); }
-    })());
+    // Thinking: nothing to read yet, and nothing ends it but the signal.
+    vi.mocked(askStream).mockImplementationOnce(async function* (...args) {
+      const signal = args[7]?.signal;
+      await new Promise<void>((r) => signal?.addEventListener("abort", () => r()));
+      finished();
+      yield "too late";
+    });
     const res = await ask([{ role: "user", content: "hi" }]);
-    const reader = res.body!.getReader();
-    await reader.cancel();
-    release();
+    await res.body!.getReader().cancel();
     await vi.waitFor(() => expect(finished).toHaveBeenCalled());
-    await vi.waitFor(() => expect(refund).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(refund).not.toHaveBeenCalled();
+    expect(refundUnusable).not.toHaveBeenCalled();
     expect(inserted).toEqual([]);
   });
 });

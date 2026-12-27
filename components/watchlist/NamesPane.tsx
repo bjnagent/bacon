@@ -18,13 +18,20 @@ import type { MenuItem } from "./RowMenu";
 import ThemesSection, { type SettingsData } from "./ThemesSection";
 import WorthALook from "./WorthALook";
 import { useEvent } from "./useEvent";
+import { useUnfollow, type Notes } from "./useUnfollow";
 import {
   checkAllPlan, classFilters, leanWord, nameOf, nightlyLine, oneRefreshHint, plural, POPULAR, priceKey, readSort, sameThing, sortRows, SORTS, writeSort,
   type NameRow, type SortKey,
 } from "./logic";
 import s from "./Watchlist.module.css";
 
-type Editable = Pick<WatchRow, "thesis" | "conviction" | "note">;
+// The member's own words that haven't been saved, by row. In sessionStorage too,
+// so they are still here after a reload or a trip to the sign-in page.
+type Unsaved = Record<string, Partial<Notes>>;
+const UNSAVED_KEY = "bacon-unsaved-notes";
+const readUnsaved = (): Unsaved => {
+  try { return JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? "{}") as Unsaved; } catch { return {}; }
+};
 
 /** The order of the list. A native select, so it is the platform's own picker on a phone. */
 function SortPicker({ value, onChange }: { value: SortKey; onChange: (v: SortKey) => void }) {
@@ -56,10 +63,21 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const app = useApp();
   const cap = useWatchlistCap();
   const wide = useMedia(WIDE);
+  const unfollow = useUnfollow();
 
   // Field-level edits (thesis, conviction, note, a fresh update) since the
   // shell last fetched the list. Cleared after a refetch, which then carries them.
-  const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>({});
+  const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>(readUnsaved);
+  // Which of those are the member's own words and haven't reached the server.
+  // They stay on screen and go with the next save of that row.
+  const [unsaved, setUnsaved] = useState<Record<string, (keyof Notes)[]>>(() =>
+    Object.fromEntries(Object.entries(readUnsaved()).map(([id, p]) => [id, Object.keys(p) as (keyof Notes)[]])));
+  const waiting: Unsaved = useMemo(() => Object.fromEntries(
+    Object.entries(unsaved).filter(([, f]) => f.length).map(([id, f]) => [id, Object.fromEntries(f.map((k) => [k, patches[id]?.[k]]))]),
+  ), [unsaved, patches]);
+  useEffect(() => {
+    try { sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(waiting)); } catch { /* storage blocked: they last as long as the page */ }
+  }, [waiting]);
   const [checking, setChecking] = useState<Record<string, boolean>>({});
   const [notesId, setNotesId] = useState<string | null>(null);
 
@@ -93,6 +111,12 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     [rows, cls, sort, priceOf],
   );
 
+  // Sorted by today's move, the list would reshuffle under a thumb the moment the
+  // prices land. Worth a short wait, not a long one.
+  const [patient, setPatient] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setPatient(false), 1500); return () => clearTimeout(t); }, []);
+  const settling = patient && sort === "move" && prices.loading && !rows.some(priceOf);
+
   const themesApi = useApi<{ themes?: ThemeRow[] }>("/api/themes", 60_000);
   const settingsApi = useApi<SettingsData>("/api/settings", 60_000);
   const picksApi = useApi<{ picks?: ScoutPickRow[] }>("/api/scout", 60_000);
@@ -102,34 +126,42 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const firstNonce = useRef(refreshNonce);
   const { refreshWatchlist } = app;
   const { refresh: refreshPicks } = picksApi;
+  const dropSavedPatches = useEvent(() => setPatches(waiting));
   useEffect(() => {
     if (refreshNonce === firstNonce.current) return;
     void (async () => {
       await refreshWatchlist();
-      setPatches({});
+      dropSavedPatches();
     })();
     void refreshPicks();
-  }, [refreshNonce, refreshWatchlist, refreshPicks]);
+  }, [refreshNonce, refreshWatchlist, refreshPicks, dropSavedPatches]);
 
   const patchRow = useCallback((id: string, p: Partial<WatchRow>) => {
     setPatches((all) => ({ ...all, [id]: { ...all[id], ...p } }));
   }, []);
 
-  const save = useCallback(async (row: NameRow, p: Partial<Editable>, what: string) => {
-    const before: Partial<WatchRow> = {};
-    for (const k of Object.keys(p) as (keyof Editable)[]) (before as Record<string, unknown>)[k] = row[k];
-    patchRow(row.id, p);
+  // useEvent: "Try again" runs seconds later, and must send what the row says then.
+  const saveAgain = useRef<(id: string, what: string) => void>(() => {});
+  const save = useEvent(async (id: string, p: Partial<Notes>, what: string): Promise<void> => {
+    const body: Partial<Notes> = { ...waiting[id], ...p };
+    const fields = Object.keys(body) as (keyof Notes)[];
+    if (!fields.length || !rows.some((r) => r.id === id)) return; // an earlier try took it, or unfollowed
+    patchRow(id, p);
     try {
-      await apiFetch(`/api/watchlist/${row.id}`, { method: "PATCH", body: p });
-      invalidate("/api/watchlist");
+      await apiFetch(`/api/watchlist/${id}`, { method: "PATCH", body });
+      setUnsaved((all) => ({ ...all, [id]: (all[id] ?? []).filter((k) => !fields.includes(k)) }));
+      // Every screen that can unfollow reads the notes from the shared list, for its Undo.
+      void refreshWatchlist();
       toast(what);
-      return true;
-    } catch (err) {
-      patchRow(row.id, before);
-      toast.error(err instanceof Error ? err.message : "Couldn’t save that. Try again.");
-      return false;
+    } catch {
+      setUnsaved((all) => ({ ...all, [id]: [...new Set([...(all[id] ?? []), ...fields])] }));
+      toast.error("That didn’t save. What you wrote is still here.", { label: "Try again", run: () => saveAgain.current(id, what) });
     }
-  }, [patchRow]);
+  });
+  useEffect(() => { saveAgain.current = (id, what) => void save(id, {}, what); }, [save]);
+  // Left over from before a reload or a sign-in: send them as soon as the list is back.
+  const sendLeftovers = useEvent(() => Object.keys(waiting).forEach((id) => void save(id, {}, "Notes saved")));
+  useEffect(() => { if (app.watchlistLoaded) sendLeftovers(); }, [app.watchlistLoaded, sendLeftovers]);
 
   // ---- checking the news: one name, or all of them -----------------------------------
   type Outcome = "ok" | "fail" | "upgrade";
@@ -191,47 +223,6 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     </Button>
   );
 
-  // ---- removing, with undo ---------------------------------------------------------------
-  // Undo re-tracks, then restores what the member had written once the new row
-  // (with its new id) arrives from the server.
-  const restoring = useRef<{ symbol: string; fields: Partial<Editable> } | null>(null);
-  useEffect(() => {
-    const r = restoring.current;
-    if (!r) return;
-    const item = app.watchlist.find((w) => w.symbol === r.symbol && !w.id.startsWith("tmp-"));
-    if (!item) return;
-    restoring.current = null;
-    if (Object.keys(r.fields).length) {
-      void apiFetch(`/api/watchlist/${item.id}`, { method: "PATCH", body: r.fields })
-        .then(() => { patchRow(item.id, r.fields); invalidate("/api/watchlist"); })
-        .catch(() => {});
-    }
-  }, [app.watchlist, patchRow]);
-
-  // The Undo action runs seconds later, after the shell's watchlist (and with
-  // it trackSymbol, which skips names it believes are already tracked) has
-  // moved on, so it must call the CURRENT shell API, not the one captured when
-  // the toast was raised.
-  const appRef = useRef(app);
-  useEffect(() => { appRef.current = app; }, [app]);
-
-  const remove = useCallback(async (row: NameRow) => {
-    if (!(await app.untrackSymbol(row.symbol))) return;
-    const fields: Partial<Editable> = {};
-    if (row.thesis) fields.thesis = row.thesis;
-    if (row.note) fields.note = row.note;
-    if (row.conviction) fields.conviction = row.conviction;
-    toast(`Stopped following ${nameOf(row)}`, {
-      action: {
-        label: "Undo",
-        run: () => {
-          restoring.current = { symbol: row.symbol, fields };
-          void appRef.current.trackSymbol(row.symbol, row.asset_class);
-        },
-      },
-    });
-  }, [app]);
-
   const ask = (row: NameRow) => app.openChat({
     kind: "tracked", asset: row.symbol, cls: row.asset_class, thesis: row.thesis || undefined, update: row.update_text || undefined,
     title: nameOf(row), sub: "On your watchlist",
@@ -242,7 +233,7 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     { id: "notes", label: "Your notes", hint: "And Bacon’s last read", icon: <NotebookPen />, run: () => setNotesId(row.id) },
     { id: "check", label: "Check the news now", hint: oneRefreshHint(left), icon: <RefreshCw />, disabled: !!checking[row.id], run: () => void check(row) },
     { id: "ask", label: `Ask Bacon about ${nameOf(row)}`, icon: <MessageCircle />, run: () => ask(row) },
-    { id: "remove", label: "Stop following", icon: <Trash2 />, run: () => void remove(row) },
+    { id: "remove", label: "Stop following", icon: <Trash2 />, run: () => void unfollow(row.symbol, row.asset_class, nameOf(row), row) },
   ];
 
   // ---- what the member sees ------------------------------------------------------------------
@@ -253,8 +244,11 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const failed = app.watchlistError && rows.length === 0;
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
 
-  const list = !app.watchlistLoaded ? (
-    <TableSkeleton />
+  const list = !app.watchlistLoaded || settling ? (
+    <div>
+      <div className={`hscroll ${s.filters}`} aria-hidden="true">{[64, 88, 72].map((w) => <span key={w} className={`ui-skel ${s.chipGhost}`} style={{ width: w }} />)}</div>
+      <TableSkeleton />
+    </div>
   ) : failed ? (
     <Callout tone={offline ? "neutral" : "neg"} icon={offline ? <WifiOff /> : <CircleAlert />}>
       <strong>{offline ? "You’re offline." : "Couldn’t load your watchlist."}</strong> {offline ? "Your names will be here when you’re back." : "Your names are safe. Try again in a moment."}
@@ -299,17 +293,18 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
       </div>
       <div className={s.body}>
         {list}
-        <div className={s.lower}>
+        {/* Waits for the names above it, which would push it down the page. */}
+        {app.watchlistLoaded && !settling && <div className={s.lower}>
           <WorthALook picksApi={picksApi} nightlyOn={nightlyOn} themes={(themesApi.data?.themes ?? []).map((t) => t.label)} />
           <ThemesSection themesApi={themesApi} settingsApi={settingsApi} />
-        </div>
+        </div>}
       </div>
 
       {notes && (
         <NotesSheet
           key={notes.id} row={notes} checking={!!checking[notes.id]}
           onClose={() => setNotesId(null)} onCheck={() => void check(notes)}
-          onSave={(p, what) => save(notes, p, what)} onOpen={() => app.openName(notes.symbol, notes.asset_class)}
+          unsaved={!!unsaved[notes.id]?.length} onSave={(p, what) => void save(notes.id, p, what)} onOpen={() => app.openName(notes.symbol, notes.asset_class)}
         />
       )}
       <AddNameSheet open={addOpen} onClose={onAddClose} />

@@ -24,6 +24,16 @@ describe("parseLevel", () => {
     expect(parseLevel("12% above the range")).toBeNull();            // a percentage, not a price
   });
 
+  it("doesn't take a percentage or a period for a price, however it is written", () => {
+    for (const s of ["15 to 20% est.", "10 to 15% over 3 months", "15 % upside", "20 percent", "12 months: $200", "3 to 6 months: $200", "200 day average", "12 mo: $200", "6 wks", "15 pct"]) expect(parseLevel(s), s).toBeNull();
+    expect(parseLevel("210 (+15%) est.")).toEqual({ lo: 210, hi: 210 });
+    expect(parseLevel("210 most likely")).toEqual({ lo: 210, hi: 210 });
+  });
+
+  it("reads a band written with 'to'", () => {
+    expect(parseLevel("$168 to $174, the 50-day")).toEqual({ lo: 168, hi: 174 });
+  });
+
   it("rejects empties and zero", () => {
     expect(parseLevel("")).toBeNull();
     expect(parseLevel(undefined)).toBeNull();
@@ -41,6 +51,10 @@ describe("evaluateTrigger", () => {
 
   it("reports a reached target", () => {
     expect(evaluateTrigger(long, 215)?.kind).toBe("target");
+  });
+
+  it("doesn't call a percentage target reached", () => {
+    expect(evaluateTrigger({ action: "Buy — x", target: "15 to 20% est." }, 62)).toBeNull();
   });
 
   it("reports price inside the entry band", () => {

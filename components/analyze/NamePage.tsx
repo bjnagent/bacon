@@ -16,17 +16,20 @@ import { shortName } from "@/lib/displayName";
 import { needsClass } from "@/lib/instruments";
 import { relTime } from "@/lib/lenses";
 import { isNative, share } from "@/lib/native";
-import type { DailyBriefResponse } from "@/lib/marketTypes";
+import type { LookupResponse } from "@/lib/companies";
+import type { DailyBriefResponse, SeriesResponse } from "@/lib/marketTypes";
 import type { WatchRow } from "@/lib/types";
 import { symbolKey, type AnalysisListItem, type AnalysisMeta } from "@/lib/analysisStore";
 import FullAnalysis from "./FullAnalysis";
 import NameHead from "./NameHead";
+import NotFound from "./NotFound";
 import PastCalls from "./PastCalls";
 import Saying from "./Saying";
 import TVLink from "./TVLink";
 import { chatNotes } from "./model";
 import { useCompanyName } from "@/lib/client/companies";
-import { STOCK, callsFor, chartMarks, identify, ideaFor, isSame, runsFor, type ClassHint } from "./name";
+import { useUnfollow } from "@/components/watchlist/useUnfollow";
+import { STOCK, callsFor, chartMarks, identify, ideaFor, isSame, readsLikeName, runsFor, type ClassHint } from "./name";
 import { useAllowance } from "./useAllowance";
 import { useAnalysis, type OpenRequest } from "./useAnalysis";
 import { DESKTOP, useMedia } from "./useMedia";
@@ -47,7 +50,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   onChanged: () => void;
 }) {
   const app = useApp();
-  const { refreshMe } = app;
+  const { refreshMe, nameFrom: from } = app;
   const now = useNow();
   const desktop = useMedia(DESKTOP);
   const allowance = useAllowance();
@@ -102,22 +105,31 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   const watchApi = useApi<{ items: Partial<WatchRow>[] }>(mine && !idea ? "/api/watchlist" : null, 30_000);
   const watch = watchApi.data?.items?.find((w) => isSame(id, w.symbol, w.asset_class)) ?? null;
   const older = phase === "none" ? runsFor(runsApi.data?.items, id)[0] ?? null : null;
+  // Whether the report section has one, now or from before; null until that is known.
+  const reported = phase === "checking" || (phase === "none" && runsApi.loading && !runsApi.data) ? null : phase !== "none" || !!older;
 
   // ---- prices ------------------------------------------------------------------------
   const hasCalls = calls.length > 0;
   const keys = useMemo(() => [deciding ? null : id.priceKey, resolved, hasCalls ? "SPY" : null], [deciding, id.priceKey, resolved, hasCalls]);
   const prices = useSeries(keys);
   useEffect(() => { if (active) refreshSeries(keys); }, [active, keys]);
-  const series = deciding ? null : prices.get(id.priceKey) ?? prices.get(resolved);
-  const loading = !series && (deciding || prices.loading);
-  // A price that failed to load (offline, a slow source) is asked for again. One
-  // that doesn't exist is remembered as such, so this costs nothing.
-  const missing = active && !series && !loading;
+  const shared = deciding ? null : prices.get(id.priceKey) ?? prices.get(resolved);
+  const missing = !shared && !deciding && !prices.loading;
+  // The shared prices don't say whether there is none or the request failed, so
+  // this name is asked about once more by itself. It also means Try again goes
+  // out at once instead of waiting for the shared prices to be due.
+  const alone = useApi<SeriesResponse>(missing ? `/api/series?symbols=${encodeURIComponent(id.priceKey)}&days=130` : null, 5 * 60_000);
+  const series = deciding ? null : shared ?? alone.data?.series?.[id.priceKey.trim().toUpperCase()] ?? null;
+  // A symbol the route won't even look up has no price either.
+  const unpriced = missing && !series && (!!alone.data || alone.error?.code === "bad_request");
+  const priceError = missing && !series && !unpriced && !alone.loading ? alone.error : null;
+  const loading = !series && !unpriced && !priceError;
+  const failed = !!priceError;
   useEffect(() => {
-    if (!missing) return;
+    if (!active || !failed) return;
     const t = setInterval(() => refreshSeries(keys), 35_000);
     return () => clearInterval(t);
-  }, [missing, keys]);
+  }, [active, failed, keys]);
   const marks = useMemo(
     () => (series ? chartMarks({ calls, idea, points: series.points, gap: desktop ? 18 : 56 }) : []),
     [series, calls, idea, desktop],
@@ -126,6 +138,15 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   const real = series && series.label !== series.symbol && series.label !== series.priced && series.label !== id.shown ? series.label : null;
   const listed = useCompanyName(!deciding && (!id.ins || id.ins.kind === "equity" || id.ins.kind === "etf") ? id.shown || symbol : null);
   const name = id.name ?? (idea?.name || null) ?? real ?? listed ?? id.title;
+
+  // ---- a name nobody lists ----------------------------------------------------------------
+  // With no price, no listing and nothing on file, and not even a word: there is
+  // nothing to report on, so nothing here offers to spend one.
+  const blank = !series && !idea && !hasCalls && !mine && reported === false && !readsLikeName(id) && (!id.ins || id.ins.kind === "equity" || id.ins.kind === "etf");
+  const lookup = useApi<LookupResponse>(blank && unpriced ? `/api/lookup?q=${encodeURIComponent(symbol.toLowerCase())}` : null, 60 * 60_000);
+  const near = lookup.data?.matches ?? [];
+  const lost = blank && unpriced && !!lookup.data && !near.some((c) => isSame(id, c.symbol));
+  const unsure = blank && !lost && (loading || (unpriced && !lookup.data && !lookup.error));
 
   const said = id.ins?.kind === "index" ? `the ${name}` : name;
   // The caption under the chart names the instrument: use the name on the page.
@@ -136,11 +157,10 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
   const trackAs = mine?.symbol ?? meta?.resolved ?? (id.shown || symbol);
   const cls = meta?.assetClass ?? id.cls;
   const tracked = !!mine || app.isTracked(trackAs);
+  const unfollow = useUnfollow();
   const toggleTrack = async () => {
     if (!tracked) { await app.trackSymbol(trackAs, cls); return; }
-    if (await app.untrackSymbol(trackAs)) {
-      toast(`Stopped following ${name}`, { action: { label: "Undo", run: () => void app.trackSymbol(trackAs, cls) } });
-    }
+    await unfollow(trackAs, mine?.asset_class ?? cls, name);
   };
   const ask = () => {
     const notes = chatNotes(briefing);
@@ -154,11 +174,23 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
     if (ok && !sheet) toast("Link copied");
   };
 
+  // What Bacon says comes from these; any that failed could hold something.
+  const sources = [briefApi, recordApi, runsApi, ...(mine && !idea ? [watchApi] : [])].filter((a) => a.error && !a.data);
+  const reload = () => {
+    if (priceError) void alone.refresh();
+    for (const a of sources) void a.refresh();
+  };
+
+  const back = (
+    <div className={s.back}>
+      <Button variant="ghost" size="sm" icon={<ChevronLeft />} onClick={from ? () => app.navigate(from.path) : onBack} feedback={false}>{from?.label ?? "Search"}</Button>
+    </div>
+  );
+  if (lost) return <div className="page">{back}<NotFound symbol={symbol} near={near} active={active} /></div>;
+
   return (
     <div className="page">
-      <div className={s.back}>
-        <Button variant="ghost" size="sm" icon={<ChevronLeft />} onClick={onBack} feedback={false}>Search</Button>
-      </div>
+      {back}
 
       <NameHead
         id={id} name={name} series={series} loading={loading} clock={clock} matched={resolved ? shortName(resolved, meta?.assetClass) : null} tracked={tracked}
@@ -172,6 +204,12 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
         </div>
       ) : loading ? (
         <Skeleton height={desktop ? 420 : 370} style={{ borderRadius: 28 }} />
+      ) : priceError ? (
+        <div className={s.noPrice} role="alert">
+          <h2>Couldn’t load the price</h2>
+          <p>{priceError.code === "offline" ? "Check your connection, then try again." : "That’s a problem on our side, not with this name."}</p>
+          <Button size="sm" className={s.retry} onClick={reload}>Try again</Button>
+        </div>
       ) : (
         <div className={s.noPrice}>
           <h2>No price for {said}</h2>
@@ -186,6 +224,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
 
       <Saying
         idea={idea} briefDate={brief?.briefDate ?? null} now={now} watch={watch} series={series} name={said}
+        reported={reported} failed={sources.length > 0} onRetry={reload}
         loading={(briefApi.loading && !briefApi.data) || (!!mine && watchApi.loading && !watchApi.data)}
         onBrief={() => app.navigate(paths.today())}
         calls={hasCalls ? (
@@ -196,7 +235,7 @@ export default function NamePage({ symbol, active, open, onBack, onChanged }: {
         ) : undefined}
       />
 
-      <FullAnalysis api={api} name={name} asset={id.asset} cls={id.cls} series={series} allowance={allowance} older={older} now={now} />
+      <FullAnalysis api={api} name={name} asset={id.asset} cls={id.cls} series={series} allowance={allowance} older={older} unsure={unsure} now={now} />
 
       <p className={s.foot}>
         Written by AI from live sources. Research, not investment advice.

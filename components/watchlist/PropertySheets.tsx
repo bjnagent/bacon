@@ -27,7 +27,7 @@ export function OutlookSheet({ market, outlook, savedAt, busy, otherBusy, onRefr
   onClose: () => void;
 }) {
   const app = useApp();
-  const left = app.remaining("update");
+  const left = app.remaining("deep");
   const st = market.stats;
   const parts: [string, string | undefined][] = outlook ? [
     ["Would confirm it", outlook.confirm],
@@ -75,12 +75,12 @@ export function OutlookSheet({ market, outlook, savedAt, busy, otherBusy, onRefr
               {busy ? "Reading up on policy, rates, supply and rents. This takes about half a minute." : "No outlook yet. Bacon reads up on policy, rates, supply and rents here, then says what it thinks and what would prove it wrong."}
             </p>
           )}
-          {left === 0 && !busy ? <OutOfRefreshes /> : (
+          {left === 0 && !busy ? <OutOfRefreshes meter="deep" /> : (
             <div className={s.spend}>
               <Button variant="tonal" icon={<RefreshCw />} loading={busy} disabled={otherBusy} onClick={onRefresh}>
                 {busy ? "Writing" : outlook ? "Write a new outlook" : "Write the outlook"}
               </Button>
-              <span>{otherBusy ? "Another outlook is being written." : oneRefreshHint(left)}</span>
+              <span>{otherBusy ? "Another outlook is being written." : oneRefreshHint(left, "deep")}</span>
             </div>
           )}
         </section>
@@ -129,7 +129,11 @@ export function HoldingSheet({ h, market, onClose, onRemoved }: { h: Holding; ma
             <span className={s.fine}>An estimate from the {quarterLabel(v.asOfDate)} index, not an appraisal.</span>
           </div>
         ) : (
-          <Callout tone="warn" icon={<CircleAlert />}><strong>No estimate right now.</strong> The index for this market isn’t available, and Bacon doesn’t fill it in.</Callout>
+          <Callout tone="warn" icon={<CircleAlert />}>
+            {market?.stats
+              ? <><strong>No estimate for this one.</strong> The index for this market starts after you bought it.</>
+              : <><strong>No estimate right now.</strong> The index for this market isn’t available, and Bacon doesn’t fill it in.</>}
+          </Callout>
         )}
         <dl className={s.facts} data-short>
           <dt>Market</dt><dd>{market ? marketTitle(market.label) : h.market_key}</dd>

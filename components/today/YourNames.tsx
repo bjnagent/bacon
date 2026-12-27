@@ -14,7 +14,16 @@ const SHOWN = 6;
 /** The names you follow, biggest move first: the second thing people check. */
 export default function YourNames({ get }: { get: (symbol: string | null) => PriceSeries | null }) {
   const app = useApp();
-  if (!app.watchlistLoaded || app.watchlistError) return null;
+  if (!app.watchlistLoaded) {
+    return (
+      <Section title="Following">
+        <div className={s.rows} aria-hidden="true">
+          {[0, 1, 2, 3].map((i) => <div key={i} className={s.name}><span className={`ui-skel ${s.tile}`} /><span className={`ui-skel ${s.line}`} /></div>)}
+        </div>
+      </Section>
+    );
+  }
+  if (app.watchlistError) return null;
   const rows = [...app.watchlist]
     .map((w) => ({ w, series: get(w.symbol) }))
     .sort((a, b) => Math.abs(b.series?.changePct ?? -1) - Math.abs(a.series?.changePct ?? -1))
@@ -42,7 +51,7 @@ export default function YourNames({ get }: { get: (symbol: string | null) => Pri
         </div>
       ) : (
         <div className={s.empty}>
-          <p>Follow a few companies and they show up here every morning, biggest move first.</p>
+          <p>Follow a few companies and they show up here every day, biggest move first.</p>
           <Button size="sm" variant="tonal" icon={<Plus />} onClick={() => app.navigate(paths.watchlist())}>Add some</Button>
         </div>
       )}

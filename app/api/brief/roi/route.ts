@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, badRequest, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { expectedDirection } from "@/lib/callDirection";
 import { isGradeable, resolveInstrument, type ResolvedInstrument } from "@/lib/instruments";
 import { computeRoi, type RoiPoint } from "@/lib/market";
@@ -28,7 +29,7 @@ type RoiResult = Priced | { name: string; ticker: string; skipped: string };
 export async function POST(req: Request) {
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
-  const { sb } = auth;
+  const { sb, user } = auth;
 
   const body = await readJson<{ id?: unknown }>(req);
   if (!body) return badRequest();
@@ -81,7 +82,7 @@ export async function POST(req: Request) {
     if (spy) { totals.spyPct = spy.roiPct; totals.alphaPct = totals.roiPct - spy.roiPct; }
     // Snapshot the day's totals so the all-time scoreboard aggregates without
     // re-pricing. Best-effort.
-    try { await sb.from("daily_briefs").update({ roi: { ...totals, since, at: new Date().toISOString() } }).eq("id", id); } catch { /* additive */ }
+    try { await recordWriter(sb).from("daily_briefs").update({ roi: { ...totals, since, at: new Date().toISOString() } }).eq("id", id).eq("user_id", user.id); } catch { /* additive */ }
   }
 
   return NextResponse.json({ since, invested: INVESTED, results, totals });

@@ -8,7 +8,7 @@ import { buildValueSeries, count, STAKE, usd0, type GradableCall } from "./recor
 import s from "./Record.module.css";
 
 // The two pictures, shared by the Record tab and the public page: every settled
-// call as a dot, and what $10,000 in each would have become.
+// call as a dot, and what $10,000 in each call to buy would have become.
 
 /** Fewer dots than this is not a picture of anything. The table has them all. */
 const MIN_DOTS = 5;
@@ -42,14 +42,13 @@ export function RecordPicture<T extends GradableCall>({ calls, undrawn = 0, onOp
       {series.length >= 2 && last && (
         <section className={s.money} aria-labelledby="money-title">
           <div className={s.moneyText}>
-            <h2 id="money-title" className="section-title">{usd0(STAKE)} in every call</h2>
+            <h2 id="money-title" className="section-title">{usd0(STAKE)} in every call to buy</h2>
             <p>
               {count(last.calls, "call")}, {usd0(last.invested)} in all. It ended worth <strong className="t-num">{usd0(last.value)}</strong>. The
               same money in the S&amp;P&nbsp;500 over the same days ended worth <strong className="t-num">{usd0(last.spyValue)}</strong>.
             </p>
             <p className={s.fine}>
               A yardstick, not money anyone made: price moves only, no dividends or fees.
-              {falls ? " It buys everything named, even calls to avoid, so a good one of those pulls the line down." : ""}
             </p>
           </div>
           <ValueChart points={series} />

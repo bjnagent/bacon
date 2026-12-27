@@ -1,5 +1,6 @@
 import { requireUser, isResponse, fail } from "@/lib/api";
-import { buildCalibrationMemo, CALIBRATION_MIN_N, type GradedCall } from "@/lib/calls";
+import { allRows } from "@/lib/allRows";
+import { buildCalibrationMemo, CALIBRATION_MIN_N, targetErrorOf, type GradedCall } from "@/lib/calls";
 import { callCompany, companyNamer } from "@/lib/companyNames";
 import { withGradedSymbol } from "@/lib/gradedSymbol";
 import { toPublicCall, type CallRecord } from "@/lib/houseRecord";
@@ -16,32 +17,24 @@ import type { RecordCall, RecordPayload } from "@/components/record/recordModel"
 // are always built from this unfiltered set. The memo and the counts here use one
 // call per idea (lib/recordStats), as the prompts do.
 
-const LIMIT = 300;
-
-type Row = CallRecord & GradedCall & { id: string; crowded: string | null; target_err_pct: number | string | null };
-
-const num = (v: number | string | null): number | null => {
-  if (v == null) return null;
-  const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) ? n : null;
-};
+type Row = CallRecord & { id: string; crowded: string | null; target_err_pct: number | string | null };
 
 export async function GET() {
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
   const { sb } = auth;
 
-  const { data, error } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
+  const { data, error } = await withGradedSymbol<Row[]>((col) => allRows((from, to) => sb.from("calls")
     .select(`id,instrument,action,source,conviction,target_text,crowded,created_at,horizon_date,actual_pct,bench_pct,direction_hit,target_err_pct,graded_at${col ? ",graded_symbol" : ""}`)
-    .order("created_at", { ascending: false })
-    .limit(LIMIT) as unknown as PromiseLike<{ data: Row[] | null; error: { message: string } | null }>);
+    .order("created_at", { ascending: false }).order("id")
+    .range(from, to) as unknown as PromiseLike<{ data: Row[] | null; error: { message: string } | null }>));
   if (error) return fail(500, "Couldn't load your record. Please try again.", { code: "record_unavailable" });
 
   const rows = data ?? [];
   const named = rows.length ? await companyNamer() : () => null;
   const calls: RecordCall[] = rows.map((r) => {
     const call = toPublicCall(r);
-    return { ...call, company: callCompany(named, call), id: r.id, crowded: r.crowded ?? null, targetErrPct: num(r.target_err_pct) };
+    return { ...call, company: callCompany(named, call), id: r.id, crowded: r.crowded ?? null, targetErrPct: targetErrorOf(r) };
   });
 
   // For the memo and its threshold. The screen scores the calls itself (recordModel.recordView).
@@ -57,7 +50,6 @@ export async function GET() {
     }))),
     minGraded: CALIBRATION_MIN_N,
     calls,
-    truncated: rows.length === LIMIT,
   };
   return Response.json(body);
 }

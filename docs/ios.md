@@ -187,7 +187,7 @@ On a device: paste `https://bacon-flax.vercel.app/analyze/NVDA` into Notes and t
 
 **Magic links in the app (Supabase dashboard → Authentication → Email Templates → Magic Link):** point the link at the token_hash route so it can complete wherever it opens:
 ```
-{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=email
+{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}
 ```
 With the default PKCE template the link only works in the browser that requested it. Password sign-in is unaffected either way.
 
@@ -217,7 +217,7 @@ npm run ios:run           # or: build + run on a chosen simulator/device from th
 
 - The first open resolves Swift packages (Capacitor 8.5.3 from GitHub, plugins from `node_modules`, RevenueCat `purchases-hybrid-common`/`purchases-ios`). If Xcode shows "Missing package product", File → Packages → Reset Package Caches.
 - Debug builds allow Safari Web Inspector (Safari → Develop → <device> → bacon-flax.vercel.app).
-- **TestFlight:** bump the build number → Product → Archive → Distribute App → App Store Connect → Upload. Internal testers get it after processing; external testers need Beta App Review. TestFlight purchases run in the sandbox at accelerated renewal (monthly ≈ 5 min); RevenueCat flags them `SANDBOX` and the webhook honours them (set `REVENUECAT_ACCEPT_SANDBOX=0` to ignore).
+- **TestFlight:** bump the build number → Product → Archive → Distribute App → App Store Connect → Upload. Internal testers get it after processing; external testers need Beta App Review. TestFlight purchases run in the sandbox at accelerated renewal (monthly ≈ 5 min); RevenueCat flags them `SANDBOX` and the webhook honours them only for the user ids in `REVENUECAT_SANDBOX_USERS`: add the App Review demo account and your testers before submitting.
 
 ---
 

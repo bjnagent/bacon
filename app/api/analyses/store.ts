@@ -9,6 +9,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { recordWriter } from "@/lib/supabase/records";
 import {
   ROW_COLUMNS, SHARED_TTL_MS, copyRow, mergeExtras, pickOwn, pickShared,
   type AnalysisRow, type ExtraKey, type ToolResult,
@@ -63,7 +64,7 @@ export async function copyToUser(sb: SupabaseClient, userId: string, hit: Analys
   try {
     const { data: existing } = await sb.from("analyses").select(ROW_COLUMNS).eq("user_id", userId).eq("shared_from", hit.id).limit(1);
     if (existing && existing.length) return existing[0] as AnalysisRow;
-    const { data, error } = await sb.from("analyses").insert(copyRow(hit, userId, query)).select(ROW_COLUMNS).single();
+    const { data, error } = await recordWriter(sb).from("analyses").insert(copyRow(hit, userId, query)).select(ROW_COLUMNS).single();
     if (error || !data) return null;
     return data as AnalysisRow;
   } catch {
@@ -81,7 +82,8 @@ export async function saveToolResult(sb: SupabaseClient, id: string, key: ExtraK
     const { data, error } = await sb.from("analyses").select("extras").eq("id", id).maybeSingle();
     if (error || !data) return false;
     const extras = mergeExtras((data as { extras?: unknown }).extras, { [key]: value });
-    const { error: upErr } = await sb.from("analyses").update({ extras }).eq("id", id);
+    // The read above went through the member's own client, so the row is theirs.
+    const { error: upErr } = await recordWriter(sb).from("analyses").update({ extras }).eq("id", id);
     return !upErr;
   } catch {
     return false;

@@ -15,6 +15,8 @@ export interface WireMessage { role: Role; content: string }
 export const MAX_TURNS = 24;
 /** Characters per message — also the composer's maxLength. */
 export const MAX_CHARS = 6000;
+/** Characters sent per request in all. The model reads the history again after every search. */
+const MAX_TOTAL_CHARS = 24_000;
 
 const KINDS: ReadonlySet<ChatKind> = new Set<ChatKind>(["asset", "tracked", "radar", "news", "news-feed", "frameworks", "sizing", "general"]);
 
@@ -22,7 +24,8 @@ const KINDS: ReadonlySet<ChatKind> = new Set<ChatKind>(["asset", "tracked", "rad
  * Turn whatever arrived into a history the model API accepts: known roles,
  * capped lengths, no empty turns, consecutive same-role turns merged (a
  * failed or stopped turn leaves two user messages in a row), and starting
- * with a user turn. Clamped to the most recent MAX_TURNS.
+ * with a user turn. Clamped to the most recent MAX_TURNS, and to the newest
+ * whole turns that fit MAX_TOTAL_CHARS.
  */
 export function normalizeHistory(raw: unknown, maxTurns = MAX_TURNS, maxChars = MAX_CHARS): WireMessage[] {
   if (!Array.isArray(raw)) return [];
@@ -36,7 +39,10 @@ export function normalizeHistory(raw: unknown, maxTurns = MAX_TURNS, maxChars = 
     if (prev && prev.role === role) prev.content = `${prev.content}\n\n${content}`.slice(0, maxChars);
     else out.push({ role, content });
   }
-  const recent = out.slice(-maxTurns);
+  let from = out.length;
+  let room = MAX_TOTAL_CHARS;
+  while (from > Math.max(0, out.length - maxTurns) && out[from - 1].content.length <= room) room -= out[--from].content.length;
+  const recent = out.slice(from);
   while (recent.length && recent[0].role !== "user") recent.shift();
   return recent;
 }

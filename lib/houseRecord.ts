@@ -21,6 +21,8 @@
 //      ones would let the record be timed; labelling them is honest and more
 //      useful.
 
+import { callAction, wentAsCalled } from "./callDirection";
+
 /** One call as the public record sees it. No user id, no thesis — the call and its outcome. */
 export interface PublicCall {
   instrument: string;
@@ -121,17 +123,19 @@ const num = (v: number | string | null): number | null => {
 };
 
 export function toPublicCall(r: CallRecord): PublicCall {
+  const action = callAction(r.action) ?? r.action, actualPct = num(r.actual_pct);
   return {
     instrument: r.instrument,
-    action: r.action,
+    action,
     source: r.source,
     conviction: r.conviction,
     targetText: r.target_text,
     calledAt: String(r.created_at).slice(0, 10),
     horizonDate: r.horizon_date,
-    actualPct: num(r.actual_pct),
+    actualPct,
     benchPct: num(r.bench_pct),
-    hit: r.direction_hit,
+    // Stored as "**buy**", a call was graded as one that gives no direction.
+    hit: r.direction_hit ?? (actualPct == null ? null : wentAsCalled(action, actualPct)),
     settled: r.graded_at != null,
     gradedSymbol: r.graded_symbol ?? null,
   };

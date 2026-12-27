@@ -12,6 +12,7 @@ let selectResult: Result;
 let updateResult: Result;
 let insertResult: Result;
 let updateUserResult: { error: { code?: string; message: string; status?: number } | null };
+let signInResult: typeof updateUserResult;
 
 function builder(table: string) {
   let op = "select";
@@ -30,7 +31,10 @@ function builder(table: string) {
 
 const sb = {
   from: (t: string) => builder(t),
-  auth: { updateUser: vi.fn(async (attrs: { password: string }) => { void attrs; return updateUserResult; }) },
+  auth: {
+    updateUser: vi.fn(async (attrs: { password: string }) => { void attrs; return updateUserResult; }),
+    signInWithPassword: vi.fn(async (creds: { email: string; password: string }) => { void creds; return signInResult; }),
+  },
 };
 
 const requireFeature = vi.fn();
@@ -57,6 +61,9 @@ beforeEach(() => {
   updateResult = { data: [{ user_id: "u1" }], error: null };
   insertResult = { data: [{ user_id: "u1" }], error: null };
   updateUserResult = { error: null };
+  signInResult = { error: null };
+  sb.auth.updateUser.mockClear();
+  sb.auth.signInWithPassword.mockClear();
   requireFeature.mockReset();
   requireFeature.mockResolvedValue({ ok: true });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -71,6 +78,7 @@ describe("GET /api/settings", () => {
     const sel = calls.find((c) => c.op === "select");
     expect(sel?.arg).not.toBe("*");
     expect(String(sel?.arg)).toContain("push_enabled");
+    expect(body.emailReady).toBe(false); // no key here, so no screen may offer the morning email
   });
 
   it("falls back for a database missing the newest columns", async () => {
@@ -137,29 +145,48 @@ describe("PATCH /api/settings", () => {
 
 describe("POST /api/account/password", () => {
   const post = (body: unknown) => password.POST(req(body, "POST"));
+  const good = { current: "old password", password: "correct horse" };
 
   it("enforces the minimum length", async () => {
-    const res = await post({ password: "short" });
+    const res = await post({ ...good, password: "short" });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "Use at least 8 characters.", code: "weak_password" });
     expect(sb.auth.updateUser).not.toHaveBeenCalled();
   });
 
-  it("updates the password", async () => {
-    const res = await post({ password: "correct horse" });
+  it("checks the current password, then saves the new one", async () => {
+    const res = await post(good);
     expect(res.status).toBe(200);
-    expect(sb.auth.updateUser).toHaveBeenCalledWith({ password: "correct horse" });
+    expect(sb.auth.signInWithPassword).toHaveBeenCalledWith({ email: "a@b.co", password: "old password" });
+    expect(sb.auth.updateUser).toHaveBeenCalledWith({ password: "correct horse", current_password: "old password" });
+  });
+
+  it("changes nothing without the right current password", async () => {
+    const missing = await post({ password: "correct horse" });
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ code: "wrong_password" });
+
+    signInResult = { error: { code: "invalid_credentials", message: "Invalid login credentials", status: 400 } };
+    const wrong = await post(good);
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toMatchObject({ code: "wrong_password" });
+
+    signInResult = { error: { code: "over_request_rate_limit", message: "x", status: 429 } };
+    const often = await post(good);
+    expect(often.status).toBe(429);
+    expect((await often.json()).error).toMatch(/wait a minute/i);
+    expect(sb.auth.updateUser).not.toHaveBeenCalled();
   });
 
   it("explains the common Supabase refusals", async () => {
     updateUserResult = { error: { code: "same_password", message: "New password should be different" } };
-    expect((await (await post({ password: "correct horse" })).json()).error).toMatch(/current password/);
+    expect((await (await post(good)).json()).error).toMatch(/current password/);
     updateUserResult = { error: { code: "reauthentication_needed", message: "x", status: 401 } };
-    expect((await post({ password: "correct horse" })).status).toBe(403);
+    expect((await post(good)).status).toBe(403);
   });
 
   it("rejects non-string and malformed bodies", async () => {
-    expect((await post({ password: 12345678 })).status).toBe(400);
+    expect((await post({ ...good, password: 12345678 })).status).toBe(400);
     expect((await post("{")).status).toBe(400);
   });
 });

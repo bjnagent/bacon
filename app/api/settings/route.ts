@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail } from "@/lib/api";
+import { emailEnabled } from "@/lib/email";
 import { requireFeature } from "@/lib/entitlements";
+import { recordWriter } from "@/lib/supabase/records";
 import {
   SETTINGS_COLUMNS, normalizeSettings, parseSettingsPatch,
 } from "@/components/account/settings";
 
 // Per-user preferences (nightly brief cadence, alerts, voices, news prefs,
-// push, time zone), RLS-scoped to the signed-in account.
+// push, time zone), always the signed-in account's own row.
 //
 // Turning a paid feature ON is checked against the plan here, not just hidden
 // in the UI: an old client or a hand-written request must not be able to
@@ -35,7 +37,8 @@ export async function GET() {
     console.error("[settings] read failed", error.message);
     return fail(500, "Couldn't load your settings. Try again.");
   }
-  return NextResponse.json({ settings: normalizeSettings(data as Record<string, unknown> | null) }, { headers: NO_STORE });
+  // Whether an email can be sent at all, so no screen offers one that never arrives.
+  return NextResponse.json({ settings: normalizeSettings(data as Record<string, unknown> | null), emailReady: emailEnabled() }, { headers: NO_STORE });
 }
 
 export async function PATCH(req: Request) {
@@ -58,10 +61,11 @@ export async function PATCH(req: Request) {
   // Update first, insert only if there was no row. The signup trigger creates
   // the row, so the insert path is for accounts that predate it; a racing
   // second insert (unique violation) falls back to the update.
-  let { data, error } = await sb.from("settings").update(patch).eq("user_id", user.id).select("user_id");
+  const db = recordWriter(sb);
+  let { data, error } = await db.from("settings").update(patch).eq("user_id", user.id).select("user_id");
   if (!error && (!data || data.length === 0)) {
-    const ins = await sb.from("settings").insert({ user_id: user.id, ...patch }).select("user_id");
-    if (ins.error?.code === "23505") ({ data, error } = await sb.from("settings").update(patch).eq("user_id", user.id).select("user_id"));
+    const ins = await db.from("settings").insert({ user_id: user.id, ...patch }).select("user_id");
+    if (ins.error?.code === "23505") ({ data, error } = await db.from("settings").update(patch).eq("user_id", user.id).select("user_id"));
     else ({ data, error } = ins);
   }
   if (error) {

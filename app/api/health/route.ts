@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ask, MODEL, BULK_MODEL } from "@/lib/anthropic";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isCronRequest } from "@/lib/cronAuth";
 import { stripePrices } from "@/lib/billing";
 import { retrievePrice, stripeConfigured } from "@/lib/stripe";
 
@@ -21,9 +22,7 @@ export const maxDuration = 30;
 const version = () => process.env.NEXT_PUBLIC_APP_VERSION || process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || "dev";
 
 export async function GET(req: NextRequest) {
-  const auth = req.headers.get("authorization");
-  const authorized = !!process.env.CRON_SECRET && auth === `Bearer ${process.env.CRON_SECRET}`;
-  if (!authorized) return NextResponse.json({ ok: true, version: version() }, { headers: { "Cache-Control": "no-store" } });
+  if (!isCronRequest(req)) return NextResponse.json({ ok: true, version: version() }, { headers: { "Cache-Control": "no-store" } });
 
   const prices = stripePrices();
   const providers = {
@@ -34,7 +33,7 @@ export async function GET(req: NextRequest) {
     market_data: !!process.env.MARKET_DATA_API_KEY,
     fred: !!process.env.FRED_API_KEY,
     cron_secret: true,
-    resend_email: !!process.env.RESEND_API_KEY,
+    resend_email: !!process.env.RESEND_API_KEY && !!process.env.BRIEF_EMAIL_FROM,
     house_account: !!process.env.HOUSE_USER_ID,
     stripe: stripeConfigured(),
     stripe_webhook: !!process.env.STRIPE_WEBHOOK_SECRET,

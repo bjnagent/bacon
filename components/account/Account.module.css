@@ -59,7 +59,9 @@
 .pw { position: relative; display: flex; align-items: center; }
 .pw input { padding-right: 52px; }
 .eye { position: absolute; right: 3px; }
+.noPassword { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
 .fieldErr { font-size: var(--fs-sm); color: var(--neg); }
+.form a { text-decoration: underline; }
 .sheetIntro { color: var(--text-2); font-size: var(--fs-md); }
 .voicesBox { font-family: inherit; }
 .erased { display: flex; flex-direction: column; gap: 6px; padding-left: 1.2em; list-style: disc; color: var(--text-2); font-size: var(--fs-sm); }

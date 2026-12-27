@@ -3,16 +3,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-
-// Open sheets, innermost last. Only the top one answers Escape and traps Tab:
-// with the paywall opened over chat, Escape must close the paywall, not the
-// chat underneath (stopPropagation can't stop other listeners on document).
-const stack: symbol[] = [];
+import { raiseSheet } from "@/lib/client/sheets";
 
 /**
- * Bottom sheet on phones, centred dialog (or side panel) on desktop. Escape and
- * the backdrop close it; focus moves in on open and back out on close; the page
- * behind stops scrolling while it is up.
+ * Bottom sheet on phones, centred dialog (or side panel) on desktop. Escape, the
+ * backdrop and the browser's Back close it; focus moves in on open and back out
+ * on close; the page behind stops scrolling while it is up.
  */
 export function Sheet({ open, onClose, title, children, footer, variant = "dialog", full, labelledBy, label, initialFocus = "first" }: {
   open: boolean;
@@ -33,7 +29,6 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
   initialFocus?: "first" | "sheet";
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const lastFocus = useRef<Element | null>(null);
   // Latest onClose without making it an effect dependency: callers pass inline
   // functions, and re-running the open effect on every render bounced focus
   // (and the iOS keyboard) on each keystroke.
@@ -42,12 +37,7 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
 
   useEffect(() => {
     if (!open) return;
-    const me = Symbol("sheet");
-    stack.push(me);
-    const isTop = () => stack[stack.length - 1] === me;
-    lastFocus.current = document.activeElement;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const sheet = raiseSheet(() => onCloseRef.current());
     const id = requestAnimationFrame(() => {
       // [autofocus] first, explicitly: a combined selector returns whichever
       // match comes first in the document, not the one marked autofocus.
@@ -59,7 +49,10 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
       el?.focus({ preventScroll: true });
     });
     const onKey = (e: KeyboardEvent) => {
-      if (!isTop()) return;
+      // Only the top one answers Escape and traps Tab: with the paywall opened
+      // over chat, Escape must close the paywall, not the chat underneath
+      // (stopPropagation can't stop other listeners on document).
+      if (!sheet.isTop()) return;
       if (e.key === "Escape") { e.stopPropagation(); onCloseRef.current(); return; }
       if (e.key !== "Tab" || !ref.current) return;
       const f = ref.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea, select, [tabindex]:not([tabindex="-1"])');
@@ -70,12 +63,10 @@ export function Sheet({ open, onClose, title, children, footer, variant = "dialo
     };
     document.addEventListener("keydown", onKey);
     return () => {
-      const i = stack.indexOf(me);
-      if (i >= 0) stack.splice(i, 1);
+      const back = sheet.lower() as HTMLElement | null;
       cancelAnimationFrame(id);
-      document.body.style.overflow = prevOverflow;
       document.removeEventListener("keydown", onKey);
-      (lastFocus.current as HTMLElement | null)?.focus?.({ preventScroll: true });
+      back?.focus?.({ preventScroll: true });
     };
   }, [open, initialFocus]);
 

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { overCap, isDuplicate } from "@/app/api/watchlist/caps";
+import { THEME_LABEL_MAX } from "@/lib/plans";
 
 // Scout themes — per member, RLS-scoped. GET list / POST add / DELETE remove.
 // Themes steer the nightly scout and the personal brief, so the plan caps how
@@ -21,7 +23,7 @@ export async function POST(req: Request) {
 
   const body = await readJson<{ label?: unknown }>(req);
   if (!body) return fail(400, "Bad request", { code: "bad_request" });
-  const label = str(body.label, 80);
+  const label = str(body.label, THEME_LABEL_MAX);
   if (!label) return fail(400, "Name the theme first.", { code: "bad_request" });
 
   const capped = await overCap(sb, user, "themes", "themesMax");
@@ -34,7 +36,7 @@ export async function POST(req: Request) {
 
   // The (user_id, lower(label)) unique index decides case-insensitive
   // duplicates atomically — no check-then-insert race.
-  const { data, error } = await sb.from("themes").insert({ user_id: user.id, label }).select("id,label,created_at").single();
+  const { data, error } = await recordWriter(sb).from("themes").insert({ user_id: user.id, label }).select("id,label,created_at").single();
   if (isDuplicate(error)) return fail(409, "Already added", { code: "duplicate", duplicate: true });
   if (error) return fail(500, "Couldn't add that theme. Try again.", { code: "db_error" });
   return NextResponse.json({ theme: data });

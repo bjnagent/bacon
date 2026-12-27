@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { SUPPORT_EMAIL } from "./constants";
 import DeleteAccountSheet from "./DeleteAccountSheet";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -26,6 +27,26 @@ describe("DeleteAccountSheet", () => {
     expect(url).toBe("/api/account");
     expect(init.method).toBe("DELETE");
     expect(JSON.parse(String(init.body))).toEqual({ confirm: "DELETE" });
+  });
+
+  it("says so when the account is gone but the web subscription couldn't be cancelled", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: true, stillBilled: true }), { status: 200 }))));
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    render(<DeleteAccountSheet open onClose={vi.fn()} appStoreSubscriber={false} />);
+    fireEvent.change(screen.getByLabelText(/Type DELETE/), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete my account" }));
+
+    expect(await screen.findByText(/couldn't cancel your subscription/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: SUPPORT_EMAIL }).getAttribute("href")).toMatch(/^mailto:/);
+    expect(assign).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(assign).toHaveBeenCalledWith("/welcome?deleted=1");
+  });
+
+  it("says the sign-in is shared with Sona, and goes too", () => {
+    render(<DeleteAccountSheet open onClose={vi.fn()} appStoreSubscriber={false} />);
+    expect(screen.getByText(/It shares this sign-in, so your Sona account goes too/)).toBeTruthy();
   });
 
   it("warns App Store subscribers that Apple keeps billing", () => {

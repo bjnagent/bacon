@@ -28,6 +28,16 @@ describe("normalizeHistory", () => {
     expect(normalizeHistory([{ role: "user", content: "x".repeat(50) }], 24, 10)[0].content).toHaveLength(10);
   });
 
+  it("sends only the newest turns that fit the total, whole, starting on a question", () => {
+    const long = Array.from({ length: 23 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${i} `.padEnd(6000, "x") }));
+    const out = normalizeHistory(long);
+    expect(out.map((m) => parseInt(m.content, 10))).toEqual([20, 21, 22]);
+    expect(out.every((m) => m.content.length === 6000)).toBe(true);
+    // An ordinary chat is nowhere near it.
+    const short = long.map((m) => ({ ...m, content: m.content.slice(0, 900) }));
+    expect(normalizeHistory(short)).toHaveLength(23);
+  });
+
   it("returns [] for anything that isn't an array", () => {
     expect(normalizeHistory("x")).toEqual([]);
     expect(normalizeHistory(undefined)).toEqual([]);

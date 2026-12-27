@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { ChevronRight } from "lucide-react";
-import { Section } from "@/components/ui";
+import { Button, Section } from "@/components/ui";
 import { useApp } from "@/components/app/AppContext";
 import { useApi } from "@/lib/client/api";
 import { paths } from "@/lib/client/routes";
@@ -14,13 +14,23 @@ import s from "./Rail.module.css";
 
 const SHOWN = 4;
 
-/** The top few headlines. Renders nothing when there are none to show. */
+/** The top few headlines, or the way to them: on a phone this is the only door to /news. */
 export default function HeadlinesPeek() {
   const app = useApp();
   const now = useNow();
   const { data } = useApi<{ items?: NewsRow[] }>("/api/news", 60_000);
   const items = useMemo(() => (Array.isArray(data?.items) ? data!.items.slice(0, SHOWN).map(fromRow) : []), [data]);
-  if (!items.length) return null;
+  if (!data) return null;
+  if (!items.length) {
+    return (
+      <Section title="Headlines">
+        <div className={s.empty}>
+          <p>Business news that could move a price, a line each, with a credit to who reported it. You have none yet.</p>
+          <Button size="sm" variant="tonal" onClick={() => app.navigate(paths.news())}>Get some</Button>
+        </div>
+      </Section>
+    );
+  }
   return (
     <Section title="Headlines" action={<button type="button" className="section-action" onClick={() => app.navigate(paths.news())}>See all<ChevronRight /></button>}>
       <div className={s.heads}>

@@ -8,6 +8,7 @@ import { parseNews } from "@/lib/parsers";
 import { NEWS_COLUMNS, NEWS_COLUMNS_LEGACY } from "@/lib/types";
 import { withinQuota, QUOTA_MESSAGE } from "@/lib/quota";
 import { swallowed } from "@/lib/log";
+import { recordWriter } from "@/lib/supabase/records";
 
 export const maxDuration = 300;
 
@@ -49,8 +50,9 @@ export async function POST(req: Request) {
   const g = await gate(sb, user, "news");
   if (!g.ok) return g.response;
 
+  let text: string;
   try {
-    const text = await askCheap(
+    text = await askCheap(
       newsPrompt(source, focus),
       [{ role: "user", content: `Source focus: ${source}\nTopic focus: ${focus || "(general markets)"}\n\nSurface the latest market-moving business headlines now.` }],
       true,
@@ -58,31 +60,30 @@ export async function POST(req: Request) {
       6,
       { route: "news", userId: user.id }
     );
-    const result = parseNews(text);
-    if (!result.items.length) {
-      // Nothing usable came back: not worth a unit of the allowance, and the
-      // cached batch is left exactly as it was.
-      await g.refund();
-      return fail(502, "Couldn't find fresh headlines just now. Try again in a few minutes.", { code: "empty" });
-    }
-    // Atomic replace (delete+insert in one tx) so a failed insert can't leave
-    // the user's cached headlines wiped with nothing to replace them.
-    await sb.rpc("replace_news", { p_user: user.id, p_rows: result.items.map((n) => ({
-      headline: n.head,
-      source: n.source,
-      why: n.why,
-      symbol: n.ticker,
-      asset_class: n.cls,
-      signal: n.signal,
-      lean: n.lean,
-      recency: n.when,
-    })) });
-    const named = await companyNamer();
-    const items = result.items.map((n) => ({ ...n, company: named(n.ticker, n.cls) }));
-    return NextResponse.json({ result: { ...result, items }, remaining: g.remaining }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     swallowed("news: refresh", err);
     await g.refund();
     return fail(502, "Couldn't reach the news sources. Try again.", { code: "upstream_failed" });
   }
+  const result = parseNews(text);
+  if (!result.items.length) {
+    // The cached batch is left exactly as it was.
+    await g.refundUnusable(text);
+    return fail(502, "Couldn't find fresh headlines just now. Try again in a few minutes.", { code: "empty" });
+  }
+  // Atomic replace (delete+insert in one tx) so a failed insert can't leave
+  // the user's cached headlines wiped with nothing to replace them.
+  await recordWriter(sb).rpc("replace_news", { p_user: user.id, p_rows: result.items.map((n) => ({
+    headline: n.head,
+    source: n.source,
+    why: n.why,
+    symbol: n.ticker,
+    asset_class: n.cls,
+    signal: n.signal,
+    lean: n.lean,
+    recency: n.when,
+  })) });
+  const named = await companyNamer();
+  const items = result.items.map((n) => ({ ...n, company: named(n.ticker, n.cls) }));
+  return NextResponse.json({ result: { ...result, items }, remaining: g.remaining }, { headers: { "Cache-Control": "no-store" } });
 }

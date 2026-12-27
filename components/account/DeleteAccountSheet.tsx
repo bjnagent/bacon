@@ -4,6 +4,8 @@ import { useId, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button, Callout, Sheet } from "@/components/ui";
 import { apiFetch } from "@/lib/client/api";
+import { SUPPORT_EMAIL, supportMailto } from "./constants";
+import { forgetPerson } from "@/lib/client/forget";
 import { DELETE_WORD, deleteConfirmed } from "./validation";
 import s from "./Account.module.css";
 
@@ -18,14 +20,34 @@ export default function DeleteAccountSheet({ open, onClose, appStoreSubscriber }
   /** Their plan is billed by Apple, which we cannot cancel for them. */
   appStoreSubscriber: boolean;
 }) {
+  const [stillBilled, setStillBilled] = useState(false);
   return (
-    <Sheet open={open} onClose={onClose} title="Delete account" initialFocus="sheet">
-      {open && <DeleteForm appStoreSubscriber={appStoreSubscriber} />}
+    <Sheet open={open} onClose={stillBilled ? leave : onClose} title={stillBilled ? "Account deleted" : "Delete account"} initialFocus="sheet">
+      {open && (stillBilled ? <StillBilled /> : <DeleteForm appStoreSubscriber={appStoreSubscriber} onStillBilled={() => setStillBilled(true)} />)}
     </Sheet>
   );
 }
 
-function DeleteForm({ appStoreSubscriber }: { appStoreSubscriber: boolean }) {
+// A full navigation, not navigate() or the router: the session is gone, and
+// every in-memory cache of this account's data must go with it.
+function leave() {
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload is the point
+  window.location.assign("/welcome?deleted=1");
+}
+
+function StillBilled() {
+  return (
+    <div className={s.form}>
+      <Callout tone="warn" icon={<TriangleAlert />}>
+        <strong>We couldn&apos;t cancel your subscription.</strong> Your account is gone, but you could still be charged. Email{" "}
+        <a href={supportMailto("Cancel my subscription")}>{SUPPORT_EMAIL}</a> from the address you signed up with and we&apos;ll cancel it.
+      </Callout>
+      <Button size="lg" block onClick={leave}>Done</Button>
+    </div>
+  );
+}
+
+function DeleteForm({ appStoreSubscriber, onStillBilled }: { appStoreSubscriber: boolean; onStillBilled: () => void }) {
   const id = useId();
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,11 +61,10 @@ function DeleteForm({ appStoreSubscriber }: { appStoreSubscriber: boolean }) {
     setErr(null);
     try {
       // The route re-checks the typed word, so a stray DELETE can't erase an account.
-      await apiFetch<{ ok: true; appStore?: boolean }>("/api/account", { method: "DELETE", body: { confirm: DELETE_WORD }, paywall: false });
-      // A full navigation, not navigate() or the router: the session is gone,
-      // and every in-memory cache of this account's data must go with it.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload is the point
-      window.location.assign("/welcome?deleted=1");
+      const { stillBilled } = await apiFetch<{ ok: true; stillBilled?: boolean }>("/api/account", { method: "DELETE", body: { confirm: DELETE_WORD }, paywall: false });
+      forgetPerson();
+      if (stillBilled) onStillBilled();
+      else leave();
     } catch (error) {
       setBusy(false);
       setErr(error instanceof Error ? error.message : "Couldn't delete your account. Please try again.");
@@ -59,6 +80,9 @@ function DeleteForm({ appStoreSubscriber }: { appStoreSubscriber: boolean }) {
         <li>Your personal track record and settings</li>
         <li>Your sign-in. This email can sign up again as a new account</li>
       </ul>
+      <Callout tone="warn" icon={<TriangleAlert />}>
+        <strong>Do you use Sona, our other app?</strong> It shares this sign-in, so your Sona account goes too.
+      </Callout>
       <Callout tone={appStoreSubscriber ? "warn" : "neutral"} icon={<TriangleAlert />}>
         {appStoreSubscriber
           ? <><strong>Your subscription is billed by Apple.</strong> Deleting your account doesn&apos;t cancel it. Do that in iOS Settings, under your name, then Subscriptions.</>

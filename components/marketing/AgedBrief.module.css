@@ -1,8 +1,6 @@
 /* A past brief as one card, each with its move drawn on one shared scale.
    The S&P 500 is a single line down the whole table. */
-.about { display: flex; flex-direction: column; gap: 14px; }
-.about p { color: var(--text-2); font-size: 16px; line-height: 1.5; max-width: 46ch; }
-.about a { color: var(--text); }
+.tag { margin-bottom: 12px; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--on-yolk); }
 
 .brief { min-width: 0; padding: 24px 20px; border-radius: 28px; background: var(--surface); }
 @media (min-width: 900px) { .brief { padding: 32px; } }
@@ -31,21 +29,26 @@
 .track { position: relative; display: block; }
 .track i { position: absolute; display: block; }
 .zero { top: 0; bottom: 0; width: 1px; background: var(--border-strong); }
-.bar { top: 50%; height: 14px; margin-top: -7px; min-width: 2px; }
-.bar[data-dir="up"] { background: var(--chart-up); border-radius: 0 5px 5px 0; }
-.bar[data-dir="down"] { background: var(--chart-down); border-radius: 5px 0 0 5px; }
+.bar { top: 50%; height: 14px; margin-top: -7px; min-width: 2px; background: var(--chart-mark); }
+.bar[data-dir="up"] { border-radius: 0 5px 5px 0; }
+.bar[data-dir="down"] { border-radius: 5px 0 0 5px; }
+.bar[data-outcome="right"] { background: var(--chart-up); }
+.bar[data-outcome="wrong"] { background: var(--chart-down); }
 .bench { top: 0; bottom: -1px; width: 1.5px; margin-left: -0.75px; background: var(--text); }
 
 .result { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; font-size: 13.5px; line-height: 1.4; text-align: right; }
-.move { font-size: 17px; font-weight: 700; }
+.move { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums lining-nums; }
 .outcome { color: var(--text-2); font-weight: 600; white-space: nowrap; }
+.outcome[data-outcome="right"] { color: var(--pos); }
+.outcome[data-outcome="wrong"] { color: var(--neg); }
 .chev { width: 18px; height: 18px; align-self: center; color: var(--text-3); transition: transform var(--dur-2) var(--ease); }
 .idea[open] .chev { transform: rotate(180deg); }
 
 .more { padding: 2px 0 18px; max-width: 64ch; font-size: 15px; line-height: 1.5; color: var(--text-2); display: flex; flex-direction: column; gap: 8px; }
 .more strong { color: var(--text); font-weight: 680; }
 
-.sum { margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--text-2); max-width: 66ch; }
+.sum { margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--text-2); max-width: 74ch; display: flex; flex-direction: column; gap: 8px; }
+.sum a { color: var(--text); }
 
 @media (max-width: 759px) {
   .head, .row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; }

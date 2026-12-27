@@ -1,5 +1,5 @@
 /* Landing page. Shared section type is in components/marketing/Marketing.module.css,
-   the example brief in ProductPreview.module.css. */
+   the brief under the headline in AgedBrief.module.css. */
 
 .deleted {
   max-width: calc(var(--content-max) + 2 * var(--gutter)); margin: 0 auto; padding: 8px var(--gutter);
@@ -24,7 +24,10 @@
 .recordLink { display: inline-flex; align-items: center; min-height: 44px; }
 .terms { flex-basis: 100%; font-size: 14px; font-weight: 560; }
 
-.product { margin-top: -118px; position: relative; }
+.product { display: flow-root; margin-top: -118px; position: relative; }
+/* Holds the first screen while the brief loads, so nothing in view moves. */
+.wait { height: 990px; margin-top: 54px; border-radius: 28px; background: var(--surface); }
+@media (min-width: 900px) { .wait { height: 660px; margin-top: 33px; } }
 
 @media (min-width: 760px) {
   .h1 { font-size: calc((min(100vw, var(--content-max) + 2 * var(--gutter)) - 2 * var(--gutter)) / 12.7); }

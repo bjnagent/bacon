@@ -1,6 +1,12 @@
 .top { display: flex; flex-direction: column; gap: 16px; }
 .back { margin: 0 0 8px -14px; }
 .calloutActions { margin-top: 10px; }
+.pair { display: flex; gap: 10px; }
+.pair > * { flex: 1; }
+.ask { font-size: 15.5px; line-height: 1.5; color: var(--text-2); }
+
+/* Under the shared brief, for a member who can have their own. */
+.own { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 54ch; }
 
 /* Ideas on the left; what you follow and the headlines beside them. */
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 34px 28px; align-items: start; }

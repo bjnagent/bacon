@@ -1,9 +1,10 @@
 // TEST SUPPORT ONLY — never imported by app code.
 //
 // A small in-memory stand-in for the supabase-js query builder: enough of
-// from()/select/insert/upsert/update/delete/eq/is/gt/lt/limit/order/maybeSingle
-// and rpc() to run the billing and cron I/O against, with Postgres' unique
-// (23505) and foreign-key (23503) errors where the real tables would raise them.
+// from()/select/insert/upsert/update/delete/eq/is/gt/gte/lt/lte/or/limit/range/
+// order/maybeSingle and rpc() to run the billing and cron I/O against, with Postgres'
+// unique (23505) and foreign-key (23503) errors where the real tables would raise
+// them. Like Supabase, it answers with at most 1,000 rows and doesn't say so.
 // A mutation followed by .select() returns the affected rows, as PostgREST does.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -11,6 +12,8 @@ import type { ExistingRow } from "./billing";
 
 export type Row = Record<string, unknown>;
 export interface FakeResult { data: unknown; error: { message: string; code?: string } | null }
+
+const MAX_ROWS = 1000;
 
 export class FakeDb {
   tables: Record<string, Row[]> = { subscriptions: [], billing_events: [] };
@@ -28,7 +31,7 @@ export class FakeDb {
     const fn = this.rpcs[name];
     if (!fn) return { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } };
     const out = fn(args);
-    return out && typeof out === "object" && "error" in (out as object) ? (out as FakeResult) : { data: out ?? null, error: null };
+    return out && typeof out === "object" && "error" in (out as object) ? (out as FakeResult) : { data: Array.isArray(out) ? out.slice(0, MAX_ROWS) : out ?? null, error: null };
   }
   rows(table: string) { return (this.tables[table] ??= []); }
   sub(userId: string) { return this.rows("subscriptions").find((r) => r.user_id === userId) as (Row & ExistingRow) | undefined; }
@@ -39,7 +42,8 @@ class FakeQuery implements PromiseLike<FakeResult> {
   private op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
   private payload: Row | null = null;
   private filters: ((r: Row) => boolean)[] = [];
-  private lim: number | null = null;
+  private span: [number, number] = [0, MAX_ROWS];
+  private sort: ((a: Row, b: Row) => number) | null = null;
   private single = false;
   private returning = false;
   private counting = false;
@@ -57,9 +61,27 @@ class FakeQuery implements PromiseLike<FakeResult> {
   eq(c: string, v: unknown) { this.filters.push((r) => r[c] === v); return this; }
   gt(c: string, v: number) { this.filters.push((r) => Number(r[c]) > v); return this; }
   is(c: string) { this.filters.push((r) => r[c] == null); return this; }
+  /** Only as `.not(column, "is", null)`. */
+  not(c: string) { this.filters.push((r) => r[c] != null); return this; }
+  gte(c: string, v: unknown) { this.filters.push((r) => r[c] != null && String(r[c]) >= String(v)); return this; }
   lt(c: string, v: unknown) { this.filters.push((r) => String(r[c]) < String(v)); return this; }
-  limit(n: number) { this.lim = n; return this; }
-  order() { return this; }
+  lte(c: string, v: unknown) { this.filters.push((r) => r[c] != null && String(r[c]) <= String(v)); return this; }
+  /** The two forms the crons use: "a.is.null,a.lte.x". */
+  or(either: string) {
+    const tests = either.split(",").map((t) => {
+      const [, c, op, v] = /^(\w+)\.(is|lte)\."?([^"]*)"?$/.exec(t)!;
+      return (r: Row) => (op === "is" ? r[c] == null : r[c] != null && String(r[c]) <= v);
+    });
+    this.filters.push((r) => tests.some((t) => t(r)));
+    return this;
+  }
+  limit(n: number) { this.span = [0, Math.min(n, MAX_ROWS)]; return this; }
+  range(from: number, to: number) { this.span = [from, Math.min(to + 1, from + MAX_ROWS)]; return this; }
+  order(c: string, o?: { ascending?: boolean }) {
+    const up = o?.ascending === false ? -1 : 1, key = (r: Row) => String(r[c] ?? "");
+    this.sort = (a, b) => (key(a) === key(b) ? 0 : key(a) < key(b) ? -up : up);
+    return this;
+  }
   maybeSingle() { this.single = true; return this; }
   then<A = FakeResult, B = never>(ok?: ((v: FakeResult & { count?: number }) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) {
     return Promise.resolve(this.exec()).then(ok, bad);
@@ -72,7 +94,8 @@ class FakeQuery implements PromiseLike<FakeResult> {
     switch (this.op) {
       case "select": {
         let out = rows.filter(match);
-        if (this.lim != null) out = out.slice(0, this.lim);
+        if (this.sort) out.sort(this.sort);
+        out = out.slice(...this.span);
         return { data: this.single ? (out[0] ? { ...out[0] } : null) : out.map((r) => ({ ...r })), error: null };
       }
       case "insert": {

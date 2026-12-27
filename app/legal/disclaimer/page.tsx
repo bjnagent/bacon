@@ -23,7 +23,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          Everything Bacon shows you — briefs, ideas, analyses, lens readings, chat answers, alerts and track records — is
+          Everything Bacon shows you — briefs, ideas, analyses, chat answers, alerts and track records — is
           general information for research and education. It is not investment, financial, tax, accounting or legal
           advice, and it isn&apos;t a recommendation, offer or solicitation to buy, sell or hold any security, currency,
           commodity or other asset.
@@ -54,8 +54,8 @@ const SECTIONS: LegalSection[] = [
       <>
         <p>
           Bacon uses large language models. They can produce statements that are fluent, confident and false. We build
-          against that: real figures come from data providers rather than the model&apos;s memory, sources are shown, and any
-          figure the AI states without a source is flagged in a data check. Those safeguards reduce mistakes; they don&apos;t
+          against that: real figures come from data providers rather than the model&apos;s memory, sources are shown, and
+          in full reports any figure the AI states without a source is flagged in a data check. Those safeguards reduce mistakes; they don&apos;t
           remove them.
         </p>
         <p>
@@ -79,17 +79,17 @@ const SECTIONS: LegalSection[] = [
   },
   {
     id: "ideas",
-    title: "Ideas, calls, kill conditions and convergence",
+    title: "Ideas, calls and what would prove them wrong",
     body: (
       <ul>
         <li>An idea or call describes what a set of signals suggests on the day it&apos;s made. It is not a prediction or a promise.</li>
         <li>
-          A <strong>kill condition</strong> is a note of what would break the thesis, to help you monitor it. It is not a
-          stop-loss, an order or a risk control, and alerts about it can arrive late or not at all.
+          The <strong>&ldquo;Wrong if&rdquo;</strong> line on an idea says what would prove it wrong, to help you keep an eye on
+          it. It is not a stop-loss, an order or a risk control, and alerts about it can arrive late or not at all.
         </li>
         <li>
-          <strong>Convergence</strong> — several independent lenses agreeing — raises or lowers conviction in an idea. It
-          doesn&apos;t make an outcome likely, let alone certain.
+          When several separate signals agree, Bacon is more sure of an idea. That doesn&apos;t make an outcome likely, let
+          alone certain.
         </li>
         <li>Horizons (&ldquo;3–6 months&rdquo;) describe when a thesis might play out, not when it will.</li>
       </ul>

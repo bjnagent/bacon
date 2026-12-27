@@ -44,9 +44,15 @@ export interface BriefRow {
   kill_alert?: unknown;
 }
 
+/** Far more than a real brief holds. The rules here slow down sharply on long text, and one account's row must not hold up everyone's. */
+const MAX_FIELD = 4000, MAX_ITEMS = 20;
+
 const list = (v: unknown): Record<string, unknown>[] =>
-  (Array.isArray(v) ? v : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
-const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  (Array.isArray(v) ? v : []).slice(0, MAX_ITEMS).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "").slice(0, MAX_FIELD);
+/** A row's items with every field a string of sane length, or absent. */
+const itemsOf = (row: BriefRow): StoredItem[] =>
+  list(row.items).map((it) => Object.fromEntries(Object.entries(it).map(([k, v]) => [k, v == null ? null : str(v)])));
 const daysBetween = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 const dateOf = (row: BriefRow): string => str(row.brief_date).slice(0, 10);
 
@@ -104,7 +110,7 @@ const whole = (it: StoredItem) => {
 
 /** A row's readable ideas: finished ones only, each instrument once. */
 function ideasOf(row: BriefRow, levels: boolean): Parsed[] {
-  const stored = list(row.items) as StoredItem[];
+  const stored = itemsOf(row);
   const last = stored[stored.length - 1];
   // The same test the parser applies to fresh output: no caveat after the last
   // item means the text ran out, and the item is only as good as its kill line.
@@ -119,7 +125,7 @@ function ideasOf(row: BriefRow, levels: boolean): Parsed[] {
 /** An earlier brief as key → what it said. Looser than `ideasOf`: a cut-off item was still flagged. */
 function mentions(row: BriefRow): Map<string, { name: string; ticker: string; symbol: string | null; verb: string }> {
   const out = new Map<string, { name: string; ticker: string; symbol: string | null; verb: string }>();
-  for (const it of list(row.items) as StoredItem[]) {
+  for (const it of itemsOf(row)) {
     if (!str(it.name).trim() || isFiller(whole(it))) continue;
     const o = toIdea(it, false);
     if (!out.has(o.key)) out.set(o.key, { name: o.name, ticker: o.ticker, symbol: o.symbol, verb: o.verb });
@@ -133,7 +139,7 @@ function killsOf(rows: BriefRow[]): BriefChanges["killed"] {
   const out: BriefChanges["killed"] = [];
   const seen = new Set<string>();
   for (const row of rows) {
-    const items = list(row.items) as StoredItem[];
+    const items = itemsOf(row);
     for (const k of list((row.kill_alert as { items?: unknown } | null | undefined)?.items)) {
       const written = str(k.ticker), why = clip(stripNarration(oneLine(str(k.why))), 220);
       if (!why) continue;
@@ -191,19 +197,21 @@ export function toDailyBrief(row: BriefRow, previous: BriefRow[] = [], opts: { l
   });
 
   let changes: BriefChanges | null = null;
-  if (past.length) {
+  // An idea can go wrong in someone's very first brief, with nothing to compare it to.
+  const killed = killsOf(before.length ? [row, before[0]] : [row]);
+  if (past.length || killed.length) {
     const now = new Set(ideas.map((o) => o.key));
-    const dropped = [...past[0].said].filter(([key]) => !now.has(key))
+    const dropped = [...(past[0]?.said ?? [])].filter(([key]) => !now.has(key))
       .map(([key, o]): DroppedIdea => ({ ...o, firstFlagged: runFrom(key, 0).first }));
     changes = {
-      since: past[0].date,
+      since: past[0]?.date ?? null,
       newCount: items.filter((i) => i.status === "new").length,
       standingCount: items.filter((i) => i.status === "standing").length,
-      dropped, killed: killsOf([row, before[0]]),
+      dropped, killed,
     };
   }
 
-  const { headline, read } = splitIntro(row.intro);
+  const { headline, read } = splitIntro(str(row.intro));
   return {
     id: row.id ?? null, briefDate, generatedAt: row.created_at ?? null,
     headline, read, caveat: stripNarration(oneLine(str(row.caveat))) || null,

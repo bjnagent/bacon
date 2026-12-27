@@ -17,7 +17,7 @@ import { isGradeable, resolveInstrument } from "./instruments";
 export const VOID = "void";
 
 /** The same call filed again within this many days of the last time is the same call. */
-export const RUN_GAP_DAYS = 14;
+const RUN_GAP_DAYS = 14;
 
 /** The columns this arithmetic needs; `PublicCall` and `RecordCall` both fit. */
 export interface FiledCall {
@@ -26,6 +26,8 @@ export interface FiledCall {
   source: string;
   /** YYYY-MM-DD */
   calledAt: string;
+  /** The day it ends. */
+  horizonDate?: string;
   /** What it was priced on. Null or absent on rows graded before that was recorded. */
   gradedSymbol?: string | null;
   actualPct: number | null;
@@ -52,21 +54,24 @@ export function callKey(c: Identity): string {
 const daysBetween = (a: string, b: string) => (Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86_400_000;
 
 /**
- * Fed calls oldest first, says whether each repeats the one before it.
+ * Fed calls oldest first, says whether each repeats the one before it: the same
+ * direction again while that call is still open, or within a fortnight of the
+ * last time it was made. A repeat doesn't move the first call's end date.
  *
  * Buy after Buy is a repeat; Buy after Avoid is a new call. A Watch in between
  * doesn't make the second Buy new, because nobody took the first one back.
  * Shared with lib/calls, which uses it to decide what to file.
  */
-export function repeatTracker(): (key: string, action: string, date: string) => boolean {
-  const last = new Map<string, { dir: 1 | -1 | null; date: string }>();
-  return (key, action, date) => {
+export function repeatTracker(): (key: string, action: string, date: string, ends?: string) => boolean {
+  const last = new Map<string, { dir: 1 | -1 | null; date: string; ends: string }>();
+  return (key, action, date, ends = "") => {
     const dir = expectedDirection(action);
     const directional = last.get(`${key}|dir`), any = last.get(key);
     const prev = dir == null ? any : directional;
-    const repeat = !!prev && prev.dir === dir && daysBetween(prev.date, date) <= RUN_GAP_DAYS;
-    last.set(key, { dir, date });
-    if (dir != null) last.set(`${key}|dir`, { dir, date });
+    const repeat = !!prev && prev.dir === dir && (date < prev.ends || daysBetween(prev.date, date) <= RUN_GAP_DAYS);
+    const now = { dir, date, ends: repeat ? prev.ends : ends };
+    last.set(key, now);
+    if (dir != null) last.set(`${key}|dir`, now);
     return repeat;
   };
 }
@@ -78,12 +83,12 @@ export interface Counted<T> {
   voids: T[];
 }
 
-export function countedCalls<T extends Identity & Pick<FiledCall, "calledAt">>(calls: T[]): Counted<T> {
+export function countedCalls<T extends Identity & Pick<FiledCall, "calledAt" | "horizonDate">>(calls: T[]): Counted<T> {
   const isRepeat = repeatTracker(), repeats = new Set<T>(), voids = new Set<T>();
   const oldestFirst = [...calls].sort((a, b) => (a.calledAt < b.calledAt ? -1 : a.calledAt > b.calledAt ? 1 : 0));
   for (const c of oldestFirst) {
     if (isVoidCall(c)) voids.add(c);
-    else if (isRepeat(callKey(c), c.action, c.calledAt)) repeats.add(c);
+    else if (isRepeat(callKey(c), c.action, c.calledAt, c.horizonDate)) repeats.add(c);
   }
   return {
     counted: calls.filter((c) => !repeats.has(c) && !voids.has(c)),
@@ -99,7 +104,7 @@ export interface RecordStats {
   graded: number;
   hits: number;
   hitRatePct: number | null;
-  /** The two averages cover the same calls over the same days: the graded ones that have a benchmark. */
+  /** The two averages cover the same calls over the same days: the graded calls to buy that have a benchmark. */
   benchmarked: number;
   avgMovePct: number | null;
   avgSpyPct: number | null;
@@ -111,7 +116,7 @@ export interface RecordStats {
 export function recordStats(calls: FiledCall[]): RecordStats {
   const { counted, repeats, voids } = countedCalls(calls);
   const graded = counted.filter((c) => c.hit != null);
-  const benched = graded.filter((c) => c.actualPct != null && c.benchPct != null);
+  const benched = graded.filter((c) => expectedDirection(c.action) === 1 && c.actualPct != null && c.benchPct != null);
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   const hits = graded.filter((c) => c.hit).length;
   return {

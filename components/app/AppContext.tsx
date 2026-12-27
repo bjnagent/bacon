@@ -16,6 +16,8 @@ export interface MeState {
   themesMax: number;
   /** Whole days left on the reverse trial (server-computed), else null. */
   trialDaysLeft: number | null;
+  /** A plan can be bought on the web today. The iOS app asks the App Store instead. */
+  billingOpen: boolean;
 }
 
 export interface AnalyzeRequest { asset: string; cls: string; run: boolean; nonce: number }
@@ -39,6 +41,8 @@ export interface AppApi {
   navigate: (path: string, opts?: { replace?: boolean }) => void;
   /** Open a name's page (price, calls, saved analysis). Free, from anywhere. */
   openName: (symbol: string, assetClass?: string) => void;
+  /** The screen the name on show was opened from; null when that is Search. */
+  nameFrom: { label: string; path: string } | null;
   /** Open it AND run a new analysis, which spends one of the plan's deep dives. */
   openAnalyze: (t: { asset: string; cls?: string; run?: boolean }) => void;
   analyzeRequest: AnalyzeRequest | null;

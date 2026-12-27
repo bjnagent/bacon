@@ -181,6 +181,7 @@ describe("small helpers", () => {
     expect(oneRefreshHint(9)).toBe("Uses 1 refresh. 9 left this month.");
     expect(oneRefreshHint(0)).toBe("No refreshes left this month.");
     expect(oneRefreshHint(null)).toBe("Uses 1 refresh.");
+    expect(oneRefreshHint(4, "deep")).toBe("Uses 1 pressure test. 4 left this month.");
   });
   it("treats never-loaded as not stale, and five minutes as stale", () => {
     expect(isStale(0, 10_000_000)).toBe(false);

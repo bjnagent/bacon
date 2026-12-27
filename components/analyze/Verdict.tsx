@@ -36,7 +36,7 @@ function EstimateScale({ est, series, written }: { est: Estimates; series: Price
         <span className={s.nowm} style={{ left: at(series.last) }} />
       </div>
       <dl className={s.ends}>
-        {est.points.map((p, i) => <div key={p.key} style={i === 1 ? { left: `clamp(33%, ${at(p.level)}, 67%)` } : undefined}><dt>{p.name}</dt><dd className="t-num">{price(p.level)}</dd></div>)}
+        {est.points.map((p) => <div key={p.key}><dt>{p.name}</dt><dd className="t-num">{price(p.level)}</dd></div>)}
       </dl>
       <p className={s.why}>Estimates written {written}. The dot is the price now, {price(series.last)}.{est.why ? ` ${cap(undash(est.why)).replace(/\s*\(est\.?\)\s*$/i, "").replace(/([^.!?])$/, "$1.")}` : ""}</p>
     </div>

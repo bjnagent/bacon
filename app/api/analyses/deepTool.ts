@@ -9,7 +9,9 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
 import { gate } from "@/lib/entitlements";
-import { ask } from "@/lib/anthropic";
+import { ask, TruncatedError } from "@/lib/anthropic";
+import { looksLikeName, NOT_A_NAME } from "@/lib/assetText";
+import { mapClass } from "@/lib/lenses";
 import { parseDebate } from "@/lib/parsers";
 import { withinQuota, QUOTA_MESSAGE } from "@/lib/quota";
 import { cleanToolResult, isUuid, type ExtraKey } from "@/lib/analysisStore";
@@ -32,33 +34,34 @@ export async function runDeepTool(req: Request, spec: DeepToolSpec): Promise<Res
   const body = await readJson<{ asset?: unknown; assetClass?: unknown; analysisId?: unknown }>(req);
   if (!body) return fail(400, "Bad request", { code: "bad_request" });
   const asset = str(body.asset, 120);
-  const assetClass = str(body.assetClass, 60);
-  if (!asset) return fail(400, "Missing asset", { code: "bad_request" });
+  const assetClass = mapClass(str(body.assetClass, 60));
+  if (!looksLikeName(asset)) return fail(400, NOT_A_NAME, { code: "bad_request" });
   const analysisId = isUuid(body.analysisId) ? body.analysisId : null;
 
   if (!(await withinQuota(sb))) return fail(429, QUOTA_MESSAGE, { code: "daily_quota" });
   const g = await gate(sb, user, spec.key);
   if (!g.ok) return g.response;
 
-  let result: Record<string, string> | null = null;
+  const failed = () => fail(502, `${spec.failure}. Try again.`, { code: "upstream_failed" });
+  let text: string;
   try {
-    const text = await ask(
+    text = await ask(
       spec.system(),
       [{ role: "user", content: spec.question(asset, assetClass) }],
       true,
       spec.maxTokens,
       6,
       { route: spec.key, userId: user.id },
+      undefined,
+      { whole: true },
     );
-    result = cleanToolResult(parseDebate(text));
-  } catch {
-    result = null;
+  } catch (err) {
+    await (err instanceof TruncatedError ? g.refundUnusable(err.text) : g.refund());
+    return failed();
   }
-  // No sections back is a failed run, not a thin one: the member keeps the unit.
-  if (!result) {
-    await g.refund();
-    return fail(502, `${spec.failure}. Try again.`, { code: "upstream_failed" });
-  }
+  // No sections back is a failed run, not a thin one.
+  const result = cleanToolResult(parseDebate(text));
+  if (!result) { await g.refundUnusable(text); return failed(); }
 
   const saved = analysisId ? await saveToolResult(sb, analysisId, spec.key, result) : false;
   return NextResponse.json({ [spec.key]: result, saved });

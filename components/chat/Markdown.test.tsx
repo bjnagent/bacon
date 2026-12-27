@@ -26,6 +26,15 @@ describe("Markdown (model output → React nodes)", () => {
     expect(el.querySelector("code")?.textContent).toBe("code **not bold**");
   });
 
+  it("reads a heading with or without closing marks, however it is padded", () => {
+    expect(parseBlocks("## The case ##  ")).toEqual([{ t: "h", text: "The case" }]);
+    expect(parseBlocks("# Q3 results")).toEqual([{ t: "h", text: "Q3 results" }]);
+    const gap = " ".repeat(4000);
+    const t0 = performance.now();
+    expect(parseBlocks(`# a${gap}b${gap}c`)).toEqual([{ t: "h", text: `a${gap}b${gap}c` }]);
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+
   it("handles ***bold italic*** as one span", () => {
     const el = html("***both***");
     expect(el.querySelector("strong em")?.textContent).toBe("both");

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser, isResponse, readJson, fail } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { ROW_COLUMNS, isUuid, mergeExtras, parseExtrasPatch, toStored, toolExtras, type AnalysisRow } from "@/lib/analysisStore";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -36,7 +37,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (error) return fail(500, "Couldn't save that. Try again.", { code: "db_error" });
   if (!data) return notFound();
   const extras = mergeExtras((data as { extras?: unknown }).extras, patch);
-  const { error: upErr } = await auth.sb.from("analyses").update({ extras }).eq("id", id);
+  const { error: upErr } = await recordWriter(auth.sb).from("analyses").update({ extras }).eq("id", id).eq("user_id", auth.user.id);
   if (upErr) return fail(500, "Couldn't save that. Try again.", { code: "db_error" });
   return NextResponse.json({ extras: toolExtras(extras) });
 }

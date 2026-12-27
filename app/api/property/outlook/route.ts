@@ -1,6 +1,7 @@
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { gate } from "@/lib/entitlements";
-import { askStream } from "@/lib/anthropic";
+import { askStream, TruncatedError } from "@/lib/anthropic";
 import { propertyOutlookPrompt } from "@/lib/prompts";
 import { parseDebate } from "@/lib/parsers";
 import { normStance } from "@/lib/lenses";
@@ -17,8 +18,8 @@ export const maxDuration = 300;
 // POST: a web-search-grounded qualitative outlook for one property market,
 // seeded with the REAL index stats (the only numbers the model may assert).
 // Streams; the parsed result is persisted per user+market after the last chunk.
-// Metered (one "update") and needs the property feature; the unit is refunded
-// when the stream fails or yields nothing usable.
+// Metered (one "deep": it costs what a pressure test does) and needs the
+// property feature. The unit goes back when the work fails.
 export async function POST(req: Request) {
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
   const [series, pulse, calibration, instrumentMemo] = await Promise.all([
     getPropertySeries(sb, market.key).catch(orNull(`property series ${market.key}`)),
     raceAbort((signal) => communityPulse([market.label], `${market.country === "SG" ? "Singapore" : "Australia"} property market`, signal, { route: "property", userId: user.id }), 12_000, null),
-    getCalibrationMemo(sb),
+    getCalibrationMemo(sb, user.id),
     // Episodic memory: prior calls on THIS market and how they aged.
     getInstrumentMemo(sb, market.key),
   ]);
@@ -51,12 +52,12 @@ export async function POST(req: Request) {
   const pulseCtx = pulse ? `\n\nCOMMUNITY PULSE (live X via Grok — weigh in SENTIMENT; noisy, contrarian at extremes):\n${pulse.text}` : "";
   const calCtx = calibration ? `\n\nYOUR CALIBRATION (from your graded past calls — correct for these biases in the VERDICT):\n${calibration}` : "";
   return textStreamResponse(
-    askStream(propertyOutlookPrompt(market.label, statsLine), [{ role: "user", content: `Write the current deep view for ${market.label} — policy, rates, supply, district development & major projects, sentiment, rentals, 12-mo scenarios, 5/10-yr long run, the rent-vs-mortgage carry math, and your verdict.${pulseCtx}${calCtx}${instrumentMemo}` }], true, 1800, 6, { route: "property", userId: user.id }),
-    async (full, ok) => {
-      // Don't persist (or charge for) a truncated or unparseable outlook.
-      if (!ok) { await g.refund(); return; }
+    askStream(propertyOutlookPrompt(market.label, statsLine), [{ role: "user", content: `Write the current deep view for ${market.label} — policy, rates, supply, district development & major projects, sentiment, rentals, 12-mo scenarios, 5/10-yr long run, the rent-vs-mortgage carry math, and your verdict.${pulseCtx}${calCtx}${instrumentMemo}` }], true, 1800, 6, { route: "property", userId: user.id }, undefined, { whole: true }),
+    async (full, ok, err) => {
+      // A truncated or unparseable outlook is never saved.
+      if (!ok && !(err instanceof TruncatedError)) { await g.refund(); return; }
       const sec = parseDebate(full); // generic ===SECTION=== splitter
-      if (!sec.READ) { await g.refund(); return; }
+      if (!ok || !sec.READ) { await g.refundUnusable(full); return; }
       const bodyJson = {
         read: sec.READ, policy: sec.POLICY || "", rates: sec.RATES || "", supply: sec.SUPPLY || "",
         sentiment: sec.SENTIMENT || "", rental: sec.RENTAL || "", scenarios: sec.SCENARIOS || "",
@@ -70,7 +71,7 @@ export async function POST(req: Request) {
       if (head.startsWith("buy")) bodyJson.stance = "constructive";
       else if (head.startsWith("avoid") || head.startsWith("sell")) bodyJson.stance = "cautious";
       else if (head.startsWith("hold")) bodyJson.stance = "mixed";
-      await sb.from("property_outlooks").upsert({ user_id: user.id, market_key: market.key, body: bodyJson, created_at: new Date().toISOString() }, { onConflict: "user_id,market_key" });
+      await recordWriter(sb).from("property_outlooks").upsert({ user_id: user.id, market_key: market.key, body: bodyJson, created_at: new Date().toISOString() }, { onConflict: "user_id,market_key" });
       // Calibration: the property verdict is a graded call too (12-mo, vs the index).
       if (sec.VERDICT) {
         await recordCalls(sb, user.id, [{

@@ -5,10 +5,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // run up an unbounded Anthropic + search bill). Backed by the `ai_usage` table
 // and the `bump_ai_usage` RPC (supabase/schema.sql).
 //
-// Fail-OPEN by design: if the RPC or table isn't present yet (migration not
-// run), or the call errors, we ALLOW the request. A missing migration must
-// never take every AI route down — the worst case is the cap simply isn't
-// enforced until the schema is applied.
+// This cap fails OPEN: a missing migration must never take every AI route down.
+// It can, because the plan gate (lib/entitlements gate) always runs right after
+// it, on the same database, and is what turns away a missing account or a count
+// that can't be read.
 //
 // The default limit is deliberately generous so it never bites a real user's
 // normal session; it exists to stop abuse/runaway loops, and later becomes the
@@ -18,7 +18,7 @@ export const DEFAULT_DAILY_AI_LIMIT = 150;
 export async function withinQuota(sb: SupabaseClient, dailyLimit = DEFAULT_DAILY_AI_LIMIT): Promise<boolean> {
   try {
     const { data, error } = await sb.rpc("bump_ai_usage", { p_limit: dailyLimit });
-    if (error) return true;        // fail-open on any DB/RPC error
+    if (error) return true;        // the gate answers for it
     return data !== false;         // rpc returns boolean; only an explicit false blocks
   } catch {
     return true;                   // fail-open

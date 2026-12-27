@@ -24,7 +24,8 @@ export default function AuthFrame({ terms, children }: { terms?: boolean; childr
       <aside className={`${m.yolk} ${s.aside}`}>
         <p className={s.big}>Wake up to the market, already read.</p>
         <p className={s.small}>
-          One short page every morning: what mattered overnight, and three to five ideas, each with what would prove it wrong.
+          One short page every day, before the US market opens: what mattered overnight, and three to five ideas, each with
+          what would prove it wrong.
         </p>
       </aside>
     </div>

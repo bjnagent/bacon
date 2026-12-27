@@ -39,7 +39,7 @@ interface RawItem { indent: number; ordered: boolean; num: number; text: string 
 
 const UL = /^(\s*)([-*+•])\s+(.*)$/;
 const OL = /^(\s*)(\d{1,3})[.)]\s+(.*)$/;
-const HEAD = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
+const HEAD = /^\s{0,3}(#{1,6})\s+(\S.*)$/;
 const HR = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const FENCE = /^\s{0,3}(```|~~~)/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
@@ -56,6 +56,13 @@ function item(line: string): RawItem | null {
 }
 
 const startsBlock = (l: string) => HEAD.test(l) || FENCE.test(l) || HR.test(l) || QUOTE.test(l);
+
+/** "The case ##" → "The case". A loop, because a pattern for it takes seconds on a long run of spaces. */
+function headingText(t: string): string {
+  let end = t.length;
+  while (end && (t[end - 1] === " " || t[end - 1] === "#")) end--;
+  return t.slice(0, end);
+}
 
 const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
@@ -107,7 +114,7 @@ export function parseBlocks(src: string): Block[] {
       continue;
     }
     const h = HEAD.exec(line);
-    if (h) { flush(); blocks.push({ t: "h", text: h[2] }); i++; continue; }
+    if (h) { flush(); blocks.push({ t: "h", text: headingText(h[2]) }); i++; continue; }
     if (HR.test(line)) { flush(); blocks.push({ t: "hr" }); i++; continue; }
 
     if (TROW.test(line) && i + 1 < lines.length && TSEP.test(lines[i + 1])) {

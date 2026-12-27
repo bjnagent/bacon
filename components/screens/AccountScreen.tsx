@@ -20,6 +20,7 @@ import { pinScroll } from "@/components/account/pinScroll";
 import { planLine } from "@/components/account/plan";
 import { APP_VERSION, LEGAL, SUPPORT_EMAIL, supportMailto } from "@/components/account/constants";
 import { paths } from "@/lib/client/routes";
+import { forgetPerson } from "@/lib/client/forget";
 import { openPaywall } from "@/lib/client/paywall";
 import { cheapestPlanWith } from "@/lib/plans";
 import { openExternal } from "@/lib/native";
@@ -131,7 +132,9 @@ export default function AccountScreen({ active }: { active: boolean }) {
       await import("@/lib/client/push").then((m) => m.unregisterPush()).catch(() => {});
       const res = await fetch("/api/auth/signout", { method: "POST", redirect: "manual" });
       if (!res.ok && res.type !== "opaqueredirect") throw new Error(`signout ${res.status}`);
-      // Full reload, not the router: nothing of this account may survive in memory.
+      // Full reload, not the router: nothing of this account may survive in memory,
+      // nor in what this browser remembers.
+      forgetPerson();
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload is the point
       window.location.assign("/login?signedout=1");
     } catch {

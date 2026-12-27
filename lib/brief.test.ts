@@ -140,7 +140,11 @@ describe("standing ideas", () => {
     const out = bundle({ standing: [
       { name: "Frontline", ticker: "FRO", verb: "Accumulate", firstFlagged: "2026-12-15", run: 5, kill: "Rates fall below $40,000 a day", since: 4.23, asOf: "2026-12-21" },
       { name: "Gold", ticker: "GC=F", verb: "Watch", firstFlagged: "2026-12-21", run: 1, kill: "", since: null, asOf: null },
+      { name: "Cameco", ticker: "CCJ", verb: "Buy", firstFlagged: "2026-12-21", run: 1, kill: "A restart is pulled forward", since: null, asOf: null, broken: { date: "2026-12-21", why: "The restart moved to March: Reuters." } },
+      { name: "Nike", ticker: "NKE", verb: "Buy", firstFlagged: "2026-12-10", run: 0, kill: "Guidance is cut", since: null, asOf: null, broken: { date: "2026-12-20", why: "It was: Reuters." } },
     ] });
+    expect(out).toContain("- Nike (NKE): Buy, last in your briefs on Dec 10. Kill: Guidance is cut. THE READER WAS TOLD ON Dec 20 THAT THIS HAPPENED");
+    expect(out).toContain("- Cameco (CCJ): Buy, in your briefs since Dec 21 (1 in a row). Kill: A restart is pulled forward. THE READER WAS TOLD ON Dec 21 THAT THIS HAPPENED, so leave the idea out, or say what happened and why it still holds: The restart moved to March: Reuters.");
     expect(out).toContain("- Frontline (FRO): Accumulate, in your briefs since Dec 15 (5 in a row); price up 4.2% since then, to the Dec 21 close. Kill: Rates fall below $40,000 a day");
     expect(out).toContain("LAST BRIEF (ideas the reader has already seen");
     expect(out).not.toMatch(/standing/i);

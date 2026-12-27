@@ -5,7 +5,7 @@ import { TriangleAlert } from "lucide-react";
 import { AreaPicture } from "@/components/charts/AreaPicture";
 import type { DailyBrief, Idea, MarketResponse } from "@/lib/marketTypes";
 import { shortName } from "@/lib/displayName";
-import { countsLine, greeting, localDateLabel, LONG_HEADLINE, marketLine, standout } from "./brief";
+import { countsLine, greeting, localDateLabel, LONG_HEADLINE, marketLine, standout, writtenLabel } from "./brief";
 import s from "./Hero.module.css";
 
 /**
@@ -13,27 +13,43 @@ import s from "./Hero.module.css";
  * reader was last here. On a wide screen the thing that moved most is drawn
  * beside it, because a line going up says "oil jumped" faster than the words.
  */
-export default function Hero({ brief, market, now, writing, note, onIdea, onName }: {
+export default function Hero({ brief, market, now, writing, loading, note, onIdea, onName }: {
   brief: DailyBrief | null;
   market: MarketResponse | null;
   now: number;
   /** Text for the line shown while a brief is being written. */
   writing?: string | null;
+  /** The saved brief is on its way: hold its place, so nothing below moves when it lands. */
+  loading?: boolean;
   /** A quiet line under the read (house brief). */
   note?: ReactNode;
   onIdea: (idea: Idea) => void;
   onName: (symbol: string, cls: string) => void;
 }) {
   const [more, setMore] = useState(false);
+  const date = <p className={s.date}>{now ? `${greeting(now)} · ${localDateLabel(now)}` : " "}</p>;
+  if (loading) {
+    return (
+      <section className={s.hero} aria-label="Today’s read" aria-busy="true">
+        <div className={s.words}>
+          {date}
+          <h1 className={s.headline}><span className="sr-only">Today</span><i className={s.bar} /><i className={s.bar} /><i className={s.bar} /></h1>
+          <p className={s.read} role="status"><span className="sr-only">Getting your brief</span><i className={s.bar} /><i className={s.bar} /><i className={s.bar} /></p>
+          <i className={s.chipBar} />
+        </div>
+      </section>
+    );
+  }
   const items = brief?.items ?? [], changes = brief?.changes ?? null, tape = market?.tape ?? [];
-  const written = brief?.headline ?? "";
+  const wrote = brief?.headline ?? "";
   // A headline that runs to four lines isn't one. The figures make a better
   // first line, and the desk's sentence opens the read instead.
-  const plain = !writing && (!written || written.length > LONG_HEADLINE) ? marketLine(tape) : null;
-  const headline = plain ?? (written || (writing ? "Writing today’s brief" : "Today"));
-  const read = [plain && written ? `${written}.` : "", brief?.read ?? ""].filter(Boolean).join(" ");
+  const plain = !writing && (!wrote || wrote.length > LONG_HEADLINE) ? marketLine(tape) : null;
+  const headline = plain ?? (wrote || (writing ? "Writing today’s brief" : "Today"));
+  const read = [plain && wrote ? `${wrote}.` : "", brief?.read ?? ""].filter(Boolean).join(" ");
   const long = read.length > 190;
   const star = standout(tape);
+  const written = writing ? null : writtenLabel(brief, now);
 
   const killed = (changes?.killed ?? []).slice(0, 2);
   const counts = changes ? countsLine(changes, items.filter((i) => i.status === "changed").length) : "";
@@ -41,7 +57,8 @@ export default function Hero({ brief, market, now, writing, note, onIdea, onName
   return (
     <section className={s.hero} aria-label="Today’s read">
       <div className={s.words}>
-        <p className={s.date}>{now ? `${greeting(now)} · ${localDateLabel(now)}` : " "}</p>
+        {date}
+        {written && <p className={s.written}>{written}</p>}
         <h1 className={s.headline} data-long={headline.length > LONG_HEADLINE || undefined}>{headline}</h1>
         {writing && <p className={s.writing} role="status"><span className="ui-spinner" aria-hidden="true" />{writing}</p>}
         {read && (

@@ -57,7 +57,7 @@ function CallBody({ scored, today }: { scored: ScoredCall<RecordCall>; today: st
             {c.benchPct != null && gap != null ? <> The S&amp;P&nbsp;500 {ended ? "moved" : "has moved"} <Move value={c.benchPct} /> over the same days{level(gap, ended)}.</> : " There's no fair S&P 500 comparison for this one."}
           </p>
         ) : scored.outcome === "open" ? (
-          <p className={s.line}>{first > today ? `First priced ${fmtDate(first)}, 30 days after the call.` : "Old enough to price. The next nightly run should reach it."} It stays on the record whatever happens.</p>
+          <p className={s.line}>{first > today ? `First priced ${fmtDate(first)}, 30 days after the call.` : "No price for it yet. Bacon looks again every night."} It stays on the record whatever happens.</p>
         ) : null}
         {scored.ungraded && <p className={s.line}>{scored.ungraded.reason === "repeat" ? `Bacon had already made this call on ${fmtDay(scored.ungraded.of)}. Saying it again isn't a new call, so only that one counts.` : WHY[scored.ungraded.reason]}</p>}
       </div>

@@ -27,7 +27,10 @@ const meta = (over = {}) => ({ id: "11111111-1111-4111-8111-111111111111", symbo
 
 let posts: { url: string; body: Record<string, unknown> }[];
 let stored: unknown;
+let watched: Record<string, unknown>[];
 let analyze: () => Response;
+/** Routes that answer with a server error. */
+let broken: string[];
 
 function setApp(symbol: string | null, over: Record<string, unknown> = {}) {
   const left = (over.left as number | undefined) ?? 7;
@@ -43,7 +46,7 @@ function setApp(symbol: string | null, over: Record<string, unknown> = {}) {
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
-  posts = []; stored = null;
+  posts = []; stored = null; watched = []; broken = [];
   analyze = () => new Response(`@@bacon-meta ${JSON.stringify(meta())}\n${BODY}`, { status: 200 });
   __resetSeriesStore(); invalidate("");
   Element.prototype.scrollIntoView = () => {};
@@ -56,14 +59,21 @@ beforeEach(() => {
       posts.push({ url, body: JSON.parse(String(init.body)) });
       return url.includes("/api/analyze") ? analyze() : json({ debate: { SYNTHESIS: "The bulls win, narrowly." } });
     }
+    if (broken.some((b) => url.includes(b))) return json({ error: "Something went wrong on our side." }, 500);
+    if (url.includes("/api/lookup")) {
+      const q = new URL(url, "http://x").searchParams.get("q")!;
+      return json({ q, matches: ["nke", "nike"].includes(q) ? [{ symbol: "NKE", name: "Nike" }] : [] });
+    }
     if (url.includes("/api/series")) {
       const have: Record<string, unknown> = { FRO: price("FRO"), MSFT: price("MSFT"), SPY: price("SPY", "S&P 500 fund", "etf"), "HG=F": price("HG=F", "Copper", "commodity") };
       const want = new URL(url, "http://x").searchParams.get("symbols")!.split(",");
+      if (!want.some((s) => /^[A-Z0-9.^=/ -]+$/.test(s))) return json({ error: "No valid symbols in the request.", code: "bad_request" }, 400);
       return json({ series: Object.fromEntries(want.map((s) => [s, have[s] ?? null])) });
     }
     if (url.includes("/api/brief")) return json({ brief: { id: "b", briefDate: "2026-12-19", generatedAt: "2026-12-19T06:00:00Z", headline: "", read: "", caveat: "", items: [idea], changes: null }, house: false });
     if (url.includes("/api/calibration")) return json({ calls: [call] });
-    if (url.includes("/api/analyses?")) return json({ analysis: stored });
+    if (url.includes("/api/analyses?")) return json({ analysis: await stored });
+    if (url.includes("/api/watchlist")) return json({ items: watched });
     if (url.includes("/api/analyses/")) return json({ analysis: { meta: meta({ id: "a1", symbol: "MSFT", query: "MSFT", cache: "own" }), content: BODY, extras: {} } });
     if (url.includes("/api/analyses")) return json({ items: [run] });
     if (url.includes("/api/market")) return json({ clock: { today: "2026-12-20", lastSession: points[29].d, isOpen: false, closeLabel: "Friday’s close" }, tape: [] });
@@ -97,12 +107,51 @@ describe("a name's page", () => {
     expect(screen.queryByText("Calls on this name")).toBeNull();
   });
 
-  it("gives an unknown symbol no figure, and a way on", async () => {
-    setApp("NIKE");
+  it("gives something people say but nobody lists no figure, and still offers a report", async () => {
+    setApp("STRIPE");
     render(<AnalyzeScreen active />);
-    const heading = await screen.findByRole("heading", { name: "No price for NIKE" });
-    expect(heading.parentElement?.textContent).toContain("try its ticker instead");
+    expect(await screen.findByRole("heading", { name: "No price for STRIPE" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What does the evidence say about STRIPE?" })).toBeTruthy();
+    await runButton();
     expect(document.body.textContent).not.toMatch(/\$\d|\d%/);
+  });
+
+  it.each(["ADMIN", "🍕", "ZZZZQQ"])("can’t find %s, and offers a search instead of a report", async (symbol) => {
+    setApp(symbol);
+    render(<AnalyzeScreen active />);
+    expect(screen.queryByRole("button", { name: "Get the report" })).toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: "We can’t find that name" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: /Company, ticker, coin/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /report|Follow/ })).toBeNull();
+  });
+
+  it("offers the company a near miss was meant for", async () => {
+    const app = setApp("NIKE");
+    render(<AnalyzeScreen active />);
+    fireEvent.click(await screen.findByRole("button", { name: "Nike" }));
+    expect(app.openName).toHaveBeenCalledWith("NKE", "Equity / Stock");
+  });
+
+  it("says a price didn’t load, not that there is none, and tries again", async () => {
+    broken = ["/api/series"];
+    setApp("FRO");
+    render(<AnalyzeScreen active />);
+    const failed = await screen.findByRole("heading", { name: "Couldn’t load the price" });
+    expect(screen.queryByText(/No price for/)).toBeNull();
+    broken = [];
+    fireEvent.click(within(failed.parentElement!).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("$22.90")).toBeTruthy();
+  });
+
+  it("doesn’t say nothing is written when what was written didn’t load", async () => {
+    broken = ["/api/brief", "/api/calibration"];
+    setApp("FRO");
+    render(<AnalyzeScreen active />);
+    const failed = await screen.findByText(/Couldn’t load everything Bacon has said about FRO/);
+    expect(screen.queryByText(/hasn’t written about/)).toBeNull();
+    broken = [];
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Ships are going the long way round/)).toBeTruthy();
   });
 
   it("runs once, when asked, from the button", async () => {
@@ -112,6 +161,36 @@ describe("a name's page", () => {
     expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
     expect(posts).toEqual([{ url: "/api/analyze", body: { asset: "FRO", assetClass: "Equity / Stock", force: false } }]);
     await waitFor(() => expect(app.refreshMe).toHaveBeenCalled());
+  });
+
+  it("stops saying nothing is written once a report is on the page", async () => {
+    setApp("NKE");
+    const view = render(<AnalyzeScreen active />);
+    expect(await screen.findByText(/hasn’t written about/)).toBeTruthy();
+    fireEvent.click(await runButton());
+    expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
+    expect(screen.queryByText(/hasn’t written about/)).toBeNull();
+    view.unmount();
+    stored = { meta: meta({ symbol: "NKE", query: "NKE", cache: "own" }), content: BODY, extras: {} };
+    setApp("NKE"); invalidate("");
+    render(<AnalyzeScreen active />);
+    expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "What Bacon says" })).toBeNull();
+  });
+
+  it("doesn’t say nothing is written above a member’s older report", async () => {
+    setApp("MSFT");
+    render(<AnalyzeScreen active />);
+    expect(await screen.findByText(/Your last one, /)).toBeTruthy();
+    expect(screen.queryByText(/hasn’t written about/)).toBeNull();
+  });
+
+  it("shows the last check on a followed name without waiting for the report lookup", async () => {
+    stored = new Promise(() => {});
+    watched = [{ symbol: "MSFT", asset_class: "Equity / Stock", lean: "constructive", lean_reason: "Cloud orders keep growing" }];
+    setApp("MSFT", { watchlist: watched });
+    render(<AnalyzeScreen active />);
+    expect(await screen.findByText(/Cloud orders keep growing/)).toBeTruthy();
   });
 
   it("says what a run costs", async () => {
@@ -175,6 +254,15 @@ describe("a name's page", () => {
     expect(await screen.findByText("The bulls win, narrowly.")).toBeTruthy();
     expect(posts.map((p) => p.url)).toEqual(["/api/debate"]);
     expect(posts[0].body).toMatchObject({ asset: "FRO", analysisId: "11111111-1111-4111-8111-111111111111" });
+  });
+
+  it("asks it about the listing the report is on, not the words typed to find it", async () => {
+    stored = { meta: meta({ cache: "own", query: "FRO, should I buy it?" }), content: BODY, extras: {} };
+    setApp("FRO");
+    render(<AnalyzeScreen active />);
+    fireEvent.click(await screen.findByRole("button", { name: /better argument/ }));
+    expect(await screen.findByText("The bulls win, narrowly.")).toBeTruthy();
+    expect(posts[0].body).toMatchObject({ asset: "FRO" });
   });
 
   it("offers an older run of the same name, free", async () => {

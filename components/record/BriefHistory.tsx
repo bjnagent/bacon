@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Button, Move, Sheet, Skeleton } from "@/components/ui";
+import { useApp } from "@/components/app/AppContext";
+import { oneRefreshHint } from "@/components/watchlist/logic";
 import { splitIntro } from "@/lib/briefText";
 import { tickerTag } from "@/lib/displayName";
 import { VERDICT, activeKills, ideaKey, isPriced, type BriefRow } from "./briefModel";
@@ -17,8 +19,9 @@ import s from "./BriefHistory.module.css";
 /**
  * Kill conditions that have been met, said plainly at the top of the screen
  * rather than buried in a row. Only recent ones: the nightly watcher re-checks
- * (and clears) the LATEST brief's alert, so one on an older brief is history,
- * not news. Every alert still marks its brief below and opens in its sheet.
+ * (and clears) the LATEST brief's alerts, but one on an older brief stays, and
+ * after a while it is history, not news. Every alert still marks its brief below
+ * and opens in its sheet.
  */
 export function KillAlerts({ briefs, onOpen, since }: { briefs: BriefRow[]; onOpen: (id: string) => void; since?: string }) {
   const kills = activeKills(briefs).filter((k) => !since || (k.at ?? k.briefDate).slice(0, 10) >= since);
@@ -95,6 +98,7 @@ const gapText = (n: number) => (Math.abs(n) < 0.05 ? "level with the S&P\u00a050
 const sentence = (t: string) => { const x = t.trim(); return /[.!?]$/.test(x) ? x : `${x}.`; };
 
 export function BriefSheet({ briefs, api }: { briefs: BriefRow[]; api: BriefHistoryApi }) {
+  const left = useApp().remaining("update");
   const b = api.openId ? briefs.find((x) => x.id === api.openId) ?? null : null;
   const priced = b ? api.roiFor(b.id) : undefined;
   const results = priced?.results ?? [];
@@ -120,6 +124,7 @@ export function BriefSheet({ briefs, api }: { briefs: BriefRow[]; api: BriefHist
           <Button loading={isPricing} disabled={!!api.pricing && !isPricing} onClick={() => api.price(b.id)}>
             {isPricing ? "Pricing" : priced ? "Price again" : "Price these ideas"}
           </Button>
+          <p className={s.quiet}>{oneRefreshHint(left).replace(/^Uses/, "Checking how it aged uses")}</p>
         </div>
       ) : undefined}
     >

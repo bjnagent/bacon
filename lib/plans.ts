@@ -54,7 +54,7 @@ export const METER_LABEL: Record<Meter, { one: string; many: string }> = {
 
 export const FEATURE_LABEL: Record<Feature, string> = {
   personal_brief: "Your own daily brief",
-  house_brief: "The daily house brief",
+  house_brief: "The shared daily brief",
   kill_watch: "Alerts when an idea breaks",
   email_brief: "Morning email",
   push_alerts: "Push alerts",
@@ -74,38 +74,41 @@ const FREE_LIMITS: Record<Meter, number> = { analysis: 3, deep: 0, chat: 10, swe
 const PRO_LIMITS: Record<Meter, number> = { analysis: 25, deep: 15, chat: 80, sweep: 20, update: 40 };
 const DESK_LIMITS: Record<Meter, number> = { analysis: 80, deep: 50, chat: 250, sweep: 40, update: 100 };
 
+/** Longest theme anyone can save. The nightly brief reads every theme, so this bounds its cost. */
+export const THEME_LABEL_MAX = 80;
+
 export const PLANS: Record<PlanId, Plan> = {
   free: {
     id: "free",
     name: "Free",
-    tagline: "See how the desk thinks.",
+    tagline: "See how Bacon thinks.",
     price: { monthly: 0, annual: 0 },
     limits: FREE_LIMITS,
     watchlistMax: 5,
     themesMax: 3,
     features: ["house_brief"],
     highlights: [
-      "The daily house brief",
+      "The shared daily brief",
       `${FREE_LIMITS.analysis} full reports a month`,
       `${FREE_LIMITS.chat} chat messages a month`,
       "Track up to 5 names",
-      "The public, graded track record",
+      "The public track record",
     ],
   },
   pro: {
     id: "pro",
     name: "Pro",
-    tagline: "Your own overnight research desk.",
+    tagline: "Your own brief, every day.",
     price: { monthly: 19.99, annual: 179.99 },
     limits: PRO_LIMITS,
     watchlistMax: 30,
     themesMax: 10,
     features: ["house_brief", "personal_brief", "kill_watch", "email_brief", "push_alerts", "debate", "personas", "property"],
     highlights: [
-      "A brief built from your watchlist & themes, every morning",
+      "A brief built from your watchlist & themes, every day",
       `${PRO_LIMITS.analysis} full reports + ${PRO_LIMITS.deep} pressure tests a month`,
       "Bull vs Bear and investor takes",
-      "Kill-condition watch with push alerts",
+      "Alerts when an idea breaks",
       `${PRO_LIMITS.chat} chat messages a month`,
       "Track up to 30 names + SG/AU property",
     ],
@@ -113,7 +116,7 @@ export const PLANS: Record<PlanId, Plan> = {
   desk: {
     id: "desk",
     name: "Desk",
-    tagline: "For the investor who runs a process.",
+    tagline: "For people who dig into every idea.",
     price: { monthly: 49.99, annual: 449.99 },
     limits: DESK_LIMITS,
     watchlistMax: 100,
@@ -162,7 +165,7 @@ export const ROUTE_GATES: Record<string, { meter: Meter; feature?: Feature }> = 
   scout: { meter: "update", feature: "personal_brief" },
   news: { meter: "update" },
   "track-update": { meter: "update" },
-  "property-outlook": { meter: "update", feature: "property" },
+  "property-outlook": { meter: "deep", feature: "property" },
 };
 
 export function isPlanId(v: unknown): v is PlanId {
@@ -223,10 +226,10 @@ export const UNIT_COST_USD: Record<Meter, number> = {
   // $0.01 a call on every model and is now about half of each user-initiated
   // cost, so these move with the search caps more than with the model.
   analysis: 0.12,  // Sonnet 5.5 + up to 6 searches; ledger repriced to 5.5: 0.085 (n=2)
-  deep: 0.11,      // debate/personas/redteam/chain; ledger debate repriced: 0.096 (n=2)
+  deep: 0.11,      // debate/personas/redteam/chain/property outlook; ledger debate repriced: 0.096 (n=2)
   chat: 0.05,      // Sonnet 5.5 streaming turn with ≤5 searches; ledger repriced: 0.046 (n=1)
   sweep: 0.04,     // on-demand brief on Haiku 5.5 with up to 6 searches; nightly brief call 0.012, p90 0.025
-  update: 0.01,    // scout/news/track refresh on the cheap tier (0.0007–0.0036), Haiku 5.5 fallback
+  update: 0.01,    // scout/news/track refresh/brief review on the cheap tier (0.0007–0.0036), Haiku 5.5 fallback
 };
 
 /**

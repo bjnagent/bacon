@@ -438,6 +438,9 @@ function readTicker(raw: string, nameText: string | null | undefined, hint: Hint
   return null;
 }
 
+/** Nothing is written this long, remarks included. What is longer names nothing, and the patterns above slow down sharply on it. */
+const MAX_WRITTEN = 200;
+
 /**
  * The one instrument this text names, or null.
  *
@@ -450,6 +453,8 @@ function readTicker(raw: string, nameText: string | null | undefined, hint: Hint
  */
 export function resolveInstrument(ticker: string | null | undefined, name?: string | null, cls?: string | null): ResolvedInstrument | null {
   const hint = readClass(cls);
+  if (String(ticker ?? "").length > MAX_WRITTEN) return null;
+  if (String(name ?? "").length > MAX_WRITTEN) name = null;
   const raw = String(ticker ?? "").replace(/[​ ]/g, " ").replace(/\*+/g, "").trim();
   if (raw && !DASHES.test(raw)) return readTicker(raw, name, hint);
   // No symbol. A name counts only when the whole of it names an instrument

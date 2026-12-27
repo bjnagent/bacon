@@ -84,14 +84,14 @@ export function planStatus(me: MeState, fmt: DateFmt = {}): { text: string; tone
       if (plan.cancelAtPeriodEnd) return { text: end ? `Cancelled. You keep it until ${end}.` : "Cancelled. You keep it until this period ends.", tone: "warn" };
       return { text: end ? `${billed}Renews ${end}.` : `${billed}Active.`, tone: "neutral" };
     }
-    default: return { text: "The shared morning brief, and a little of everything else each month.", tone: "neutral" };
+    default: return { text: "The shared daily brief, and a little of everything else each month.", tone: "neutral" };
   }
 }
 
 /** What each allowance buys, for someone who has never used it. */
 export const METER_PLAIN: Record<Meter, string> = {
   analysis: "A full look at one name, ending in a verdict.",
-  deep: "One tool that argues with an idea, like Bull vs Bear.",
+  deep: "One tool that argues with an idea, like Bull vs Bear, or one property outlook.",
   chat: "Questions you ask Bacon.",
   sweep: "Your brief, rewritten when you ask.",
   update: "A fresh read on a name, a theme or the headlines.",

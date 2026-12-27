@@ -7,7 +7,7 @@ import type { DailyBar, DailySeries } from "./market";
 
 const h = vi.hoisted(() => ({ series: {} as Record<string, unknown>, asked: [] as string[] }));
 vi.mock("./priceCache", () => ({ getCachedSeries: async (_: unknown, s: string) => { h.asked.push(s); return h.series[s] ?? null; } }));
-vi.mock("./property", () => ({ getPropertySeries: async (_: unknown, s: string) => h.series[`property:${s}`] ?? null }));
+vi.mock("./property", async (orig) => ({ marketByKey: (await orig<typeof import("./property")>()).marketByKey, getPropertySeries: async (_: unknown, s: string) => h.series[`property:${s}`] ?? null }));
 
 import { callsFromBrief, callsToFile, callWindow, gradeCalls, gradedSymbolFor, recordCalls, type NewCall, type RecentCall } from "./calls";
 
@@ -19,7 +19,8 @@ class Table implements PromiseLike<{ data: unknown; error: unknown }> {
   private patch: Row | null = null;
   private put: Row[] | null = null;
   private cols = "";
-  private max = Infinity;
+  private max = 1000;   // PostgREST never returns more in one answer
+  private skip = 0;
   private sort?: (a: Row, b: Row) => number;
   constructor(private db: Db, private name: string) {}
   private get rows() { return (this.db.tables[this.name] ??= []); }
@@ -29,14 +30,15 @@ class Table implements PromiseLike<{ data: unknown; error: unknown }> {
   eq(c: string, v: unknown) { this.tests.push((r) => r[c] === v); return this; }
   neq(c: string, v: unknown) { this.tests.push((r) => r[c] != null && r[c] !== v); return this; }
   is(c: string) { this.tests.push((r) => r[c] == null); return this; }
-  not(c: string) { this.tests.push((r) => r[c] != null); return this; }
+  not(c: string, op: string, v: unknown) { this.tests.push(op === "in" ? (r) => !String(v).slice(1, -1).split(",").includes(String(r[c])) : (r) => r[c] != null); return this; }
   in(c: string, vs: unknown[]) { this.tests.push((r) => vs.includes(r[c])); return this; }
   lte(c: string, v: string) { this.tests.push((r) => String(r[c]) <= v); return this; }
   gt(c: string, v: string) { this.tests.push((r) => String(r[c]) > v); return this; }
   gte(c: string, v: string) { this.tests.push((r) => String(r[c]) >= v); return this; }
   or(f: string) { this.cols += f; if (f.startsWith("graded_symbol.is.null")) this.tests.push((r) => r.graded_symbol !== "void"); return this; }
-  order(c: string, o: { ascending: boolean }) { this.sort ??= (a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (o.ascending ? 1 : -1); return this; }
-  limit(n: number) { this.max = n; return this; }
+  order(c: string, o = { ascending: true }) { this.sort ??= (a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (o.ascending ? 1 : -1); return this; }
+  range(a: number, b: number) { this.skip = a; return this.limit(b - a + 1); }
+  limit(n: number) { this.max = Math.min(n, 1000); return this; }
   then<A, B>(ok?: ((v: { data: unknown; error: unknown }) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) { return Promise.resolve(this.run()).then(ok, bad); }
   private run() {
     const names = `${this.cols} ${JSON.stringify(this.patch ?? this.put ?? "")}`;
@@ -50,7 +52,7 @@ class Table implements PromiseLike<{ data: unknown; error: unknown }> {
     }
     const hit = this.rows.filter((r) => this.tests.every((t) => t(r)));
     if (this.patch) { for (const r of hit) Object.assign(r, this.patch); return { data: null, error: null }; }
-    return { data: (this.sort ? [...hit].sort(this.sort) : hit).slice(0, this.max).map((r) => ({ ...r })), error: null };
+    return { data: (this.sort ? [...hit].sort(this.sort) : hit).slice(this.skip, this.skip + this.max).map((r) => ({ ...r })), error: null };
   }
 }
 class Db {
@@ -79,7 +81,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 let id = 0;
 const stored = (p: Row): Row => ({
-  id: `c${id++}`, user_id: "u", source: "brief", instrument: "FRO", action: "buy", target_base: null, target_kind: null,
+  id: `c${id++}`, user_id: "u", source: "brief", instrument: "FRO", action: "buy", target_text: null, target_base: null, target_kind: null,
   horizon_date: "2026-12-01", created_at: "2026-09-01T13:00:00Z", actual_pct: null, bench_pct: null, direction_hit: null, target_err_pct: null, graded_at: null, graded_symbol: null, ...p,
 });
 const add = (p: Row) => { const r = stored(p); (db.tables.calls ??= []).push(r); return r; };
@@ -90,12 +92,13 @@ describe("gradedSymbolFor", () => {
     [{ instrument: "HG", cls: "Commodity" }, "HG=F"], [{ instrument: "HG", cls: "Equity / Stock" }, "HG"],
     [{ instrument: "CIFR / HUT" }, "void"], [{ instrument: "^TNX" }, "void"],
   ] as const)("%o → %s", (c, want) => expect(gradedSymbolFor({ source: "brief", ...c })).toBe(want));
-  it("keeps a property market's own key", () => expect(gradedSymbolFor({ source: "property", instrument: "SG HDB" })).toBe("SG HDB"));
+  it("keeps a property market's own key", () => expect(gradedSymbolFor({ source: "property", instrument: "sg-hdb" })).toBe("sg-hdb"));
+  it("has nothing to price for a property market nobody publishes", () => expect(gradedSymbolFor({ source: "property", instrument: "nowhere" })).toBe("void"));
 });
 
 describe("callsToFile", () => {
   const call = (p: Partial<NewCall> = {}): NewCall => ({ source: "brief", instrument: "USD/JPY", action: "Buy — rates", horizonDays: 90, ...p });
-  const past = (p: Partial<RecentCall> = {}): RecentCall => ({ source: "brief", instrument: "USD/JPY", action: "buy", call_date: "2026-12-18", graded_symbol: "JPY=X", ...p });
+  const past = (p: Partial<RecentCall> = {}): RecentCall => ({ source: "brief", instrument: "USD/JPY", action: "buy", call_date: "2026-12-18", horizon_date: "2026-12-20", graded_symbol: "JPY=X", ...p });
   const filed = (calls: NewCall[], recent: RecentCall[]) => callsToFile(calls, recent, TODAY).map((c) => c.instrument);
 
   it("files an idea once per run, however it is spelled", () => {
@@ -108,10 +111,25 @@ describe("callsToFile", () => {
     expect(filed([call()], [past({ call_date: "2026-12-08" })])).toEqual([]);
     expect(filed([call()], [past({ call_date: "2026-12-07" })])).toEqual(["USD/JPY"]);
   });
+  it("doesn't file it again while the last one is still open", () => {
+    expect(filed([call()], [past({ call_date: "2026-10-01", horizon_date: "2026-12-23" })])).toEqual([]);
+    expect(filed([call()], [past({ call_date: "2026-10-01", horizon_date: TODAY })])).toEqual(["USD/JPY"]);
+    expect(filed([call({ action: "Avoid — rates" })], [past({ call_date: "2026-10-01", horizon_date: "2027-01-23" })])).toEqual(["USD/JPY"]);
+  });
+  it("files an idea held for ninety days once per horizon, not once a fortnight", () => {
+    const days = (horizonDays: number) => {
+      const recent: RecentCall[] = [], at = (i: number) => new Date(Date.parse("2026-09-01") + i * 86_400_000).toISOString().slice(0, 10);
+      for (let i = 0; i < 90; i++) if (callsToFile([call({ horizonDays })], recent.filter((r) => r.horizon_date > at(i)), at(i)).length) recent.push(past({ call_date: at(i), horizon_date: at(i + horizonDays) }));
+      return recent.length;
+    };
+    expect(days(180)).toBe(1);
+    expect(days(56)).toBe(2);
+  });
   it("still updates a call filed earlier today", () => {
     expect(filed([call()], [past({ call_date: "2026-12-15" }), past({ call_date: TODAY, action: "watch" })])).toEqual(["USD/JPY"]);
   });
   it("files one row when a brief names the same thing twice", () => expect(filed([call(), call({ instrument: "USDJPY" })], [])).toEqual(["USD/JPY"]));
+  it("files nothing that isn't a call", () => expect(filed([call({ action: "Verdict — see below" }), call({ action: "**Buy** — rates" })], [])).toEqual(["USD/JPY"]));
   it("files a basket as void, and only once", () => {
     expect(callsToFile([call({ instrument: "CIFR / HUT" })], [], TODAY)[0].symbol).toBe("void");
     expect(filed([call({ instrument: "CIFR / HUT" })], [past({ instrument: "CIFR / HUT", graded_symbol: "void" })])).toEqual([]);
@@ -125,13 +143,40 @@ describe("recordCalls", () => {
     await recordCalls(db.client, "u", [copper]);
     expect(db.tables.calls).toMatchObject([{ instrument: "HG", graded_symbol: "HG=F", action: "accumulate", target_base: 12, target_kind: "pct", call_date: TODAY }]);
   });
+  it("stores the call as one plain word", async () => {
+    await recordCalls(db.client, "u", [{ ...copper, action: "**Accumulate**: supply" }]);
+    expect(db.tables.calls[0].action).toBe("accumulate");
+  });
   it("does not file it again the next day", async () => {
-    db.tables.calls = [{ user_id: "u", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21" }];
+    db.tables.calls = [{ user_id: "u", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21", horizon_date: "2027-02-15" }];
     await recordCalls(db.client, "u", [copper]);
     expect(db.tables.calls).toHaveLength(1);
   });
+  it("does not file it again months later while it is open, however much was filed since", async () => {
+    const open = { user_id: "u", source: "brief", action: "buy", horizon_date: "2027-02-15" };
+    db.tables.calls = [
+      ...Array.from({ length: 1200 }, (_, i) => ({ ...open, instrument: `N${i}`, graded_symbol: `N${i}`, call_date: "2026-12-01" })),
+      { ...open, instrument: "HG=F", graded_symbol: "HG=F", call_date: "2026-08-20" },
+    ];
+    await recordCalls(db.client, "u", [copper]);
+    expect(db.tables.calls).toHaveLength(1201);
+  });
+  it("files a call taken back and made again, though the change of mind has ended since", async () => {
+    const past = { user_id: "u", source: "brief", instrument: "HG=F", graded_symbol: "HG=F" };
+    db.tables.calls = [
+      { ...past, action: "buy", call_date: "2026-09-01", horizon_date: "2027-02-28" },
+      { ...past, action: "avoid", call_date: "2026-10-01", horizon_date: "2026-11-01" },
+    ];
+    await recordCalls(db.client, "u", [copper]);
+    expect(db.tables.calls).toHaveLength(3);
+  });
+  it("says so when an action isn't one it knows, instead of dropping it silently", async () => {
+    await recordCalls(db.client, "u", [copper, { ...copper, instrument: "GC=F", action: "Nibble — momentum" }]);
+    expect(db.tables.calls).toHaveLength(1);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("GC=F: Nibble"));
+  });
   it("ignores another account's calls", async () => {
-    db.tables.calls = [{ user_id: "other", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21" }];
+    db.tables.calls = [{ user_id: "other", source: "brief", instrument: "HG=F", action: "buy", graded_symbol: "HG=F", call_date: "2026-12-21", horizon_date: "2027-02-15" }];
     await recordCalls(db.client, "u", [copper]);
     expect(db.tables.calls).toHaveLength(2);
   });
@@ -168,7 +213,7 @@ describe("callWindow", () => {
 describe("gradeCalls", () => {
   it("grades a finished call and SPY between the same two days", async () => {
     h.series.FRO = line("FRO", 20, 30);
-    const r = add({ target_base: 10, target_kind: "pct" });
+    const r = add({ target_text: "est. +10%" });
     expect(await gradeCalls(db.client, NOW)).toEqual({ graded: 1, finalized: 1, healed: 0, voided: 0 });
     const w = callWindow(h.series.FRO as DailySeries, "2026-09-01", "2026-12-01", TODAY)!, spy = callWindow(h.series.SPY as DailySeries, "2026-09-01", "2026-12-01", TODAY)!;
     const actual = (w.exit.close / w.entry.close - 1) * 100;
@@ -261,19 +306,95 @@ describe("gradeCalls", () => {
     expect(over.graded_at).not.toBeNull();
   });
 
+  it("scores a target on what was written, not on the number stored for it", async () => {
+    h.series.FRO = line("FRO", 20, 30);
+    const r = add({ target_text: "est. +10-15%", target_base: -15, target_kind: "pct" });
+    await gradeCalls(db.client, NOW);
+    expect(r.target_err_pct).toBeCloseTo(Number(r.actual_pct) - 12.5, 9);
+  });
+
   it("doesn't score a target quoted in another unit", async () => {
     h.series["HG=F"] = line("HG=F", 4, 5);
-    const r = add({ instrument: "HG=F", target_base: 13500, target_kind: "price" });
+    const r = add({ instrument: "HG=F", target_text: "$13,500 a tonne" });
     await gradeCalls(db.client, NOW);
     expect(r.graded_at).not.toBeNull();
     expect(r.target_err_pct).toBeNull();
   });
 
   it("grades property on its own index, with no benchmark", async () => {
-    h.series["property:SG HDB"] = line("SG HDB", 100, 103);
-    const r = add({ instrument: "SG HDB", source: "property" });
+    h.series["property:sg-hdb"] = line("sg-hdb", 100, 103);
+    const r = add({ instrument: "sg-hdb", source: "property" });
     await gradeCalls(db.client, NOW);
-    expect(r).toMatchObject({ bench_pct: null, direction_hit: true, graded_symbol: "SG HDB" });
+    expect(r).toMatchObject({ bench_pct: null, direction_hit: true, graded_symbol: "sg-hdb" });
+  });
+
+  it.each([
+    ["an end date that isn't one", { horizon_date: "-infinity" }],
+    ["a year JavaScript can't read", { horizon_date: "10000-01-01", actual_pct: 1 }],
+    ["an end before its start", { horizon_date: "1990-01-01" }],
+    ["an end no call has", { horizon_date: "9999-12-31" }],
+    ["a start that isn't one", { created_at: "-infinity" }],
+  ])("voids a row with %s, and grades the rest of its symbol", async (_, bad) => {
+    h.series.FRO = line("FRO", 20, 30);
+    const broken = add({ user_id: "other", ...bad }), good = add({});
+    await gradeCalls(db.client, NOW);
+    expect(good.graded_at).not.toBeNull();
+    expect(broken).toMatchObject({ graded_symbol: "void", actual_pct: null, graded_at: null });
+    expect(await gradeCalls(db.client, NOW)).toEqual({ graded: 0, finalized: 0, healed: 0, voided: 0 });
+  });
+  it("grades the rest of a symbol when saving one row fails", async () => {
+    h.series.FRO = line("FRO", 20, 30);
+    const broken = add({}), good = add({});
+    const from = db.from.bind(db);
+    vi.spyOn(db, "from").mockImplementation((name) => {
+      const t = from(name), eq = t.eq.bind(t);
+      t.eq = (c, v) => { if (v === broken.id) throw new Error("no"); return eq(c, v); };
+      return t;
+    });
+    await gradeCalls(db.client, NOW);
+    expect(good.graded_at).not.toBeNull();
+  });
+  it("voids what can never be priced, once it is long over: no history back to the call", async () => {
+    h.series["JPY=X"] = line("JPY=X", 150, 160);
+    const old = add({ instrument: "USD/JPY", created_at: "2026-01-05T13:00:00Z", horizon_date: "2026-03-01" });
+    await gradeCalls(db.client, NOW);
+    expect(old.graded_symbol).toBe("void");
+  });
+
+  describe("one member with a long backlog", () => {
+    const HOUSE = "11111111-1111-4111-8111-111111111111";
+    afterEach(() => { vi.unstubAllEnvs(); });
+    /** 600 calls nobody has a price for, all ahead of everyone else's in the queue. */
+    const backlog = (p: Row) => { for (let i = 0; i < 600; i++) add({ user_id: "busy", instrument: `ZZ${i}`, created_at: "2026-08-01T13:00:00Z", horizon_date: "2026-11-01", ...p }); };
+
+    it("doesn't keep others from their result", async () => {
+      h.series.FRO = line("FRO", 20, 30);
+      backlog({});
+      const mine = add({ user_id: "quiet" });
+      await gradeCalls(db.client, NOW);
+      expect(mine.graded_at).not.toBeNull();
+    });
+    it("doesn't keep others from their first price", async () => {
+      h.series.FRO = line("FRO", 20, 30);
+      backlog({ created_at: "2026-11-20T13:00:00Z", horizon_date: "2027-06-01" });
+      const mine = add({ user_id: "quiet", created_at: "2026-09-01T13:00:00Z", horizon_date: "2027-02-01" });
+      await gradeCalls(db.client, NOW);
+      expect(mine.actual_pct).not.toBeNull();
+    });
+    it("still fills the room others leave", async () => {
+      h.series.FRO = line("FRO", 20, 30);
+      for (let i = 0; i < 300; i++) add({ user_id: "busy" });
+      expect(await gradeCalls(db.client, NOW)).toMatchObject({ finalized: 300 });
+    });
+    it("grades the house account before anyone else", async () => {
+      vi.stubEnv("HOUSE_USER_ID", HOUSE);
+      for (const s of ["FRO", "NVDA"]) h.series[s] = line(s, 20, 30);
+      add({ user_id: "busy", horizon_date: "2026-11-01" });
+      const house = add({ user_id: HOUSE, instrument: "NVDA" });
+      expect(await gradeCalls(db.client, NOW)).toMatchObject({ finalized: 2 });
+      expect(house.graded_at).not.toBeNull();
+      expect(h.asked.filter((x) => x !== "SPY")).toEqual(["NVDA", "FRO"]);
+    });
   });
 
   it("still grades, on the right symbol, before the column exists; it just can't mark or repair", async () => {

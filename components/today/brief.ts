@@ -182,6 +182,30 @@ export function localDateLabel(now: number): string {
   return new Date(now).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
 
+/**
+ * When the brief on screen was written, for a reader whose day has moved on:
+ * "Written yesterday at 9:02 PM", "Written Friday, December 18". Null when it was
+ * written today, by the reader's own clock.
+ *
+ * The nightly brief lands in the evening in Asia, and a failed night leaves the
+ * last one up, so today's date alone would pass old calls off as this morning's.
+ */
+export function writtenLabel(brief: Pick<DailyBrief, "generatedAt" | "briefDate"> | null, now: number): string | null {
+  const at = brief?.generatedAt ?? (brief?.briefDate ? `${brief.briefDate}T12:00:00` : null);
+  const d = at ? new Date(at) : null;
+  if (!d || Number.isNaN(d.getTime()) || !now) return null;
+  const days = Math.round((new Date(new Date(now).toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
+  if (days <= 0) return null;
+  if (days > 1) return `Written ${localDateLabel(d.getTime())}`;
+  return brief!.generatedAt ? `Written yesterday at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "Written yesterday";
+}
+
+/** What writing a brief now costs, for beside the button. Empty when it isn't counted, or there are none to spend. */
+export function briefCost(left: number | null): string {
+  if (!left) return "";
+  return left === 1 ? "Uses the last new brief you have this month." : `Uses 1 of the ${left} new briefs you have left this month.`;
+}
+
 /** The chat context an idea opens with — grounded in exactly what the page says. */
 export function ideaChatContext(o: Idea): ChatContext {
   const sym = actOn(o);

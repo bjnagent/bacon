@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, isResponse, fail } from "@/lib/api";
 import { gate, getPlanState } from "@/lib/entitlements";
-import { planHas } from "@/lib/plans";
+import { PLANS, planHas } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { recordWriter } from "@/lib/supabase/records";
 import { readMarketWide, fetchMarketWide } from "@/lib/snapshot";
 import { BRIEF_MAX_TOKENS, buildSignalBundle, briefToRows, briefToDailyRow, readBriefOutput, splitVoices, type StoredBriefItem } from "@/lib/brief";
 import { callsFromBrief, getCalibrationMemo, recordCalls } from "@/lib/calls";
@@ -71,36 +72,42 @@ async function readBrief(sb: SupabaseClient, userId: string, opts: { levels?: bo
 const respond = (brief: DailyBrief, house: boolean) =>
   NextResponse.json({ brief, house } satisfies DailyBriefResponse, { headers: { "Cache-Control": "private, no-store" } });
 
+/**
+ * The shared brief: the house account's latest (HOUSE_USER_ID, the same account
+ * whose graded calls are published at /record), read through the service role
+ * since RLS rightly hides another user's rows. Null when there isn't one to
+ * show, so nobody is ever given someone else's brief by accident.
+ */
+async function sharedBrief(userId: string): Promise<DailyBrief | null> {
+  const houseId = (process.env.HOUSE_USER_ID ?? "").trim().toLowerCase();
+  if (!houseId || isHouseAccount(userId)) return null;
+  try {
+    // No advice-mode levels on the shared brief, even if an older house
+    // brief carried some: entry / stop / size are never broadcast.
+    const brief = await readBrief(createAdminClient(), houseId, { levels: false });
+    return brief.items.length ? brief : null;
+  } catch (err) { swallowed("brief: house read", err); return null; }
+}
+
 // GET: the latest opportunity brief for the signed-in user.
 //
-// Free plan = the house brief. A plan without `personal_brief` reads the house
-// account's latest brief (HOUSE_USER_ID — the same account whose graded calls
-// are published at /record) through the service role, since RLS rightly hides
-// another user's rows. The member still gets a real brief every morning; what
-// they pay for is one built around their own watchlist and themes. If the house
-// account isn't configured or can't be read, they get their own (possibly
-// empty) brief — never someone else's by accident.
+// A plan with `personal_brief` reads its own. Everyone else reads the shared one,
+// and so does a member whose first brief hasn't been written yet: a real brief on
+// day one beats an example, whatever the plan. What people pay for is one built
+// around their own watchlist and themes.
 export async function GET() {
   const auth = await requireUser();
   if (isResponse(auth)) return auth;
   const { sb, user } = auth;
 
-  const houseId = (process.env.HOUSE_USER_ID ?? "").trim().toLowerCase();
-  if (houseId && !isHouseAccount(user.id)) {
-    const state = await getPlanState(sb, user);
-    const personal = state.source === "operator" || state.source === "fallback" || planHas(state.plan, "personal_brief");
-    if (!personal) {
-      try {
-        // No advice-mode levels on the shared brief, even if an older house
-        // brief carried some: entry / stop / size are never broadcast.
-        const brief = await readBrief(createAdminClient(), houseId, { levels: false });
-        if (brief.items.length) return respond(brief, true);
-      } catch (err) { swallowed("brief: house read", err); }
-    }
-  }
-
+  const state = await getPlanState(sb, user);
+  const personal = isHouseAccount(user.id) || state.source === "operator" || state.source === "fallback" || planHas(state.plan, "personal_brief");
   try {
-    return respond(await readBrief(sb, user.id), false);
+    const own = personal ? await readBrief(sb, user.id) : null;
+    if (own?.items.length) return respond(own, false);
+    const shared = await sharedBrief(user.id);
+    if (shared) return respond(shared, true);
+    return respond(own ?? await readBrief(sb, user.id), false);
   } catch (err) {
     swallowed("brief: read", err);
     return fail(500, "Couldn't load your brief. Try again.", { code: "read_failed" });
@@ -122,6 +129,7 @@ export async function POST() {
   if (!(await withinQuota(sb))) return fail(429, QUOTA_MESSAGE, { code: "daily_cap" });
   const g = await gate(sb, user, "brief");
   if (!g.ok) return g.response;
+  const plan = PLANS[g.state.plan];
 
   let bundle: string;
   let crowding: Record<string, string> = {};
@@ -136,10 +144,10 @@ export async function POST() {
       // the reader is waiting, and FRED's older levels stand in.
       Promise.race([getLevels(sb), new Promise<Level[]>((done) => setTimeout(() => done([]), 5000))]).catch(orEmpty("brief: price levels")),
       getStanding(sb, user.id),
-      getCalibrationMemo(sb),
+      getCalibrationMemo(sb, user.id),
       getForecastMemo(sb),
-      sb.from("themes").select("label"),
-      sb.from("watchlist").select("symbol"),
+      sb.from("themes").select("label").order("created_at", { ascending: true }).limit(plan.themesMax),
+      sb.from("watchlist").select("symbol").order("created_at", { ascending: true }).limit(plan.watchlistMax),
       sb.from("news_items").select("headline,source,why,created_at").order("created_at", { ascending: false }).limit(10),
       sb.from("settings").select("*").eq("user_id", user.id).maybeSingle(),
     ]);
@@ -193,12 +201,12 @@ export async function POST() {
       // charge for one.
       if (!ok) { await g.refund(); return; }
       const brief = readBriefOutput(full);
-      if (!brief.items.length) { await g.refund(); return; }
-      await sb.from("daily_briefs").upsert({ ...briefToDailyRow(user.id, brief), brief_date: new Date().toISOString().slice(0, 10) }, { onConflict: "user_id,brief_date" });
+      if (!brief.items.length) { await g.refundUnusable(full); return; }
+      const { error } = await recordWriter(sb).from("daily_briefs").upsert({ ...briefToDailyRow(user.id, brief), brief_date: new Date().toISOString().slice(0, 10) }, { onConflict: "user_id,brief_date" });
+      if (error) swallowed("brief: save", error);
       const rows = briefToRows(user.id, brief);
-      // Atomic replace so a failed insert can't leave the feed wiped (RLS scopes
-      // the RPC to the caller's own rows).
-      await sb.rpc("replace_scout_picks", { p_user: user.id, p_kinds: KINDS, p_rows: rows });
+      // Atomic replace so a failed insert can't leave the feed wiped.
+      await recordWriter(sb).rpc("replace_scout_picks", { p_user: user.id, p_kinds: KINDS, p_rows: rows });
       // Calibration: file every actionable call, stamped with community
       // crowding at call time so the loop can grade hot vs quiet entries.
       await recordCalls(sb, user.id, callsFromBrief(brief.items, crowding));

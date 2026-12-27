@@ -1,14 +1,13 @@
 // Provider routing for background / bulk work.
 //
 // askCheap() prefers Gemini (far cheaper per token) for high-volume, secondary
-// tasks — the nightly sweep's mover/theme scouts, news paraphrasing, and
-// tracked-name updates — and falls back to Claude on any Gemini error OR an
+// tasks — the nightly sweep's mover/theme scouts, news paraphrasing,
+// tracked-name updates and brief reviews — and falls back to Claude on any Gemini error OR an
 // empty/degenerate response. So the output format and the real-data guarantee
 // never hinge on Gemini succeeding: worst case, Claude answers as before.
 //
 // User-facing surfaces (the morning brief, six-lens analysis, chat, debate,
-// personas, track-record review) keep calling ask()/askStream() directly and
-// always run on Claude.
+// personas) keep calling ask()/askStream() directly and always run on Claude.
 
 import { ask, BULK_MODEL } from "./anthropic";
 import { askGemini, geminiEnabled } from "./gemini";

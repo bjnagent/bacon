@@ -10,7 +10,7 @@
 // and /api/me reflects it.
 
 import { apiFetch } from "./api";
-import type { PurchaseAccount } from "./purchases";
+import type { PurchaseAccount, StorePrices } from "./purchases";
 import { isNative, openExternal } from "@/lib/native";
 import type { PlanId } from "@/lib/plans";
 
@@ -28,6 +28,12 @@ export async function startUpgrade(
   const { url } = await apiFetch<{ url: string }>("/api/billing/checkout", { body: { plan, interval, returnPath: window.location.pathname } });
   window.location.assign(url);
   return "redirected";
+}
+
+/** The App Store's prices for this member, or null when it has nothing to sell. iOS app only. */
+export async function loadStorePrices(me?: PurchaseAccount | null): Promise<StorePrices | null> {
+  const { storePrices } = await import("./purchases");
+  return storePrices(me);
 }
 
 /** Manage / cancel. App Store subscriptions can only be managed by Apple. */

@@ -1,10 +1,13 @@
 import { requireUser, isResponse, readJson, fail, str } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 import { gate } from "@/lib/entitlements";
-import { askStream } from "@/lib/anthropic";
+import { askStream, TruncatedError } from "@/lib/anthropic";
+import { looksLikeName, NOT_A_NAME } from "@/lib/assetText";
+import { companyNamer } from "@/lib/companyNames";
 import { analysisPrompt } from "@/lib/prompts";
 import { getMacroSnapshot } from "@/lib/macro";
 import { getMovingAverages, cleanTicker } from "@/lib/market";
-import { getFundamentals, deriveValuation, formatFundamentals } from "@/lib/fundamentals";
+import { getFundamentals, deriveValuation, formatFundamentals, nameKey } from "@/lib/fundamentals";
 import { communityPulse } from "@/lib/grok";
 import { parseBriefing } from "@/lib/parsers";
 import { recordCalls, parseVerdictCall, getCalibrationMemo, getInstrumentMemo } from "@/lib/calls";
@@ -51,11 +54,10 @@ export async function POST(req: Request) {
   const body = await readJson<{ asset?: unknown; assetClass?: unknown; force?: unknown }>(req);
   if (!body) return fail(400, "Bad request", { code: "bad_request" });
   const asset = str(body.asset, 120);
-  const assetClass = str(body.assetClass, 60);
+  const cls = mapClass(str(body.assetClass, 60));
   // `force` is the Refresh button: skip history and the shared cache, run fresh.
   const force = body.force === true;
   if (!asset) return fail(400, "Enter a ticker or company name to analyze.", { code: "bad_request" });
-  const cls = mapClass(assetClass);
 
   // ---- free paths first: nothing past them is spent until they all miss.
   //
@@ -75,11 +77,8 @@ export async function POST(req: Request) {
   // result (Grok's X search, the SEC fan-out).
   const withDeadline = <T,>(p: Promise<T>, ms: number, fallback: T) =>
     Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
-  const isEquity = /equity|stock|etf|fund/i.test(assetClass) || !assetClass;
-  // Fundamentals are company filings — only meaningful for individual stocks
-  // (not ETFs/funds/FX/commodities). `sb` gives the shared DB cache; the signal
-  // lets the 8s deadline cancel a slow SEC fetch.
-  const isStock = /equity|stock/i.test(assetClass) || !assetClass;
+  const isStock = cls === "Equity / Stock";
+  const isEquity = isStock || cls === "ETF / Fund";
 
   // Resolve what the user typed to a symbol that actually exists, BEFORE
   // anything is priced. This is the fix for the bug that produced a Nike
@@ -98,6 +97,13 @@ export async function POST(req: Request) {
     : unverified(asset);
   const symbol = resolved.symbol ?? cleanTicker(asset) ?? asset;
   const key = cacheKey(asset, resolved);
+  // Text we can't match goes to the model as typed, so it has to be a name.
+  if (!resolved.verified && !looksLikeName(asset)) return fail(400, NOT_A_NAME, { code: "bad_request" });
+  // What to call it from here on. Once the listing is known the typed text has
+  // done its job: a remark typed after the ticker must not steer the report.
+  // (nameKey is the part of a typed name that was matched.)
+  const listedAs = resolved.verified ? (await companyNamer())(resolved.symbol, cls) ?? (resolved.how === "name" ? nameKey(asset) : null) : null;
+  const subject = !resolved.verified ? asset : listedAs ? `${listedAs} (${symbol})` : symbol;
 
   // 1b. ...and by the resolved key, when it differs ("Nike" → NKE).
   if (!force && key !== symbolKey(asset)) {
@@ -109,11 +115,14 @@ export async function POST(req: Request) {
   // then carries this account's own graded calls, so its output is never
   // shared. Both are cheap reads of the member's own rows.
   const [calibration, instrumentMemo] = await Promise.all([
-    getCalibrationMemo(sb),
+    getCalibrationMemo(sb, user.id),
     // Episodic memory: what we called on THIS name before, and how it aged.
-    getInstrumentMemo(sb, asset, cls),
+    getInstrumentMemo(sb, resolved.verified ? symbol : asset, cls),
   ]);
   const personal = isPersonal(calibration, instrumentMemo);
+  // A run is filed for others only when what was typed is the name it is filed
+  // under, whole: keys are cut at 40 characters.
+  const plainlyNamed = resolved.how === "name" || (symbolKey(asset) === key && key.length < 40);
 
   // 2. Someone else's recent non-personal run of the same symbol + class.
   //    Served at no cost to either of us, and filed into this member's history.
@@ -135,8 +144,10 @@ export async function POST(req: Request) {
   const [macro, ma, fundamentals, pulse] = await Promise.all([
     withDeadline(getMacroSnapshot().catch(orEmpty("analyze: macro snapshot")), 4000, [] as Awaited<ReturnType<typeof getMacroSnapshot>>),
     isEquity ? getMovingAverages(symbol).catch(orNull(`analyze: moving averages ${symbol}`)) : Promise.resolve(null),
+    // Company filings, so only for individual stocks. `sb` gives the shared DB
+    // cache; the signal lets the 8s deadline cancel a slow SEC fetch.
     isStock ? raceAbort((signal) => getFundamentals(symbol, sb, signal), 8000, null) : Promise.resolve(null),
-    raceAbort((signal) => communityPulse([asset], `the asset ${asset}`, signal, { route: "analyze", userId: user.id }), 12_000, null),
+    raceAbort((signal) => communityPulse([resolved.verified ? symbol : asset], `the asset ${subject}`, signal, { route: "analyze", userId: user.id }), 12_000, null),
   ]);
   // Real FRED backdrop — context for the Macro lens, not the asset's own figures.
   const macroCtx = macro.length
@@ -146,7 +157,7 @@ export async function POST(req: Request) {
   // live close (from the MA fetch) turns filed EPS/shares into a real P/E, market
   // cap and PEG instead of searched guesses.
   const fundCtx = fundamentals
-    ? formatFundamentals(fundamentals, ma?.price ? deriveValuation(fundamentals, ma.price) : null)
+    ? formatFundamentals(fundamentals, ma?.price ? deriveValuation(fundamentals, ma.price, ma.splits) : null)
     : "";
   const maCtx = ma
     ? `\n\nReal moving-average structure for the HEALTH (GF-DMA) lens (via market-data provider, as of ${ma.asOf}): last ${ma.price.toFixed(2)}; ${ma.smas.map((s) => `${s.period}D ${s.value.toFixed(2)} (${s.abovePct >= 0 ? "+" : ""}${s.abovePct.toFixed(1)}% vs price)`).join(", ")}. Mechanical read: ${ma.classification}. Use these real figures for the HEALTH lens.`
@@ -192,21 +203,24 @@ export async function POST(req: Request) {
   const res = textStreamResponse(
     prefixed(head, askStream(
       analysisPrompt(),
-      [{ role: "user", content: `Asset: ${asset}${resolved.verified && resolved.symbol && resolved.how === "name" ? ` (resolved to ${resolved.symbol})` : ""}\nAsset class: ${assetClass}${macroCtx}${maCtx}${fundCtx}${pulseCtx}${calCtx}${instrumentMemo}${gapCtx}\n\nProduce the full multi-lens BACON briefing using current public information.` }],
+      [{ role: "user", content: `Asset: ${subject}\nAsset class: ${cls}${macroCtx}${maCtx}${fundCtx}${pulseCtx}${calCtx}${instrumentMemo}${gapCtx}\n\nProduce the full multi-lens BACON briefing using current public information.` }],
       true,
       1700,
       6,
-      { route: "analyze", userId: user.id }
+      { route: "analyze", userId: user.id },
+      undefined,
+      { whole: true },
     )),
-    async (fullWithHead, ok) => {
+    async (fullWithHead, ok, err) => {
       const full = fullWithHead.startsWith(head) ? fullWithHead.slice(head.length) : fullWithHead;
       const parsed = parseBriefing(full);
-      // A failed or unreadable run is not a deep dive: give the unit back and
-      // keep it out of history and the shared cache.
-      if (!ok || !isUsableBriefing(parsed)) { await g.refund(); return; }
+      // A failed, unfinished or unreadable run is not a deep dive: it stays out
+      // of history and the shared cache, and the unit goes back.
+      if (!ok && !(err instanceof TruncatedError)) { await g.refund(); return; }
+      if (!ok || !isUsableBriefing(parsed)) { await g.refundUnusable(full); return; }
 
-      await sb.from("analyses").insert(newRow({
-        id, userId: user.id, key, query: asset, assetClass: cls, content: full, personal, meta: storedMeta,
+      await recordWriter(sb).from("analyses").insert(newRow({
+        id, userId: user.id, key, query: asset, assetClass: cls, content: full, personal: personal || !plainlyNamed, meta: storedMeta,
       })).then(() => undefined, () => undefined);
 
       // Calibration: file the verdict as a graded call (12-mo horizon).

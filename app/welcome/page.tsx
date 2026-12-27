@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MoonStar, Trophy, Waypoints } from "lucide-react";
+import { BookOpenText, Trophy, Waypoints } from "lucide-react";
 import { Suspense } from "react";
 import { ClosingLine, MarketingShell } from "@/components/marketing/SiteChrome";
 import { AgedBrief } from "@/components/marketing/AgedBrief";
@@ -21,13 +21,13 @@ import DeletedNotice from "./DeletedNotice";
 // The public landing page. The same for every visitor, but rendered on request
 // rather than at build time: two sections read the house account, and a build
 // has no service key, so a prerendered page would ship without them. Both
-// loaders are cached at the data layer (as on /record), and both stream in
-// below the fold, so neither can hold up the hero.
+// loaders are cached at the data layer (as on /record), and both stream in, so
+// neither can hold up the headline.
 export const dynamic = "force-dynamic";
 
 const TITLE = "Bacon: wake up to the market, already read";
 const DESCRIPTION =
-  "Every morning, one short page: what mattered overnight and three to five ideas, each with what would prove it wrong. Bacon keeps score in public.";
+  "One short page every day, before the US market opens: what mattered overnight and three to five ideas, each with what would prove it wrong. Bacon keeps score in public.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -71,9 +71,10 @@ const FAQ: FaqEntry[] = [
     q: "How does it grade itself?",
     a: (
       <p>
-        Every call is dated and filed. Thirty days later it&apos;s priced against the same money in the S&amp;P 500, using
-        the fund SPY, and the result is final when the idea&apos;s own time frame is up. The house account&apos;s record is
-        public, misses included. <Link href="/record">See the record</Link>
+        Every call is dated and filed. A call to buy or sell is priced thirty days later against the same money in the
+        S&amp;P 500, using the fund SPY, and the result is final when the idea&apos;s own time frame is up. Ideas that only
+        say watch or hold are listed, not graded. Bacon&apos;s own record is public, misses included.{" "}
+        <Link href="/record">See the record</Link>
       </p>
     ),
   },
@@ -82,7 +83,7 @@ const FAQ: FaqEntry[] = [
     a: (
       <>
         <p>
-          The shared morning brief, {FREE.limits.analysis} {METER_LABEL.analysis.many} and {FREE.limits.chat}{" "}
+          The shared daily brief, {FREE.limits.analysis} {METER_LABEL.analysis.many} and {FREE.limits.chat}{" "}
           {METER_LABEL.chat.many} a month, up to {FREE.watchlistMax} names to follow, and the public record.
         </p>
         <p>
@@ -96,9 +97,10 @@ const FAQ: FaqEntry[] = [
     q: "Can I cancel any time?",
     a: (
       <p>
-        Yes. Paid plans renew monthly or yearly until you cancel. On the web, open Account, then Plan. If you subscribed in
-        the iPhone app, cancel in your Apple ID&apos;s subscription settings. You keep your plan until the end of the period
-        you&apos;ve paid for.
+        Yes. Paid plans renew monthly or yearly until you cancel. {APP_STORE_URL
+          ? "On the web, open Account, then Plan. If you subscribed in the iPhone app, cancel in your Apple ID’s subscription settings."
+          : "Open Account, then Plan."}{" "}
+        You keep your plan until the end of the period you&apos;ve paid for.
       </p>
     ),
   },
@@ -136,8 +138,8 @@ export default function WelcomePage() {
           <h1 id="hero-title" className={s.h1}>Wake up to the market, <span>already read.</span></h1>
           <div className={s.pitch}>
             <p className={s.sentence}>
-              Every morning, one short page: what mattered overnight, and three to five ideas, each with what would prove it
-              wrong.
+              One short page every day, before the US market opens: what mattered overnight, and three to five ideas, each
+              with what would prove it wrong.
             </p>
             <div className={s.act}>
               <Link href={SIGN_UP} className="ui-btn ui-btn--primary ui-btn--lg">Start free</Link>
@@ -149,20 +151,18 @@ export default function WelcomePage() {
       </section>
 
       <div className={`${m.container} ${s.product}`}>
-        <ProductPreview />
+        <Suspense fallback={<div className={s.wait} aria-hidden="true" />}>
+          <Product />
+        </Suspense>
       </div>
-
-      <Suspense fallback={null}>
-        <Aged />
-      </Suspense>
 
       <section className={m.section} aria-labelledby="how-title">
         <div className={m.container}>
           <h2 id="how-title" className={m.h2}>How it works</h2>
           <div className={s.how}>
             <div>
-              <MoonStar aria-hidden="true" />
-              <h3>It reads while you sleep</h3>
+              <BookOpenText aria-hidden="true" />
+              <h3>It does the reading</h3>
               <p>Big movers, company filings, insider buying, interest rates, commodities, headlines, and everything you follow.</p>
             </div>
             <div>
@@ -174,7 +174,7 @@ export default function WelcomePage() {
               <Trophy aria-hidden="true" />
               <h3>It keeps score in public</h3>
               <div>
-                <p>Every call is checked against the S&amp;P 500 after 30 days. The misses stay up. <Link href="/record" className={m.link}>See the record</Link></p>
+                <p>Calls to buy or sell are checked against the S&amp;P 500 after 30 days. Ideas that say watch or hold are listed, not graded. The misses stay up. <Link href="/record" className={m.link}>See the record</Link></p>
                 <Suspense fallback={null}>
                   <Score />
                 </Suspense>
@@ -206,10 +206,10 @@ export default function WelcomePage() {
   );
 }
 
-/** Rendered only when there is a real brief of the right age to show. */
-async function Aged() {
+/** The product is a real past brief. The made-up one stands in only when there is none of the right age. */
+async function Product() {
   const brief = await getAgedBrief();
-  return brief && <AgedBrief brief={brief} />;
+  return brief ? <AgedBrief brief={brief} /> : <ProductPreview />;
 }
 
 /**
@@ -227,7 +227,7 @@ async function Score() {
       <div><dt>Still open</dt><dd>{open}</dd></div>
       {average && (
         <>
-          <div><dt>Average move since the call</dt><dd>{formatMove(average.calls)}</dd></div>
+          <div><dt>Average move, calls to buy</dt><dd>{formatMove(average.calls)}</dd></div>
           <div><dt>S&amp;P 500, same days</dt><dd>{formatMove(average.market)}</dd></div>
         </>
       )}
