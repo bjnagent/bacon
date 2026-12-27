@@ -37,7 +37,8 @@ async function fetchHouseRecord(): Promise<HouseRecord> {
     if (error) throw new Error(error.message);
 
     const named = await companyNamer();
-    const all = (data ?? []).map(toPublicCall).map((c) => ({ ...c, company: callCompany(named, c) }));
+    // Everything here is sent to the browser, so what the page doesn't show is left out.
+    const all = (data ?? []).map(toPublicCall).map((c) => ({ ...c, targetText: null, company: callCompany(named, c) }));
     const { counted, repeats, voids } = countedCalls(all);
     const liveFrom = new Date(Date.now() - LIVE_DAYS * 86_400_000).toISOString().slice(0, 10);
     return {

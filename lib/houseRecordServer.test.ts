@@ -55,6 +55,11 @@ describe("the record's readers", () => {
     expect(summary).toMatchObject({ filed: 4, priced: 1 });
   });
 
+  it("doesn't send the browser a target the page never shows", async () => {
+    h.rows = [row(40, { target_text: "base $212.50" })];
+    expect(JSON.stringify(await loadHouseRecord())).not.toContain("212.50");
+  });
+
   it("returns every call on a member's own record", async () => {
     const body = await (await GET()).json();
     expect(body).toMatchObject({ total: 2300, graded: 2300, finalized: 2300 });
