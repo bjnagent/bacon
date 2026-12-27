@@ -187,7 +187,7 @@ On a device: paste `https://bacon-flax.vercel.app/analyze/NVDA` into Notes and t
 
 **Magic links in the app (Supabase dashboard → Authentication → Email Templates → Magic Link):** point the link at the token_hash route so it can complete wherever it opens:
 ```
-{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=email
+{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}
 ```
 With the default PKCE template the link only works in the browser that requested it. Password sign-in is unaffected either way.
 

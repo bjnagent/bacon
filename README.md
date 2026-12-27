@@ -84,8 +84,9 @@ npm run dev
    [`supabase/migrations/2026-10-founding-members.sql`](supabase/migrations/2026-10-founding-members.sql)
    **once** (90 days of Pro for every existing account).
 2. **Auth.** Enable Email. Add `<SITE>/api/auth/callback**` to the redirect
-   allow-list. Point the email templates at the confirm route:
-   `{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=<signup|recovery|email>`.
+   allow-list. Point the email templates at the confirm route, whose links work
+   in any browser (the default ones only in the browser that asked):
+   `{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=<signup|recovery|email>&next={{ .RedirectTo }}`.
 3. **Keys.** At minimum `ANTHROPIC_API_KEY`, the Supabase URL/anon/service-role
    keys, `NEXT_PUBLIC_SITE_URL` and `CRON_SECRET`. Market-data, FRED, Gemini,
    xAI, Resend, Stripe, RevenueCat and APNs keys each switch on their feature
