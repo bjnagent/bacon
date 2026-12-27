@@ -462,6 +462,19 @@ describe("GET /api/cron/sweep", () => {
     expect(m.generateBrief.mock.calls[0][0]).toMatchObject({ pulse: "CCJ is loud today" });
   });
 
+  it("tells the brief every name the member follows, and how the member's own calls did", async () => {
+    db.tables.watchlist = Array.from({ length: 12 }, (_, i) => ({ id: `w${i}`, user_id: PRO, symbol: `SYM${i}`, asset_class: "Equity / Stock" }));
+    const graded = (user_id: string, i: number, hit: boolean): Row => ({
+      user_id, instrument: `G${i}`, action: "Buy", source: "brief", crowded: null, conviction: 4, actual_pct: hit ? 5 : -5, bench_pct: 1, direction_hit: hit,
+      target_err_pct: null, target_text: null, created_at: ago((40 + i) * DAY), horizon_date: ago(DAY).slice(0, 10), graded_symbol: `G${i}`,
+    });
+    db.tables.calls = [...Array.from({ length: 12 }, (_, i) => graded(PRO, i, true)), ...Array.from({ length: 12 }, (_, i) => graded(NOTDUE, 50 + i, false))];
+    await run(sweep);
+    const given = m.generateBrief.mock.calls.find((c) => (c[1] as { userId: string }).userId === PRO)![0] as { tracked: string[]; calibration: string };
+    expect(given.tracked).toHaveLength(12);
+    expect(given.calibration).toContain("100%");   // only their own, all of which came good
+  });
+
   it("reaches a paying member past the first thousand accounts", async () => {
     db.tables.settings = [...strangers(1_200), settings(PRO)];
     await run(sweep);

@@ -109,7 +109,7 @@ export async function POST(req: Request) {
   // then carries this account's own graded calls, so its output is never
   // shared. Both are cheap reads of the member's own rows.
   const [calibration, instrumentMemo] = await Promise.all([
-    getCalibrationMemo(sb),
+    getCalibrationMemo(sb, user.id),
     // Episodic memory: what we called on THIS name before, and how it aged.
     getInstrumentMemo(sb, asset, cls),
   ]);

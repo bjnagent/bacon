@@ -542,12 +542,14 @@ const asFiled = <T extends { instrument: string; action: string; source: string;
 // Fetch + build, for prompt injection. Empty string until enough history exists.
 // One idea is one lesson: fourteen filings of the same yen call used to weigh
 // fourteen times in what the desk was told about itself.
-export async function getCalibrationMemo(sb: SupabaseClient): Promise<string> {
+// `userId` is named even though row security already limits a member's own
+// client: the nightly job's client sees everyone's calls.
+export async function getCalibrationMemo(sb: SupabaseClient, userId: string): Promise<string> {
   try {
     type Row = GradedCall & { instrument: string; created_at: string; horizon_date: string; target_text: string | null; graded_symbol?: string | null };
     const { data } = await withGradedSymbol<Row[]>((col) => sb.from("calls")
       .select(`instrument,action,source,crowded,conviction,actual_pct,bench_pct,direction_hit,target_err_pct,target_text,created_at,horizon_date${col ? ",graded_symbol" : ""}`)
-      .not("actual_pct", "is", null)
+      .eq("user_id", userId).not("actual_pct", "is", null)
       .order("created_at", { ascending: false }).limit(400) as unknown as PromiseLike<{ data: Row[] | null; error: null }>);
     return buildCalibrationMemo(countedCalls((data ?? []).map(asFiled)).counted.map((r) => ({ ...r, target_err_pct: targetErrorOf(r) })));
   } catch { return ""; }

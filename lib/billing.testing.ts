@@ -61,6 +61,8 @@ class FakeQuery implements PromiseLike<FakeResult> {
   eq(c: string, v: unknown) { this.filters.push((r) => r[c] === v); return this; }
   gt(c: string, v: number) { this.filters.push((r) => Number(r[c]) > v); return this; }
   is(c: string) { this.filters.push((r) => r[c] == null); return this; }
+  /** Only as `.not(column, "is", null)`. */
+  not(c: string) { this.filters.push((r) => r[c] != null); return this; }
   gte(c: string, v: unknown) { this.filters.push((r) => r[c] != null && String(r[c]) >= String(v)); return this; }
   lt(c: string, v: unknown) { this.filters.push((r) => String(r[c]) < String(v)); return this; }
   lte(c: string, v: unknown) { this.filters.push((r) => r[c] != null && String(r[c]) <= String(v)); return this; }

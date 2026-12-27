@@ -136,7 +136,7 @@ export async function POST() {
       // the reader is waiting, and FRED's older levels stand in.
       Promise.race([getLevels(sb), new Promise<Level[]>((done) => setTimeout(() => done([]), 5000))]).catch(orEmpty("brief: price levels")),
       getStanding(sb, user.id),
-      getCalibrationMemo(sb),
+      getCalibrationMemo(sb, user.id),
       getForecastMemo(sb),
       sb.from("themes").select("label"),
       sb.from("watchlist").select("symbol"),

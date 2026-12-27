@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   const [series, pulse, calibration, instrumentMemo] = await Promise.all([
     getPropertySeries(sb, market.key).catch(orNull(`property series ${market.key}`)),
     raceAbort((signal) => communityPulse([market.label], `${market.country === "SG" ? "Singapore" : "Australia"} property market`, signal, { route: "property", userId: user.id }), 12_000, null),
-    getCalibrationMemo(sb),
+    getCalibrationMemo(sb, user.id),
     // Episodic memory: prior calls on THIS market and how they aged.
     getInstrumentMemo(sb, market.key),
   ]);

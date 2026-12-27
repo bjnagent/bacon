@@ -6,7 +6,7 @@ import { askCheap } from "@/lib/ai";
 import { scoutPrompt, moversScoutPrompt, trackingUpdatePrompt, newsPrompt } from "@/lib/prompts";
 import { parseScout, parseTrackingUpdate, parseNews, type NewsResult, type ScoutResult } from "@/lib/parsers";
 import { MARKET_SOURCE } from "@/lib/market";
-import { callsFromBrief, recordCalls } from "@/lib/calls";
+import { callsFromBrief, getCalibrationMemo, recordCalls } from "@/lib/calls";
 import { getLevels, type Level } from "@/lib/levels";
 import { readMarketWide, fetchMarketWide, cacheMarketWide, type MarketWide } from "@/lib/snapshot";
 import { generateBrief, briefToRows, briefToDailyRow, splitVoices } from "@/lib/brief";
@@ -247,11 +247,12 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
   const advice = !isHouseAccount(userId) && (adviceEmails().length ? adviceEnabled(await emailFor(admin, acct)) : false);
   const voices = splitVoices(s.voices);
 
-  const [{ data: themes }, { data: items }, { data: cachedNews }, standing] = await Promise.all([
+  const [{ data: themes }, { data: items }, { data: cachedNews }, standing, calibration] = await Promise.all([
     admin.from("themes").select("label").eq("user_id", userId),
     admin.from("watchlist").select("id,symbol,asset_class,status").eq("user_id", userId).order("last_scan_at", { ascending: true, nullsFirst: true }).limit(200),
     admin.from("news_items").select("headline,source,why,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(10),
     getStanding(admin, userId),
+    getCalibrationMemo(admin, userId),
   ]);
   const themeLabels = (themes ?? []).map((t) => t.label as string);
   const tracked = namesToCheck((items ?? []) as TrackedName[]);
@@ -302,6 +303,7 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
   const brief = kept ? null : await within(shared.deadline - Date.now(), generateBrief({
     levels,
     standing,
+    calibration,
     movers: mw.movers,
     losers: mw.losers,
     mostActive: mw.mostActive,
@@ -309,7 +311,8 @@ async function sweepUser(admin: SupabaseClient, s: SettingsRow, acct: CronAccoun
     headlines: (cachedNews ?? []).map((n) => ({ head: n.headline, source: n.source, why: n.why, date: n.created_at })),
     macro: mw.macro,
     themes: themeLabels,
-    tracked: tracked.map((t) => t.symbol),
+    // Every name they follow, not only tonight's: the brief looks for others.
+    tracked: ((items ?? []) as TrackedName[]).map((t) => t.symbol),
     audience: userId === houseUserId() ? "house" : "personal",
     insiders: mw.insiders,
     odds: mw.odds,
