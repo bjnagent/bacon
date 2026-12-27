@@ -7,6 +7,7 @@ import { trackingUpdatePrompt } from "@/lib/prompts";
 import { parseTrackingUpdate } from "@/lib/parsers";
 import { withinQuota, QUOTA_MESSAGE } from "@/lib/quota";
 import { gate } from "@/lib/entitlements";
+import { recordWriter } from "@/lib/supabase/records";
 
 export const maxDuration = 300;
 
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
 
   const failed = async () => {
     // Keep the previous update visible; only flag that this attempt failed.
-    await sb.from("watchlist").update({ status: "error" }).eq("id", id);
+    await recordWriter(sb).from("watchlist").update({ status: "error" }).eq("id", id);
     return fail(502, "Couldn't refresh that update. Try again in a minute.", { code: "upstream" });
   };
   let text: string;
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
   const u = parseTrackingUpdate(text);
   if (!u.update) { await g.refundUnusable(text); return failed(); }
   const last_scan_at = new Date().toISOString();
-  await sb.from("watchlist").update({
+  await recordWriter(sb).from("watchlist").update({
     update_text: u.update,
     watch_text: u.watch,
     lean: u.lean,

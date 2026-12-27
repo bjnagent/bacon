@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireUser, isResponse, readJson, fail } from "@/lib/api";
+import { recordWriter } from "@/lib/supabase/records";
 
-// PATCH: edit the member-owned fields (thesis / conviction / note). DELETE:
-// stop tracking. RLS guarantees a member can only touch their own rows, so
-// matching on id alone is safe.
+// PATCH: edit the member-owned fields (thesis / conviction / note), written by
+// the server for this member's own row. DELETE: stop tracking; RLS limits that to
+// their own rows, so matching on id alone is safe.
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const auth = await requireUser();
@@ -20,7 +21,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (Object.keys(patch).length === 0) return fail(400, "Nothing to save", { code: "bad_request" });
 
-  const { error } = await auth.sb.from("watchlist").update(patch).eq("id", id);
+  const { error } = await recordWriter(auth.sb).from("watchlist").update(patch).eq("id", id).eq("user_id", auth.user.id);
   if (error) return fail(500, "Couldn't save that. Try again.", { code: "db_error" });
   return NextResponse.json({ ok: true });
 }

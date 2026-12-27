@@ -5,6 +5,7 @@ import { askStream, TruncatedError } from "@/lib/anthropic";
 import { chatSystemPrompt } from "@/lib/prompts";
 import { withinQuota } from "@/lib/quota";
 import { swallowed } from "@/lib/log";
+import { recordWriter } from "@/lib/supabase/records";
 import { isUuid, normalizeHistory, sanitizeContext } from "@/components/chat/protocol";
 
 export const maxDuration = 300;
@@ -104,7 +105,7 @@ export async function POST(req: Request) {
       if (stopped.signal.aborted) return;
       if (!full.trim()) await g.refund();
       else {
-        const { error } = await sb.from("chat_messages").insert([
+        const { error } = await recordWriter(sb).from("chat_messages").insert([
           { user_id: user.id, conversation_id: conversationId, role: "user", content: question, context, created_at: askedAt },
           // Its own timestamp, so the pair can never sort out of order on resume.
           { user_id: user.id, conversation_id: conversationId, role: "assistant", content: full, context, created_at: new Date().toISOString() },

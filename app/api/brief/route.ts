@@ -197,9 +197,8 @@ export async function POST() {
       if (!brief.items.length) { await g.refund(); return; }
       await recordWriter(sb).from("daily_briefs").upsert({ ...briefToDailyRow(user.id, brief), brief_date: new Date().toISOString().slice(0, 10) }, { onConflict: "user_id,brief_date" });
       const rows = briefToRows(user.id, brief);
-      // Atomic replace so a failed insert can't leave the feed wiped (RLS scopes
-      // the RPC to the caller's own rows).
-      await sb.rpc("replace_scout_picks", { p_user: user.id, p_kinds: KINDS, p_rows: rows });
+      // Atomic replace so a failed insert can't leave the feed wiped.
+      await recordWriter(sb).rpc("replace_scout_picks", { p_user: user.id, p_kinds: KINDS, p_rows: rows });
       // Calibration: file every actionable call, stamped with community
       // crowding at call time so the loop can grade hot vs quiet entries.
       await recordCalls(sb, user.id, callsFromBrief(brief.items, crowding));

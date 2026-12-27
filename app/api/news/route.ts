@@ -8,6 +8,7 @@ import { parseNews } from "@/lib/parsers";
 import { NEWS_COLUMNS, NEWS_COLUMNS_LEGACY } from "@/lib/types";
 import { withinQuota, QUOTA_MESSAGE } from "@/lib/quota";
 import { swallowed } from "@/lib/log";
+import { recordWriter } from "@/lib/supabase/records";
 
 export const maxDuration = 300;
 
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
   }
   // Atomic replace (delete+insert in one tx) so a failed insert can't leave
   // the user's cached headlines wiped with nothing to replace them.
-  await sb.rpc("replace_news", { p_user: user.id, p_rows: result.items.map((n) => ({
+  await recordWriter(sb).rpc("replace_news", { p_user: user.id, p_rows: result.items.map((n) => ({
     headline: n.head,
     source: n.source,
     why: n.why,

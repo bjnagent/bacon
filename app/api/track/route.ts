@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { recordWriter } from "@/lib/supabase/records";
 
 // Behaviour ingest. Writes through the CALLER'S session, not the service role,
 // so RLS pins every row to the sender — a client cannot forge events for
@@ -59,7 +60,7 @@ export async function POST(req: Request) {
     // Checked only when there is something to write, so an empty or malformed
     // batch costs nothing.
     if (rows.length && !(await overDailyCap(sb, user.id))) {
-      await sb.from("user_events").insert(rows);
+      await recordWriter(sb).from("user_events").insert(rows);
     }
     return new NextResponse(null, { status: 204 });
   } catch {

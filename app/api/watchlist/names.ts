@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveInstrument } from "@/lib/instruments";
 import { findListing, type Listing } from "@/lib/listing";
 import { raceAbort } from "@/lib/raceAbort";
+import { recordWriter } from "@/lib/supabase/records";
 
 interface Row { id: string; symbol: string; asset_class: string }
 
@@ -24,7 +25,7 @@ export async function nameRows<T extends Row>(sb: SupabaseClient, rows: T[]): Pr
     const symbol = betterSymbol(row, listing);
     if (symbol) {
       // Refused when that listing is already on the list; then the row stays as it was.
-      const { error } = await sb.from("watchlist").update({ symbol }).eq("id", row.id);
+      const { error } = await recordWriter(sb).from("watchlist").update({ symbol }).eq("id", row.id);
       if (error) return { ...row, name: listing!.name || null };
     }
     return { ...row, ...(symbol ? { symbol } : {}), name: listing?.name || null };
