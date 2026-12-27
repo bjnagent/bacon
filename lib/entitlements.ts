@@ -41,6 +41,10 @@ interface SubRow {
   cancel_at_period_end?: boolean | null; billing_interval?: string | null;
 }
 
+const SUB_COLUMNS = "plan,status,provider,current_period_end,cancel_at_period_end,billing_interval";
+/** The function or its table doesn't exist: PostgREST's own code for it, then Postgres's. */
+const NOT_CREATED = new Set(["PGRST202", "42883", "42P01"]);
+
 /** Statuses that still carry the paid plan. past_due keeps access through the retry window. */
 const LIVE = new Set(["active", "trialing", "past_due"]);
 /** Grace after a period ends before access lapses — absorbs webhook lag on renewals. */
@@ -102,12 +106,21 @@ export async function getPlanState(sb: SupabaseClient, user: { id: string; email
   if (isAdminEmail(user.email)) return resolvePlan({ email: user.email, subscription: null, createdAt: null });
   try {
     const { data, error } = await sb.rpc("my_plan_state");
-    if (error || !data) return fallbackState(user.email);
-    const d = data as { subscription: SubRow | null; created_at: string | null; usage: Record<string, number> | null };
-    return resolvePlan({ email: user.email, subscription: d.subscription, createdAt: d.created_at, usage: d.usage ?? {} });
-  } catch {
-    return fallbackState(user.email);
-  }
+    if (data) {
+      const d = data as { subscription: SubRow | null; created_at: string | null; usage: Record<string, number> | null };
+      return resolvePlan({ email: user.email, subscription: d.subscription, createdAt: d.created_at, usage: d.usage ?? {} });
+    }
+    if (NOT_CREATED.has(error?.code ?? "")) return fallbackState(user.email);
+  } catch { /* ask the tables instead */ }
+  // One failed call is not a reason to open every plan: the same facts, minus the counts, are in two rows the member can read.
+  try {
+    const [sub, prof] = await Promise.all([
+      sb.from("subscriptions").select(SUB_COLUMNS).eq("user_id", user.id).maybeSingle(),
+      sb.from("profiles").select("created_at").eq("id", user.id).maybeSingle(),
+    ]);
+    if (!sub.error && !prof.error) return resolvePlan({ email: user.email, subscription: sub.data as SubRow | null, createdAt: prof.data?.created_at ?? null });
+  } catch { /* nothing can be read */ }
+  return fallbackState(user.email);
 }
 
 /**
@@ -119,7 +132,7 @@ export async function getPlanStateAdmin(userId: string, email: string | null | u
   try {
     const admin = createAdminClient();
     const [sub, prof] = await Promise.all([
-      admin.from("subscriptions").select("plan,status,provider,current_period_end,cancel_at_period_end,billing_interval").eq("user_id", userId).maybeSingle(),
+      admin.from("subscriptions").select(SUB_COLUMNS).eq("user_id", userId).maybeSingle(),
       admin.from("profiles").select("created_at").eq("id", userId).maybeSingle(),
     ]);
     if (sub.error && /relation|does not exist|schema cache/i.test(sub.error.message)) return fallbackState(email);
@@ -161,8 +174,6 @@ export interface GateOk {
 export type GateResult = GateOk | { ok: false; response: NextResponse };
 
 const UNUSABLE_REFUNDS_A_DAY = 2;
-/** The function or its table doesn't exist: PostgREST's own code for it, then Postgres's. */
-const NOT_CREATED = new Set(["PGRST202", "42883", "42P01"]);
 /** A foreign key pointing at a user who isn't there. */
 const NO_SUCH_USER = "23503";
 

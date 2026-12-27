@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, isResponse, fail } from "@/lib/api";
 import { gate, getPlanState } from "@/lib/entitlements";
-import { planHas } from "@/lib/plans";
+import { PLANS, planHas } from "@/lib/plans";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recordWriter } from "@/lib/supabase/records";
 import { readMarketWide, fetchMarketWide } from "@/lib/snapshot";
@@ -123,6 +123,7 @@ export async function POST() {
   if (!(await withinQuota(sb))) return fail(429, QUOTA_MESSAGE, { code: "daily_cap" });
   const g = await gate(sb, user, "brief");
   if (!g.ok) return g.response;
+  const plan = PLANS[g.state.plan];
 
   let bundle: string;
   let crowding: Record<string, string> = {};
@@ -139,8 +140,8 @@ export async function POST() {
       getStanding(sb, user.id),
       getCalibrationMemo(sb),
       getForecastMemo(sb),
-      sb.from("themes").select("label"),
-      sb.from("watchlist").select("symbol"),
+      sb.from("themes").select("label").order("created_at", { ascending: true }).limit(plan.themesMax),
+      sb.from("watchlist").select("symbol").order("created_at", { ascending: true }).limit(plan.watchlistMax),
       sb.from("news_items").select("headline,source,why,created_at").order("created_at", { ascending: false }).limit(10),
       sb.from("settings").select("*").eq("user_id", user.id).maybeSingle(),
     ]);

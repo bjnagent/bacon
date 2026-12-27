@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { resolvePlan } from "./entitlements";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getPlanState, resolvePlan } from "./entitlements";
 
 const NOW = new Date("2026-10-11T12:00:00Z");
 const day = 24 * 3600 * 1000;
@@ -51,5 +52,22 @@ describe("resolvePlan", () => {
   it("prefers a paid subscription over the trial", () => {
     const s = resolvePlan({ email: null, now: NOW, createdAt: NOW.toISOString(), subscription: { plan: "desk", status: "trialing", current_period_end: null } });
     expect(s).toMatchObject({ plan: "desk", source: "subscription" });
+  });
+});
+
+describe("getPlanState when the plan lookup fails", () => {
+  const user = { id: "u1", email: "a@b.c" };
+  const client = (code: string, rows: Record<string, unknown> | null) => ({
+    rpc: async () => ({ data: null, error: { code } }),
+    from: (table: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (rows ? { data: rows[table] ?? null, error: null } : { data: null, error: { code: "57014" } }) }) }) }),
+  }) as unknown as SupabaseClient;
+
+  it("reads the member's own rows, so nobody moves up a plan for a minute", async () => {
+    expect(await getPlanState(client("57014", { profiles: { created_at: "2026-01-01T00:00:00Z" } }), user)).toMatchObject({ plan: "free", source: "free" });
+    expect(await getPlanState(client("57014", { subscriptions: { plan: "pro", status: "active", current_period_end: null } }), user)).toMatchObject({ plan: "pro", source: "subscription" });
+  });
+  it("stays open when nothing can be read, or before the plan tables exist", async () => {
+    expect((await getPlanState(client("57014", null), user)).source).toBe("fallback");
+    expect((await getPlanState(client("PGRST202", {}), user)).source).toBe("fallback");
   });
 });
