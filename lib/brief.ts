@@ -226,9 +226,9 @@ export function briefToDailyRow(userId: string, brief: OpportunityBrief) {
     entry: o.entry || undefined, stop: o.stop || undefined, size: o.size || undefined,
     checks: [o.confirm && `Confirm: ${o.confirm}`, o.kill && `Kill: ${o.kill}`].filter(Boolean).join(" · "),
   }));
-  // created_at is sent because this row is upserted: without it, a brief written
-  // again in the afternoon would keep saying it was written this morning.
-  return { user_id: userId, intro: brief.intro ?? "", caveat: brief.caveat ?? "", items, created_at: new Date().toISOString() };
+  // This row is upserted, so everything said about an earlier brief of the same
+  // day is reset: when it was written, and how its ideas were doing.
+  return { user_id: userId, intro: brief.intro ?? "", caveat: brief.caveat ?? "", items, created_at: new Date().toISOString(), kill_alert: null, roi: null, reviewed_at: null };
 }
 
 // Storage mapping (zero-migration: rides the existing scout_picks table).

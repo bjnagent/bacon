@@ -3,6 +3,7 @@
 // and that delivery (email, push) is gated on the plan and on the brief
 // actually being saved. Every AI / market / email / push edge is stubbed.
 
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { FakeDb, type Row } from "@/lib/billing.testing";
 import { emptyBrief } from "@/lib/briefView";
@@ -21,6 +22,7 @@ const m = vi.hoisted(() => ({
   gradeCalls: vi.fn(),
   gradeForecasts: vi.fn(),
   getCachedSeriesMany: vi.fn(),
+  readMarketWide: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
@@ -33,7 +35,7 @@ vi.mock("@/lib/forecastRecord", () => ({ getForecastMemo: async () => "", record
 vi.mock("@/lib/forecast", async (orig) => ({ ...(await orig<typeof import("@/lib/forecast")>()), getForecasts: async () => [] }));
 vi.mock("@/lib/priceCache", () => ({ getCachedSeries: async () => null, getCachedSeriesMany: m.getCachedSeriesMany }));
 vi.mock("@/lib/snapshot", () => ({
-  readMarketWide: async () => ({ movers: [], losers: [], mostActive: [], sectors: [], macro: [], commodities: [], fx: [], insiders: [] }),
+  readMarketWide: m.readMarketWide,
   fetchMarketWide: async () => ({}),
   cacheMarketWide: async () => {},
 }));
@@ -73,6 +75,23 @@ const settings = (user_id: string, o: Row = {}): Row => ({
   user_id, scout_interval_minutes: 1440, last_sweep_at: null, news_source: "All", news_focus: "", brief_email_enabled: true,
   push_enabled: true, voices: "", watch_enabled: true, ...o,
 });
+
+const MARKET = { movers: [], losers: [], mostActive: [], sectors: [], macro: [], commodities: [], fx: [], insiders: [] };
+/** Accounts no real plan stands behind, sorting before every one above. */
+const strangers = (n: number, o: Row = {}) => Array.from({ length: n }, (_, i) => settings(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, o));
+/** More paying members with a footprint. */
+function addMembers(n: number, o: Row = {}): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const id = `77777777-7777-4777-8777-${String(i).padStart(12, "0")}`;
+    ACCOUNTS[id] = { ...ACCOUNTS[PRO], email: `m${i}@x.test` };
+    db.rows("settings").push(settings(id, o));
+    db.rows("user_events").push({ user_id: id });
+    return id;
+  });
+}
+const setting = (id: string) => db.rows("settings").find((r) => r.user_id === id)!;
+const never = () => new Promise<never>(() => {});
+const routeOf = (call: unknown[]) => (call[5] as { route: string }).route;
 
 let db: FakeDb;
 const saved: Record<string, string | undefined> = {};
@@ -126,12 +145,15 @@ beforeEach(() => {
   m.sendKillAlertEmail.mockResolvedValue(true);
   m.recordCalls.mockResolvedValue(undefined);
   m.getCachedSeriesMany.mockResolvedValue(new Map());
+  m.readMarketWide.mockResolvedValue(MARKET);
   m.gradeCalls.mockResolvedValue({ graded: 3, finalized: 1, healed: 0, voided: 0 });
   m.gradeForecasts.mockResolvedValue({ graded: 2 });
   seed();
   vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.useRealTimers();
   for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   vi.restoreAllMocks();
 });
@@ -235,6 +257,9 @@ describe("GET /api/cron/sweep", () => {
     expect(await (await run(sweep)).json()).toMatchObject({ swept: 2, briefs: 0, pushed: 0, emailed: 0 });
     expect(m.sendBriefEmail).not.toHaveBeenCalled();
     expect(m.notifyUser).not.toHaveBeenCalled();
+    // Nobody saw it, so it leaves no calls behind, and the member is still due.
+    expect(m.recordCalls).not.toHaveBeenCalled();
+    expect(setting(PRO).last_sweep_at).toBeNull();
   });
 
   it("respects the email opt-in and the push switch", async () => {
@@ -280,6 +305,129 @@ describe("GET /api/cron/sweep", () => {
     const body = await (await run(sweep)).json();
     expect(body).toEqual({ ok: true, swept: 0 });
     expect(m.generateBrief).not.toHaveBeenCalled();
+  });
+
+  describe("when something is slow", () => {
+    beforeEach(() => { vi.useFakeTimers(); seed(); });
+
+    it("saves, files and delivers the brief without waiting for the headlines", async () => {
+      m.askCheap.mockImplementation((...a: unknown[]) => (routeOf(a) === "sweep:news" ? never() : Promise.resolve("")));
+      const res = run(sweep);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(db.rows("daily_briefs").map((b) => b.user_id).sort()).toEqual([PRO, HOUSE].sort());
+      expect(m.recordCalls).toHaveBeenCalledTimes(2);
+      expect(m.sendBriefEmail).toHaveBeenCalledTimes(1);
+      expect(m.notifyUser).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await (await res).json()).toMatchObject({ swept: 2, briefs: 2 });
+    });
+
+    it("doesn't hold everyone up for the movers", async () => {
+      m.readMarketWide.mockResolvedValue({ ...MARKET, movers: [{ ticker: "CCJ", name: "Cameco", changePct: "+9%" }] });
+      m.askCheap.mockImplementation((...a: unknown[]) => (routeOf(a) === "sweep:movers" ? never() : Promise.resolve("")));
+      const res = run(sweep);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await (await res).json()).toMatchObject({ swept: 2, briefs: 2 });
+    });
+
+    it("gives up on a brief that never comes in time to leave the member due", async () => {
+      m.generateBrief.mockImplementation(never);
+      const res = run(sweep);
+      await vi.advanceTimersByTimeAsync(280_000);
+      expect(await (await res).json()).toMatchObject({ swept: 2, briefs: 0 });
+      expect(setting(PRO).last_sweep_at).toBeNull();
+    });
+
+    it("runs the house account first, and says who has to wait for the next run", async () => {
+      addMembers(6, { last_sweep_at: ago(48 * 60 * 60_000) });
+      setting(HOUSE).last_sweep_at = ago(23 * 60 * 60_000);
+      m.generateBrief.mockImplementation(async () => { vi.setSystemTime(Date.now() + 100_000); return BRIEF; });
+      const body = await (await run(sweep)).json();
+      expect((m.generateBrief.mock.calls[0][1] as { userId: string }).userId).toBe(HOUSE);
+      expect(body.deferred).toBeGreaterThan(0);
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`${body.deferred} account(s)`));
+    });
+  });
+
+  describe("a second run the same day", () => {
+    it("is scheduled twice more, each entry once a day", () => {
+      const { crons } = JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: { path: string; schedule: string }[] };
+      expect(crons.filter((c) => c.path === "/api/cron/sweep").map((c) => c.schedule)).toEqual(["0 13 * * *", "20 13 * * *", "40 13 * * *"]);
+    });
+
+    it("writes the brief that failed the first time, and delivers it once", async () => {
+      const before = ago(24 * 60 * 60_000);
+      setting(PRO).last_sweep_at = before;
+      m.generateBrief.mockRejectedValue(new Error("model down"));
+      expect(await (await run(sweep)).json()).toMatchObject({ swept: 2, briefs: 0 });
+      expect(setting(PRO).last_sweep_at).toBe(before);
+      expect(m.recordCalls).not.toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("no brief written for 2 account(s)"));
+
+      m.generateBrief.mockResolvedValue(BRIEF);
+      expect(await (await run(sweep)).json()).toMatchObject({ swept: 2, briefs: 2, emailed: 1, pushed: 1 });
+      expect(await (await run(sweep)).json()).toMatchObject({ swept: 0 });
+      expect(m.sendBriefEmail).toHaveBeenCalledTimes(1);
+      expect(m.notifyUser).toHaveBeenCalledTimes(1);
+    });
+
+    it("never writes a second brief over one that was saved, even if it couldn't be delivered", async () => {
+      db.rpcs.replace_scout_picks = () => ({ data: null, error: { message: "boom" } });
+      await run(sweep);
+      expect(db.rows("daily_briefs")).toHaveLength(2);
+      expect(await (await run(sweep)).json()).toMatchObject({ swept: 0 });
+      expect(m.generateBrief).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves alone a member whose own cadence is shorter than a day", async () => {
+      Object.assign(setting(PRO), { scout_interval_minutes: 10, last_sweep_at: ago(20 * 60_000) });
+      await run(sweep);
+      expect(sweptIds()).toEqual([HOUSE]);
+    });
+  });
+
+  describe("a brief written earlier today", () => {
+    const today = () => new Date().toISOString().slice(0, 10);
+    const asked = (user_id: string, hours: number): Row => ({
+      id: `d-${user_id}`, user_id, brief_date: today(), created_at: ago(hours * 60 * 60_000), intro: "Mine.", caveat: "c", items: [{ name: "Nike", ticker: "NKE" }],
+      kill_alert: { items: [{ ticker: "NKE", name: "Nike", why: "x" }] }, roi: { invested: 1 }, reviewed_at: ago(1),
+    });
+
+    it("is kept when the member asked for it, while the rest of the night's work still runs", async () => {
+      db.tables.daily_briefs = [asked(PRO, 5)];
+      expect(await (await run(sweep)).json()).toMatchObject({ swept: 2, briefs: 1, kept: 1, emailed: 0, pushed: 0 });
+      expect(sweptIds()).toEqual([HOUSE]);
+      expect(db.rows("daily_briefs").find((b) => b.user_id === PRO)).toMatchObject({ intro: "Mine.", kill_alert: { items: [{ ticker: "NKE" }] } });
+      expect(m.askCheap.mock.calls.map(routeOf)).toContain("sweep:track");
+      expect(setting(PRO).last_sweep_at).toBeTruthy();
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("is replaced when it is older or the house's own, along with what was said about the old ideas", async () => {
+      db.tables.daily_briefs = [asked(PRO, 13), asked(HOUSE, 1)];
+      expect(await (await run(sweep)).json()).toMatchObject({ briefs: 2, kept: 0 });
+      for (const b of db.rows("daily_briefs")) expect(b).toMatchObject({ intro: "Intro.", kill_alert: null, roi: null, reviewed_at: null });
+    });
+  });
+
+  it("keeps a followed name's last good note when the reply can't be read", async () => {
+    Object.assign(db.rows("watchlist")[0], { update_text: "Yesterday's good note.", watch_text: "Earnings", lean: "mixed", last_scan_at: "2026-12-20T13:00:00.000Z" });
+    m.askCheap.mockResolvedValue("Cameco had a quiet few weeks and nothing much was reported.");
+    await run(sweep);
+    expect(db.rows("watchlist")[0]).toMatchObject({ update_text: "Yesterday's good note.", watch_text: "Earnings", lean: "mixed", status: "error", last_scan_at: "2026-12-20T13:00:00.000Z" });
+  });
+
+  it("gives the brief the day's community reading", async () => {
+    m.readMarketWide.mockResolvedValue({ ...MARKET, pulse: { text: "CCJ is loud today", crowding: {} } });
+    await run(sweep);
+    expect(m.generateBrief.mock.calls[0][0]).toMatchObject({ pulse: "CCJ is loud today" });
+  });
+
+  it("reaches a paying member past the first thousand accounts", async () => {
+    db.tables.settings = [...strangers(1_200), settings(PRO)];
+    await run(sweep);
+    expect(sweptIds()).toEqual([PRO]);
+    expect(Math.max(...db.rpcCalls.filter((c) => c.name === "cron_accounts").map((c) => (c.args.p_ids as string[]).length))).toBeLessThanOrEqual(500);
   });
 });
 
