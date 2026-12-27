@@ -185,8 +185,15 @@ export async function recordForecasts(forecasts: Forecast[]): Promise<void> {
   if (!forecasts.length) return;
   const on = new Date().toISOString().slice(0, 10);
   try {
-    await createAdminClient().from("forecasts")
-      .upsert(forecasts.map((f) => forecastToRow(f, on)), { onConflict: "symbol,horizon_days,method,forecast_date" });
+    const admin = createAdminClient();
+    // Over a weekend the newest close is still Friday's, and a forecast from it is the one already filed.
+    const { data } = await admin.from("forecasts").select("symbol,horizon_days,method,base_date")
+      .in("symbol", [...new Set(forecasts.map((f) => f.symbol))]).in("base_date", [...new Set(forecasts.map((f) => f.baseDate))]);
+    const filed = new Set((data ?? []).map((r) => `${r.symbol}|${r.horizon_days}|${r.method}|${r.base_date}`));
+    const fresh = forecasts.filter((f) => !filed.has(`${f.symbol}|${f.horizonDays}|${f.method}|${f.baseDate}`));
+    if (!fresh.length) return;
+    await admin.from("forecasts")
+      .upsert(fresh.map((f) => forecastToRow(f, on)), { onConflict: "symbol,horizon_days,method,forecast_date" });
   } catch { /* the ledger is additive, never blocking */ }
 }
 
@@ -197,6 +204,9 @@ interface DueRow {
   base: number; expected: number; lo: number; hi: number;
   base_date: string; due_date: string;
 }
+
+/** A forecast with no price this long after its due date never will have one. */
+const GIVE_UP_DAYS = 30;
 
 /**
  * Was this forecast made on the series we are about to grade it with?
@@ -222,6 +232,10 @@ export function madeOnSeries(row: { base: number; base_date: string }, series: D
  * the close on or before the due date, so a due date landing on a weekend or
  * holiday grades against the last real session rather than skipping to a later,
  * more informed one.
+ *
+ * One that can't be graded is closed without a score, at once if it was made on
+ * another series and otherwise a month after it was due, so it can't hold up the
+ * queue every night. scoreForecasts skips rows that carry no error.
  */
 export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: number }> {
   const today = new Date().toISOString().slice(0, 10);
@@ -244,6 +258,11 @@ export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: n
   }
 
   let graded = 0;
+  const waiting = new Set(rows);
+  const save = async (r: DueRow, patch: Record<string, unknown>) => {
+    waiting.delete(r);
+    try { await admin.from("forecasts").update({ ...patch, graded_at: new Date().toISOString() }).eq("id", r.id); } catch { /* per-row best-effort */ }
+  };
   const gradeSymbol = async (symbol: string, list: DueRow[]) => {
     const earliest = list.reduce((m, r) => (r.base_date < m ? r.base_date : m), list[0].base_date);
     const series = await getCachedSeries(admin, symbol, earliest).catch(orNull(`forecast grading: ${symbol}`));
@@ -253,25 +272,17 @@ export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: n
       // The series must have caught up to the horizon, or there is nothing to
       // grade yet — a missing bar is not a result.
       if (latest < r.due_date) continue;
-      if (!madeOnSeries(r, series)) {
-        // Closed without a score, so it can't hold up the queue every night.
-        // scoreForecasts skips rows that carry no error.
-        try { await admin.from("forecasts").update({ graded_at: new Date().toISOString() }).eq("id", r.id); } catch { /* best-effort */ }
-        continue;
-      }
+      if (!madeOnSeries(r, series)) { await save(r, {}); continue; }
       const bar = closeOnOrBefore(series, r.due_date);
       if (!bar) continue;
       const g = gradeForecast(r, bar.close);
       if (!g) continue;
-      try {
-        await admin.from("forecasts").update({
-          actual: bar.close, actual_date: bar.date,
-          error_pct: g.errorPct, abs_error_pct: g.absErrorPct,
-          naive_error_pct: g.naiveErrorPct, in_band: g.inBand,
-          graded_at: new Date().toISOString(),
-        }).eq("id", r.id);
-        graded++;
-      } catch { /* per-row best-effort */ }
+      await save(r, {
+        actual: bar.close, actual_date: bar.date,
+        error_pct: g.errorPct, abs_error_pct: g.absErrorPct,
+        naive_error_pct: g.naiveErrorPct, in_band: g.inBand,
+      });
+      graded++;
     }
   };
 
@@ -280,6 +291,8 @@ export async function gradeForecasts(admin: SupabaseClient): Promise<{ graded: n
   for (let i = 0; i < symbols.length; i += POOL) {
     await Promise.all(symbols.slice(i, i + POOL).map(([s, l]) => gradeSymbol(s, l).catch(() => {})));
   }
+  const overdue = new Date(Date.now() - GIVE_UP_DAYS * 86_400_000).toISOString().slice(0, 10);
+  for (const r of waiting) if (r.due_date < overdue) await save(r, {});
   return { graded };
 }
 
@@ -288,7 +301,7 @@ export async function getForecastMemo(sb: SupabaseClient): Promise<string> {
   try {
     const { data } = await sb.from("forecasts")
       .select("method,horizon_days,error_pct,abs_error_pct,naive_error_pct,in_band")
-      .not("graded_at", "is", null)
+      .not("abs_error_pct", "is", null)   // closed without a score says nothing
       .order("graded_at", { ascending: false }).limit(400);
     return buildForecastMemo(scoreForecasts((data ?? []) as GradedForecast[]));
   } catch { return ""; }
