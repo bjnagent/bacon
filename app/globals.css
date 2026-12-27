@@ -380,6 +380,7 @@ a { color: inherit; text-decoration: none; }
 }
 .section-action:hover { color: var(--text); }
 .section-action svg { width: 17px; height: 17px; }
+@media (pointer: coarse) { .section-action { min-height: 44px; } }
 
 /* The card: a white, rounded surface on the ground. `plate` is the box alone;
    `ruled` is a list, one card with hairlines between its rows. */
