@@ -59,6 +59,7 @@
 .pw { position: relative; display: flex; align-items: center; }
 .pw input { padding-right: 52px; }
 .eye { position: absolute; right: 3px; }
+.noPassword { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
 .fieldErr { font-size: var(--fs-sm); color: var(--neg); }
 .sheetIntro { color: var(--text-2); font-size: var(--fs-md); }
 .voicesBox { font-family: inherit; }
