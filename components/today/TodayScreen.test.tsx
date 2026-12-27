@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AppCtx, type AppApi } from "@/components/app/AppContext";
 import TodayScreen from "@/components/screens/TodayScreen";
+import { toast } from "@/components/ui";
 import { apiStream } from "@/lib/client/api";
 import { openPaywall } from "@/lib/client/paywall";
 import type { DailyBrief, Idea } from "@/lib/marketTypes";
@@ -28,10 +29,10 @@ const idea: Idea = {
 const brief = (): DailyBrief => ({ ...emptyBrief(), id: "1", headline: "Shipping got tighter", generatedAt: new Date().toISOString(), items: [idea] });
 const navigate = vi.fn();
 
-function mount({ left = 4 as number | null, paid = true } = {}) {
+function mount({ left = 4 as number | null, paid = true, loaded = true } = {}) {
   const app = {
     route: { tab: "today" }, navigate, can: () => paid, remaining: () => left, refreshMe: async () => {}, isTracked: () => false,
-    watchlist: [], watchlistLoaded: true, me: { plan: { plan: paid ? "pro" : "free", resetsAt: "2027-01-01T00:00:00Z" } },
+    watchlist: [], watchlistLoaded: true, me: loaded ? { plan: { plan: paid ? "pro" : "free", resetsAt: "2027-01-01T00:00:00Z" } } : null,
   } as unknown as AppApi;
   render(<AppCtx.Provider value={app}><TodayScreen active /></AppCtx.Provider>);
 }
@@ -55,6 +56,18 @@ describe("Today", () => {
     expect(apiStream).not.toHaveBeenCalled();
     press("Write my own");
     await waitFor(() => expect(apiStream).toHaveBeenCalledTimes(1));
+  });
+
+  it("says so where it can be seen when the writing fails, and keeps the brief it had", async () => {
+    answers["/api/brief"] = { brief: brief(), house: true };
+    vi.mocked(apiStream).mockRejectedValueOnce(new Error("Couldn't gather today's signals. Try again."));
+    const said = vi.spyOn(toast, "error");
+    mount();
+    press("Write my own");
+    expect(await screen.findByText(/Couldn't gather today's signals/)).toBeTruthy();
+    expect(said).toHaveBeenCalledWith("Couldn’t write the brief");
+    expect(screen.getByRole("heading", { level: 1, name: "Shipping got tighter" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Write my own" })).toBeTruthy();
   });
 
   it("keeps the example for when there is no shared brief either", () => {
@@ -92,6 +105,13 @@ describe("Today", () => {
     mount({ paid: false, left: 0 });
     expect(screen.queryByRole("button", { name: "Write my own" })).toBeNull();
     expect(screen.getByText(/Everyone on the free plan gets this brief/)).toBeTruthy();
+  });
+
+  it("labels the shared brief, and offers nothing yet, until the plan is known", () => {
+    answers["/api/brief"] = { brief: brief(), house: true };
+    mount({ loaded: false, left: null }); // `can` answers yes to everything until then
+    expect(screen.getByText("This is the shared brief, the same for everyone.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Write my own" })).toBeNull();
   });
 
   it("gives headlines a door before there are any", () => {

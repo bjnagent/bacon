@@ -67,7 +67,11 @@ export function useBrief(active: boolean) {
       toast("Your brief is ready");
     } catch (err) {
       // A 402 has already opened the paywall; anything else is shown inline.
-      if (!(err instanceof ApiError && err.isUpgrade)) setGenError(err instanceof Error ? err : new Error("Something went wrong"));
+      if (!(err instanceof ApiError && err.isUpgrade)) {
+        setGenError(err instanceof Error ? err : new Error("Something went wrong"));
+        // The reason and a retry sit under the market cards, below the fold on a phone.
+        toast.error("Couldn’t write the brief");
+      }
     } finally {
       busy.current = false;
       setGenerating(false);

@@ -137,7 +137,7 @@ function Brief({ active }: { active: boolean }) {
             <Hero
               brief={shown} market={market.data} now={now}
               writing={generating ? writingLine(items.length, !!shown?.headline) : null} loading={b.loading && !generating}
-              note={!house || !hasBrief || generating ? null : b.canBuild ? (
+              note={!house || !hasBrief || generating ? null : !app.me ? "This is the shared brief, the same for everyone." : b.canBuild ? (
                 <div className={s.own}>
                   <p>This is the shared brief, the same for everyone. Yours is written around what you follow.</p>
                   <Button variant="primary" onClick={() => void b.generate("from-shared")}>Write my own</Button>
