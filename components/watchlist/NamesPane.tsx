@@ -26,6 +26,14 @@ import s from "./Watchlist.module.css";
 
 type Editable = Pick<WatchRow, "thesis" | "conviction" | "note">;
 
+// The member's own words that haven't been saved, by row. In sessionStorage too,
+// so they are still here after a reload or a trip to the sign-in page.
+type Unsaved = Record<string, Partial<Editable>>;
+const UNSAVED_KEY = "bacon-unsaved-notes";
+const readUnsaved = (): Unsaved => {
+  try { return JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? "{}") as Unsaved; } catch { return {}; }
+};
+
 /** The order of the list. A native select, so it is the platform's own picker on a phone. */
 function SortPicker({ value, onChange }: { value: SortKey; onChange: (v: SortKey) => void }) {
   return (
@@ -59,10 +67,17 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
 
   // Field-level edits (thesis, conviction, note, a fresh update) since the
   // shell last fetched the list. Cleared after a refetch, which then carries them.
-  const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>({});
+  const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>(readUnsaved);
   // Which of those are the member's own words and haven't reached the server.
   // They stay on screen and go with the next save of that row.
-  const [unsaved, setUnsaved] = useState<Record<string, (keyof Editable)[]>>({});
+  const [unsaved, setUnsaved] = useState<Record<string, (keyof Editable)[]>>(() =>
+    Object.fromEntries(Object.entries(readUnsaved()).map(([id, p]) => [id, Object.keys(p) as (keyof Editable)[]])));
+  const waiting: Unsaved = useMemo(() => Object.fromEntries(
+    Object.entries(unsaved).filter(([, f]) => f.length).map(([id, f]) => [id, Object.fromEntries(f.map((k) => [k, patches[id]?.[k]]))]),
+  ), [unsaved, patches]);
+  useEffect(() => {
+    try { sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(waiting)); } catch { /* storage blocked: they last as long as the page */ }
+  }, [waiting]);
   const [checking, setChecking] = useState<Record<string, boolean>>({});
   const [notesId, setNotesId] = useState<string | null>(null);
 
@@ -111,9 +126,7 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const firstNonce = useRef(refreshNonce);
   const { refreshWatchlist } = app;
   const { refresh: refreshPicks } = picksApi;
-  const dropSavedPatches = useEvent(() => setPatches((all) => Object.fromEntries(
-    Object.entries(unsaved).filter(([, f]) => f.length).map(([id, f]) => [id, Object.fromEntries(f.map((k) => [k, all[id]?.[k]]))]),
-  )));
+  const dropSavedPatches = useEvent(() => setPatches(waiting));
   useEffect(() => {
     if (refreshNonce === firstNonce.current) return;
     void (async () => {
@@ -130,11 +143,9 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   // useEvent: "Try again" runs seconds later, and must send what the row says then.
   const saveAgain = useRef<(id: string, what: string) => void>(() => {});
   const save = useEvent(async (id: string, p: Partial<Editable>, what: string): Promise<void> => {
-    const row = rows.find((r) => r.id === id);
-    const waiting = unsaved[id] ?? [];
-    const body: Partial<Editable> = { ...Object.fromEntries(waiting.map((k) => [k, row?.[k]])), ...p };
+    const body: Partial<Editable> = { ...waiting[id], ...p };
     const fields = Object.keys(body) as (keyof Editable)[];
-    if (!row || !fields.length) return; // unfollowed, or an earlier try took it
+    if (!fields.length || !rows.some((r) => r.id === id)) return; // an earlier try took it, or unfollowed
     patchRow(id, p);
     try {
       await apiFetch(`/api/watchlist/${id}`, { method: "PATCH", body });
@@ -147,6 +158,9 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     }
   });
   useEffect(() => { saveAgain.current = (id, what) => void save(id, {}, what); }, [save]);
+  // Left over from before a reload or a sign-in: send them as soon as the list is back.
+  const sendLeftovers = useEvent(() => Object.keys(waiting).forEach((id) => void save(id, {}, "Notes saved")));
+  useEffect(() => { if (app.watchlistLoaded) sendLeftovers(); }, [app.watchlistLoaded, sendLeftovers]);
 
   // ---- checking the news: one name, or all of them -----------------------------------
   type Outcome = "ok" | "fail" | "upgrade";

@@ -20,7 +20,17 @@ import NamesPane from "./NamesPane";
 let refuse: boolean;
 const sent: unknown[] = [];
 
+const pane = () => {
+  const app = {
+    route: { tab: "watchlist" }, watchlist: [{ id: "n", symbol: "NVDA", asset_class: "Equity / Stock", thesis: "Old" }], watchlistLoaded: true,
+    can: () => true, remaining: () => null, openName: vi.fn(), refreshWatchlist: vi.fn(),
+  } as unknown as AppApi;
+  return render(<AppCtx.Provider value={app}><NamesPane active addOpen={false} onAdd={() => {}} onAddClose={() => {}} onChecked={() => {}} refreshNonce={0} /><Toaster /></AppCtx.Provider>);
+};
+const thesis = () => screen.getByLabelText("Your thesis") as HTMLTextAreaElement;
+
 beforeEach(() => {
+  sessionStorage.clear();
   refuse = true;
   sent.length = 0;
   window.matchMedia = (() => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
@@ -33,13 +43,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it("keeps what was written when it doesn't save, says so, and sends it on another try", async () => {
-  const app = {
-    route: { tab: "watchlist" }, watchlist: [{ id: "n", symbol: "NVDA", asset_class: "Equity / Stock", thesis: "Old" }], watchlistLoaded: true,
-    can: () => true, remaining: () => null, openName: vi.fn(), refreshWatchlist: vi.fn(),
-  } as unknown as AppApi;
-  render(<AppCtx.Provider value={app}><NamesPane active addOpen={false} onAdd={() => {}} onAddClose={() => {}} onChecked={() => {}} refreshNonce={0} /><Toaster /></AppCtx.Provider>);
-
-  const thesis = () => screen.getByLabelText("Your thesis") as HTMLTextAreaElement;
+  pane();
   fireEvent.click(await screen.findByText("Notes NVDA"));
   fireEvent.change(thesis(), { target: { value: "Data centres keep buying" } });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -54,4 +58,21 @@ it("keeps what was written when it doesn't save, says so, and sends it on anothe
   await waitFor(() => expect(screen.queryByText(/isn’t saved yet/)).toBeNull());
   expect(sent).toEqual([{ thesis: "Data centres keep buying" }, { thesis: "Data centres keep buying" }]);
   expect(thesis().value).toBe("Data centres keep buying");
+});
+
+it("sends what didn't save once the person is back, after a reload or a sign-in", async () => {
+  const before = pane();
+  fireEvent.click(await screen.findByText("Notes NVDA"));
+  fireEvent.change(thesis(), { target: { value: "Data centres keep buying" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await screen.findByText("That didn’t save. What you wrote is still here.");
+  before.unmount();
+
+  refuse = false;
+  pane();
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).toEqual({ thesis: "Data centres keep buying" });
+  fireEvent.click(await screen.findByText("Notes NVDA"));
+  expect(thesis().value).toBe("Data centres keep buying");
+  await waitFor(() => expect(sessionStorage.getItem("bacon-unsaved-notes")).toBe("{}"));
 });
