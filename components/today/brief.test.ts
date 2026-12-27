@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   actOn, ago, briefSymbols, countsLine, fullStop, gist, hasTicker, marketLine, standout, ideaChatContext, sinceFlag, sinceLabel, standing, triggerView,
-  writtenLabel,
+  briefCost, writtenLabel,
 } from "./brief";
 import type { Idea, PriceSeries, TapeItem } from "@/lib/marketTypes";
 
@@ -157,5 +157,13 @@ describe("writtenLabel", () => {
     expect(writtenLabel(at("2026-12-26T21:02:00"), now)).toMatch(/^Written yesterday at 9:02/);
     expect(writtenLabel({ briefDate: "2026-12-26", generatedAt: null }, now)).toBe("Written yesterday");
     expect(writtenLabel(at("2026-12-18T21:02:00"), now)).toMatch(/^Written Friday, (December 18|18 December)/);
+  });
+});
+
+describe("briefCost", () => {
+  it("says what a new brief uses, and nothing when briefs aren't counted", () => {
+    expect(briefCost(4)).toBe("Uses 1 of the 4 new briefs you have left this month.");
+    expect(briefCost(1)).toBe("Uses the last new brief you have this month.");
+    expect(briefCost(null)).toBe("");
   });
 });

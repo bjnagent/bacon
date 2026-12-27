@@ -39,13 +39,14 @@ const pick = (user: string, name: string, symbol: string) => ({
 
 /** Newest first, as the route asks for them. */
 let ownBriefs: unknown[] = [];
+let ownPicks: unknown[] = [];
 const rows = (userId: string, table: string) => {
   if (table === "daily_briefs") {
     return userId === HOUSE
       ? [brief(HOUSE, "2026-10-11", [stored("House Co", "HSE", { stop: "40", entry: "44–46", size: "3%" })]), brief(HOUSE, "2026-10-10", [stored("House Co", "HSE")])]
       : ownBriefs;
   }
-  return userId === USER ? [pick(USER, "Picks Co", "PCK")] : [];
+  return userId === USER ? ownPicks : [];
 };
 
 const userCalls: Call[] = [];
@@ -65,6 +66,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
 beforeEach(() => { userCalls.length = 0; adminCalls.length = 0; plan = { plan: "free", source: "free" };
   ownBriefs = [brief(USER, "2026-10-11", [stored("Own Co", "OWN", { stop: "9", entry: "10", size: "2%" })])];
+  ownPicks = [pick(USER, "Picks Co", "PCK")];
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -96,6 +98,30 @@ describe("GET /api/brief", () => {
     const { body } = await get();
     expect(body.house).toBe(false);
     expect(body.brief.items.map((i) => i.name)).toEqual(["Own Co"]);
+    expect(adminCalls).toHaveLength(0);
+  });
+
+  it("shows a member whose first brief isn't written yet the shared one, with the same fields held back", async () => {
+    vi.stubEnv("HOUSE_USER_ID", HOUSE);
+    plan = { plan: "pro", source: "trial" };
+    ownBriefs = []; ownPicks = [];
+    const { status, body } = await get();
+    expect(status).toBe(200);
+    expect(body.house).toBe(true);
+    expect(body.brief.items.map((i) => i.name)).toEqual(["House Co"]);
+    expect(body.brief.items[0]).not.toHaveProperty("stop");
+    expect(body.brief.items[0]).not.toHaveProperty("entry");
+    expect(body.brief.items[0]).not.toHaveProperty("size");
+    expect(adminCalls.every((c) => c.eqs.user_id === HOUSE)).toBe(true);
+  });
+
+  it("answers with an empty brief when there is no shared one either", async () => {
+    vi.stubEnv("HOUSE_USER_ID", "");
+    plan = { plan: "pro", source: "trial" };
+    ownBriefs = []; ownPicks = [];
+    const { status, body } = await get();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ house: false, brief: { items: [] } });
     expect(adminCalls).toHaveLength(0);
   });
 

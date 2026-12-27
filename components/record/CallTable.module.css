@@ -46,7 +46,7 @@
   .table, .table tbody { display: block; }
   .head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .row {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "name name move" "call result bench";
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "name name move" "call date bench" "result result result";
     column-gap: 5px; row-gap: 0; align-items: baseline; padding: 13px 0 14px 55px; min-height: 68px;
   }
   .row + .row { border-top: 1px solid var(--border); }
@@ -57,23 +57,23 @@
   .open { max-width: 100%; }
   /* The name is enough here; the ticker is in the sheet. */
   .tick { display: none; }
-  .row:not([data-alone]) .until { display: none; }
   .row > .move { grid-area: move; font-size: 16.5px; }
-  .row > .result { grid-area: result; padding: 0 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The day it was made is in the sheet; the result matters more here. */
-  .row > .date { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* A line of its own, so the result is never the part that gets cut. */
+  .row > .result { grid-area: result; padding: 2px 0 0; }
   .row > .call { grid-area: call; }
+  .row > .date { grid-area: date; }
+  .row > .date::before { content: "·"; margin-right: 5px; color: var(--text-3); }
   .row > .bench { grid-area: bench; font-size: 14px; }
   .result .word::before { margin-right: 6px; }
-  /* Nothing beside it on the second line, so it may use the whole width. */
-  .row[data-alone] > .result { grid-column: 2 / -1; padding-right: 0; }
   .row[data-alone] > .bench { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .row > .result::before { content: "·"; margin-right: 5px; color: var(--text-3); }
   .benchLabel { display: inline; color: var(--text-3); }
   .row > .bench .none { display: none; }
 }
+/* The narrowest phones: the market's move drops a line, so the date doesn't wrap. */
+@media (max-width: 379px) { .row { grid-template-areas: "name name move" "call date date" "result result bench"; } }
 
 .skel { padding: 6px var(--pad); border-radius: var(--r-xl); background: var(--surface); }
 .skel > div { display: flex; justify-content: space-between; align-items: center; height: 65px; }
 .skel > div + div { border-top: 1px solid var(--border); }
 .skel span { display: block; height: 15px; }
+@media (max-width: 719px) { .skel > div { height: 90px; } }

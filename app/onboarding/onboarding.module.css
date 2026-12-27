@@ -34,7 +34,6 @@
 .addRow :global(.ui-btn) { min-height: 52px; flex-shrink: 0; }
 .input { min-height: 52px; font-size: 17px; flex: 1; min-width: 0; }
 
-
 .fieldError { color: var(--neg); font-size: 14px; font-weight: 560; margin-top: -8px; }
 
 .groupLabel { font-size: 20px; font-weight: 750; letter-spacing: -0.008em; margin-top: 8px; margin-bottom: -9px; }
@@ -64,9 +63,8 @@
 .setting p { margin-top: 2px; font-size: 15.5px; line-height: 1.42; color: var(--text-2); }
 .aside { font-size: 15px; line-height: 1.5; color: var(--text-2); max-width: 56ch; }
 
-.notice { margin-top: 18px; }
-
 .bar { position: sticky; bottom: 0; z-index: 20; padding-top: 12px; padding-bottom: calc(12px + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+.notice { margin-bottom: 12px; }
 .barInner { display: flex; gap: 8px; }
 .primary { flex: 1; }
 @media (min-width: 900px) { .bar { padding-top: 18px; padding-bottom: 28px; border-top: 0; } .primary { flex: 0 0 auto; min-width: 200px; margin-left: auto; } }

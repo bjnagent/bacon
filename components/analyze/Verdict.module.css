@@ -24,8 +24,9 @@
 .scale::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 8px; border-radius: 4px; background: var(--surface-2); }
 .tickm { position: absolute; top: 6px; width: 2px; height: 14px; background: var(--text); transform: translateX(-1px); }
 .nowm { position: absolute; top: 6.5px; width: 13px; height: 13px; border-radius: 50%; background: var(--yolk); border: 2px solid var(--chart-line); transform: translateX(-50%); }
-.ends { position: relative; display: flex; justify-content: space-between; font-size: 13.5px; color: var(--text-2); line-height: 1.35; }
-.ends > :nth-child(2) { position: absolute; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+/* Equal columns: the marks above show the true places, and labels put there would collide. */
+.ends { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 13.5px; color: var(--text-2); line-height: 1.35; }
+.ends > :nth-child(2) { text-align: center; }
 .ends > :nth-child(3) { text-align: right; }
 .ends dd { font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--text); }
 .why { margin-top: 9px; font-size: 14px; line-height: 1.45; color: var(--text-2); max-width: 62ch; }

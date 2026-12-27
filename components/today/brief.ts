@@ -200,6 +200,12 @@ export function writtenLabel(brief: Pick<DailyBrief, "generatedAt" | "briefDate"
   return brief!.generatedAt ? `Written yesterday at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "Written yesterday";
 }
 
+/** What writing a brief now costs, for beside the button. Empty when it isn't counted, or there are none to spend. */
+export function briefCost(left: number | null): string {
+  if (!left) return "";
+  return left === 1 ? "Uses the last new brief you have this month." : `Uses 1 of the ${left} new briefs you have left this month.`;
+}
+
 /** The chat context an idea opens with — grounded in exactly what the page says. */
 export function ideaChatContext(o: Idea): ChatContext {
   const sym = actOn(o);

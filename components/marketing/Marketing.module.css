@@ -31,6 +31,8 @@
   transition: text-decoration-color var(--dur-1);
 }
 .link:hover { text-decoration-color: currentColor; }
+/* Padding on inline text grows what a finger can hit without moving a line. */
+@media (pointer: coarse) { .link, .faqBody a:not(:global(.ui-btn)) { position: relative; padding-block: 14px; } }
 
 /* ---------- Header ---------- */
 .header {

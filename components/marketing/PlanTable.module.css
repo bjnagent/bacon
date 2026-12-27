@@ -53,7 +53,9 @@
 /* Phones: each row's label runs the full width with the three plans under it,
    so neither the words nor the prices are squeezed. */
 @media (max-width: 679px) {
-  .table, .table :is(thead, tbody) { display: block; }
+  .table, .table tbody { display: block; }
+  /* No box of its own, so the names stick for the whole table and not just the heading. */
+  .table thead { display: contents; }
   .table colgroup, .table tr > td:empty { display: none; }
   .table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .table tbody tr:not(.group) { border-bottom: 1px solid var(--border); padding: 13px 0 12px; }
@@ -62,13 +64,15 @@
   .table tbody th[scope="row"] { padding: 0 0 5px; }
   .table tbody td, .names th, .prices td, .table td:first-child { padding-left: 11px; padding-right: 6px; }
   .table tbody td { padding-top: 0; padding-bottom: 0; font-size: 16.5px; }
-  .names th { font-size: 18px; padding-top: 11px; }
-  .prices td { padding-top: 2px; padding-bottom: 14px; }
+  .names th { font-size: 18px; padding-top: 11px; padding-bottom: 6px; }
+  /* Reaches a pixel into the price below, or some screens show a line between them. */
+  .names th[data-pro] { margin-bottom: -1px; }
+  .prices td { padding-top: 0; padding-bottom: 14px; }
   .table[data-full] .prices td[data-pro] { padding-right: 11px; }
   .amount { font-size: 25px; }
   .per { font-size: 13.5px; }
   .note { font-size: 13px; line-height: 1.35; }
-  .cta { min-height: 44px; margin-top: 12px; padding: 0 4px; }
+  .cta { min-height: 52px; margin-top: 12px; padding: 8px 6px; font-size: 14px; line-height: 1.2; white-space: normal; text-align: center; text-wrap: balance; }
   .table[data-full] .names { position: sticky; top: calc(var(--head-h) + var(--safe-top)); z-index: 2; background: var(--bg); }
   .table[data-full] .names > * { position: static; }
   .prices td { display: flex; flex-direction: column; }

@@ -27,6 +27,7 @@ const meta = (over = {}) => ({ id: "11111111-1111-4111-8111-111111111111", symbo
 
 let posts: { url: string; body: Record<string, unknown> }[];
 let stored: unknown;
+let watched: Record<string, unknown>[];
 let analyze: () => Response;
 
 function setApp(symbol: string | null, over: Record<string, unknown> = {}) {
@@ -43,7 +44,7 @@ function setApp(symbol: string | null, over: Record<string, unknown> = {}) {
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
-  posts = []; stored = null;
+  posts = []; stored = null; watched = [];
   analyze = () => new Response(`@@bacon-meta ${JSON.stringify(meta())}\n${BODY}`, { status: 200 });
   __resetSeriesStore(); invalidate("");
   Element.prototype.scrollIntoView = () => {};
@@ -63,7 +64,8 @@ beforeEach(() => {
     }
     if (url.includes("/api/brief")) return json({ brief: { id: "b", briefDate: "2026-12-19", generatedAt: "2026-12-19T06:00:00Z", headline: "", read: "", caveat: "", items: [idea], changes: null }, house: false });
     if (url.includes("/api/calibration")) return json({ calls: [call] });
-    if (url.includes("/api/analyses?")) return json({ analysis: stored });
+    if (url.includes("/api/analyses?")) return json({ analysis: await stored });
+    if (url.includes("/api/watchlist")) return json({ items: watched });
     if (url.includes("/api/analyses/")) return json({ analysis: { meta: meta({ id: "a1", symbol: "MSFT", query: "MSFT", cache: "own" }), content: BODY, extras: {} } });
     if (url.includes("/api/analyses")) return json({ items: [run] });
     if (url.includes("/api/market")) return json({ clock: { today: "2026-12-20", lastSession: points[29].d, isOpen: false, closeLabel: "Friday’s close" }, tape: [] });
@@ -112,6 +114,36 @@ describe("a name's page", () => {
     expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
     expect(posts).toEqual([{ url: "/api/analyze", body: { asset: "FRO", assetClass: "Equity / Stock", force: false } }]);
     await waitFor(() => expect(app.refreshMe).toHaveBeenCalled());
+  });
+
+  it("stops saying nothing is written once a report is on the page", async () => {
+    setApp("NKE");
+    const view = render(<AnalyzeScreen active />);
+    expect(await screen.findByText(/hasn’t written about/)).toBeTruthy();
+    fireEvent.click(await runButton());
+    expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
+    expect(screen.queryByText(/hasn’t written about/)).toBeNull();
+    view.unmount();
+    stored = { meta: meta({ symbol: "NKE", query: "NKE", cache: "own" }), content: BODY, extras: {} };
+    setApp("NKE"); invalidate("");
+    render(<AnalyzeScreen active />);
+    expect(await screen.findByRole("heading", { name: "Buy, with high conviction" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "What Bacon says" })).toBeNull();
+  });
+
+  it("doesn’t say nothing is written above a member’s older report", async () => {
+    setApp("MSFT");
+    render(<AnalyzeScreen active />);
+    expect(await screen.findByText(/Your last one, /)).toBeTruthy();
+    expect(screen.queryByText(/hasn’t written about/)).toBeNull();
+  });
+
+  it("shows the last check on a followed name without waiting for the report lookup", async () => {
+    stored = new Promise(() => {});
+    watched = [{ symbol: "MSFT", asset_class: "Equity / Stock", lean: "constructive", lean_reason: "Cloud orders keep growing" }];
+    setApp("MSFT", { watchlist: watched });
+    render(<AnalyzeScreen active />);
+    expect(await screen.findByText(/Cloud orders keep growing/)).toBeTruthy();
   });
 
   it("says what a run costs", async () => {
