@@ -1,6 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { quarterToDate, computeMarketStats, valueProperty, marketByKey, PROPERTY_MARKETS } from "./property";
 import type { DailyBar } from "./market";
+
+vi.mock("./supabase/admin", () => ({ createAdminClient: () => ({ from: () => ({ upsert: async () => ({ error: null }) }) }) }));
 
 // Quarterly bars, newest-first (like the real fetchers emit).
 const bars: DailyBar[] = [
@@ -45,13 +48,34 @@ describe("valueProperty", () => {
     expect(v.value).toBeCloseTo(500_000 * (208 / 180), 6);
     expect(v.deltaPct).toBeCloseTo((208 / 180 - 1) * 100, 6);
   });
-  it("uses the oldest observation when purchase pre-dates the series", () => {
-    const v = valueProperty(bars, 300_000, "2020-01-01")!;
-    expect(v.entryDate).toBe("2024-12-31");
+  it("gives no estimate for a purchase from before the index starts", () => {
+    expect(valueProperty(bars, 300_000, "2020-01-01")).toBeNull();
   });
   it("rejects nonsense inputs", () => {
     expect(valueProperty([], 500_000, "2025-01-01")).toBeNull();
     expect(valueProperty(bars, 0, "2025-01-01")).toBeNull();
+  });
+});
+
+describe("getPropertySeries", () => {
+  beforeEach(() => { vi.resetModules(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  const stored = (row: unknown) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row }) }) }) }) }) as unknown as SupabaseClient;
+
+  it("gives up on a source that accepts the request and never answers", async () => {
+    vi.stubEnv("FRED_API_KEY", "k");
+    const deadline = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+    vi.stubGlobal("fetch", (_url: unknown, init?: RequestInit) => new Promise((_, reject) => { if (init?.signal?.aborted) reject(new Error("timed out")); }));
+    const lib = await import("./property");
+    for (const m of PROPERTY_MARKETS) expect(await lib.getPropertySeries(stored({ bars, fetched_at: "2026-01-01T00:00:00Z" }), m.key)).toEqual({ ticker: m.key, bars });
+    deadline.mockRestore();
+  });
+
+  it("serves the bars it holds when today's fetch fails", async () => {
+    vi.stubGlobal("fetch", async () => { throw new Error("down"); });
+    const { getPropertySeries } = await import("./property");
+    expect(await getPropertySeries(stored({ bars, fetched_at: "2026-01-01T00:00:00Z" }), "sg-hdb")).toEqual({ ticker: "sg-hdb", bars });
+    expect(await getPropertySeries(stored(null), "sg-hdb")).toBeNull();
   });
 });
 
