@@ -41,6 +41,13 @@ describe("resolvePlan", () => {
     expect(old).toMatchObject({ plan: "free", source: "free" });
   });
 
+  it("shows a trial its own counts, and a free month untouched by them", () => {
+    const usage = { "trial:analysis": 5, analysis: 1 };
+    const on = (days: number) => resolvePlan({ email: null, now: NOW, subscription: null, usage, createdAt: new Date(NOW.getTime() - days * day).toISOString() }).usage;
+    expect(on(2)).toMatchObject({ analysis: 5, chat: 0 });
+    expect(on(8).analysis).toBe(1);
+  });
+
   it("prefers a paid subscription over the trial", () => {
     const s = resolvePlan({ email: null, now: NOW, createdAt: NOW.toISOString(), subscription: { plan: "desk", status: "trialing", current_period_end: null } });
     expect(s).toMatchObject({ plan: "desk", source: "subscription" });
