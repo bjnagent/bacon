@@ -71,10 +71,12 @@ const envRate = (name: string, fallback: Rate): Rate => {
   return Number.isFinite(i) && Number.isFinite(o) ? { ...fallback, in: i, out: o } : fallback;
 };
 
-// Google Search grounding is free below the daily free tier, so 0 here — and we
-// don't capture a Gemini search count anyway. xAI Live Search bills $25 / 1,000
-// sources, which its `num_sources_used` reports.
+// Google Search is free up to a monthly allowance shared by the whole project
+// (5,000 searches on Gemini 3, then $14 per 1,000), which one call can't see, so
+// it is 0 here and the count is recorded beside it. xAI Live Search bills $25 /
+// 1,000 sources, which its `num_sources_used` reports.
 const OTHER_RATES = (): Record<string, Rate> => ({
+  "gemini-3.5-flash-lite": envRate("GEMINI_RATE", { in: 0.3, out: 2.5, search: 0 }),
   "gemini-2.5-flash": envRate("GEMINI_RATE", { in: 0.3, out: 2.5, search: 0 }),
   "gemini-2.5-pro": envRate("GEMINI_RATE", { in: 1.25, out: 10, search: 0 }),
   "grok-3-mini": envRate("XAI_RATE", { in: 0.3, out: 0.5, search: 0.025 }),

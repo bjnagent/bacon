@@ -93,6 +93,12 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
     [rows, cls, sort, priceOf],
   );
 
+  // Sorted by today's move, the list would reshuffle under a thumb the moment the
+  // prices land. Worth a short wait, not a long one.
+  const [patient, setPatient] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setPatient(false), 1500); return () => clearTimeout(t); }, []);
+  const settling = patient && sort === "move" && prices.loading && !rows.some(priceOf);
+
   const themesApi = useApi<{ themes?: ThemeRow[] }>("/api/themes", 60_000);
   const settingsApi = useApi<SettingsData>("/api/settings", 60_000);
   const picksApi = useApi<{ picks?: ScoutPickRow[] }>("/api/scout", 60_000);
@@ -253,8 +259,11 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const failed = app.watchlistError && rows.length === 0;
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
 
-  const list = !app.watchlistLoaded ? (
-    <TableSkeleton />
+  const list = !app.watchlistLoaded || settling ? (
+    <div>
+      <div className={`hscroll ${s.filters}`} aria-hidden="true">{[64, 88, 72].map((w) => <span key={w} className={`ui-skel ${s.chipGhost}`} style={{ width: w }} />)}</div>
+      <TableSkeleton />
+    </div>
   ) : failed ? (
     <Callout tone={offline ? "neutral" : "neg"} icon={offline ? <WifiOff /> : <CircleAlert />}>
       <strong>{offline ? "You’re offline." : "Couldn’t load your watchlist."}</strong> {offline ? "Your names will be here when you’re back." : "Your names are safe. Try again in a moment."}
@@ -299,10 +308,11 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
       </div>
       <div className={s.body}>
         {list}
-        <div className={s.lower}>
+        {/* Waits for the names above it, which would push it down the page. */}
+        {app.watchlistLoaded && !settling && <div className={s.lower}>
           <WorthALook picksApi={picksApi} nightlyOn={nightlyOn} themes={(themesApi.data?.themes ?? []).map((t) => t.label)} />
           <ThemesSection themesApi={themesApi} settingsApi={settingsApi} />
-        </div>
+        </div>}
       </div>
 
       {notes && (

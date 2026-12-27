@@ -115,7 +115,7 @@ export default function RecordScreen({ active }: { active: boolean }) {
 
       <RecordPicture calls={dots} undrawn={view.settled.length - view.benched.length} onOpen={setOpenId} />
 
-      <Section title="Calls" sub={record.truncated ? `Your ${calls.length} most recent` : undefined}>
+      <Section title="Calls">
         {calls.length
           ? <CallList calls={view.all} today={today} onOpen={setOpenId} />
           : <p className={s.emptyList}>No calls yet. They&apos;re saved from your daily brief and every full report.</p>}
@@ -132,7 +132,7 @@ export default function RecordScreen({ active }: { active: boolean }) {
           ) : briefs.length ? (
             <BriefHistory briefs={briefs} api={briefApi} results={byDay} />
           ) : !data.migrationNeeded ? (
-            <p className={s.emptyList}>No briefs yet. Each morning&apos;s brief is kept here, with what its ideas did next.</p>
+            <p className={s.emptyList}>No briefs yet. Each day&apos;s brief is kept here, with what its ideas did next.</p>
           ) : null}
         </Section>
         <div className={s.column}>

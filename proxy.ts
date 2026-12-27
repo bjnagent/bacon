@@ -43,6 +43,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  // "/analyze/%" can't be read as text, and would fail before any page of ours
+  // got the chance to say so.
+  try { decodeURIComponent(pathname); } catch { return NextResponse.redirect(new URL("/analyze", request.url)); }
+
   let supabaseResponse = NextResponse.next({ request });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

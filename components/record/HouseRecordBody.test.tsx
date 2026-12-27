@@ -26,7 +26,7 @@ const all = [...priced, live];
 afterEach(cleanup);
 
 const TODAY = "2026-10-11";
-const show = (calls: PublicCall[], filed = all) => render(<HouseRecordBody configured summary={summarise(filed)} calls={calls} truncated={false} today={TODAY} />);
+const show = (calls: PublicCall[], filed = all) => render(<HouseRecordBody configured summary={summarise(filed)} calls={calls} today={TODAY} />);
 const table = () => screen.getByRole("table", { name: /every call old enough to price/i });
 
 /** The name on a row, without the letter on its tile. */
@@ -75,6 +75,14 @@ describe("HouseRecordBody", () => {
     expect(screen.getByText(/1 that names no single thing to price/)).toBeTruthy();
   });
 
+  it("lists an old call no price was found for, and doesn't count it as a newer one", () => {
+    const lost = call({ instrument: "LOST", calledAt: "2026-08-03", horizonDate: "2027-02-01" });
+    show([...priced, lost], [...all, lost]);
+    const row = within(table()).getByRole("rowheader", { name: /LOST/ }).closest("tr")!;
+    expect(within(row).getByText("No price yet")).toBeTruthy();
+    expect(screen.getByText(/1 newer call is filed but not graded yet/)).toBeTruthy();
+  });
+
   it("never shows a target or any other level", () => {
     const { container } = show([...priced.slice(1), { ...priced[0], targetText: "base $212.50 by March" }]);
     expect(container.innerHTML).not.toContain("212.50");
@@ -84,7 +92,16 @@ describe("HouseRecordBody", () => {
   it("compares with the S&P 500 only over calls that have a comparison", () => {
     show(priced);
     // NVDA +21.4 and XOM −3.2 against +6.1 and +2.2; the property call is in neither side.
-    expect(screen.getByText(/The names it called moved/).textContent).toMatch(/moved \+9\.1% on average; the S&P\s500 moved \+4\.2%/);
+    expect(screen.getByText(/The names it said to buy moved/).textContent).toMatch(/moved \+9\.1% on average; the S&P\s500 moved \+4\.2%/);
+  });
+
+  it("reports calls to avoid on their own, so a good one doesn't read as a loss", () => {
+    const avoid = call({ instrument: "TLT", action: "avoid", calledAt: "2026-08-10", actualPct: -8, benchPct: 1, hit: true, settled: true });
+    show([...drawn, avoid]);
+    const said = screen.getByText(/The names it said to buy moved/).textContent!;
+    expect(said).toMatch(/The names it said to buy moved \+1\.7% on average; the S&P\s500 moved \+3\.0% over the same days\./);
+    expect(said).toMatch(/The one name it said to avoid or sell moved \u22128\.0%; the S&P\s500 moved \+1\.0% over the same days\./);
+    expect(screen.getByText(/5 calls, \$50,000 in all/)).toBeTruthy();
   });
 
   it("draws nothing for a handful of calls, whichever way they went", () => {
@@ -99,19 +116,27 @@ describe("HouseRecordBody", () => {
     expect(screen.getByText(/1 property call isn't drawn/)).toBeTruthy();
   });
 
+  it("describes the rules as they are: repeats aren't filed, and foreign shares keep their own currency", () => {
+    show(priced);
+    const method = screen.getByRole("region", { name: "How grading works" });
+    expect(method.textContent).toMatch(/Saying the same thing again while that call is open doesn't save another/);
+    expect(method.textContent).toMatch(/outside the US are measured in their own currency/);
+    expect(method.textContent).not.toMatch(/Every idea in a brief|within two weeks/);
+  });
+
   it("gives the picture a text alternative that points at the table", () => {
     show(drawn);
     expect(screen.getByRole("img", { name: /5 settled calls placed by how each finished against the S&P 500.*1 ahead, 4 behind.*listed in the table/ })).toBeTruthy();
   });
 
   it("says plainly when the record isn't live, and never shows another account's calls", () => {
-    render(<HouseRecordBody configured={false} summary={null} calls={priced} truncated={false} today={TODAY} />);
+    render(<HouseRecordBody configured={false} summary={null} calls={priced} today={TODAY} />);
     expect(screen.getByRole("heading", { level: 1, name: "The house record isn't live yet" })).toBeTruthy();
     expect(screen.queryByText("NVDA")).toBeNull();
   });
 
   it("owns up when the record can't be loaded", () => {
-    render(<HouseRecordBody configured summary={null} calls={[]} truncated={false} today={TODAY} />);
+    render(<HouseRecordBody configured summary={null} calls={[]} today={TODAY} />);
     expect(screen.getByRole("heading", { level: 1, name: "The record couldn't be loaded just now" })).toBeTruthy();
   });
 

@@ -54,6 +54,15 @@ describe("recordView", () => {
     expect(v.average).toMatchObject({ calls: 0.5, market: 1.5, gap: -1 });
   });
 
+  it("averages the calls to buy, and keeps the ones to avoid apart", () => {
+    const v = recordView([...calls, done("TLT", -20, 2, true, { action: "avoid" }), done("KRE", -4, 4, true, { action: "sell" })]);
+    expect(v.right).toBe(3);
+    expect(v.average).toMatchObject({ calls: 0.5, market: 1.5, gap: -1 });
+    expect(v.avoided).toMatchObject({ count: 2, calls: -12, market: 3 });
+    expect(v.benched).toHaveLength(4);
+    expect(recordView(calls).avoided).toBeNull();
+  });
+
   it("counts the same call made again within two weeks once, from the first day", () => {
     const day = (calledAt: string, p: Partial<GradableCall> = {}) => done("HG=F", 3, 1, true, { calledAt, horizonDate: addDays(calledAt, 90), ...p });
     const v = recordView([
@@ -239,8 +248,14 @@ describe("buildValueSeries", () => {
     expect(s[0].invested).toBe(STAKE);
   });
 
+  it("puts no money into a name it said to avoid", () => {
+    const s = buildValueSeries([call({ actualPct: 10, benchPct: 2 }), call({ action: "avoid", actualPct: -30, benchPct: 2 })]);
+    expect(s[0]).toMatchObject({ calls: 1, invested: STAKE, value: 11000 });
+  });
+
   it("ends on exactly the gap the sentence at the top reports, in dollars", () => {
     const v = recordView([
+      done("F", -30, 2, true, { calledAt: "2026-07-02", action: "avoid" }),
       done("A", 12, 3, true, { calledAt: "2026-07-01" }),
       done("B", -6, 2, false, { calledAt: "2026-07-09" }),
       done("C", 4, -1, true, { calledAt: "2026-07-20" }),

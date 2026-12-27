@@ -15,12 +15,12 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   title: { default: "Bacon: wake up to the market, already read", template: "%s" },
-  description: "Every morning, one short page: what mattered overnight, and three to five ideas, each with what would prove it wrong. Bacon keeps score in public.",
+  description: "One short page every day, before the US market opens: what mattered, and three to five ideas, each with what would prove it wrong. Bacon keeps score in public.",
   applicationName: "Bacon",
   icons: { apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Bacon" },
   formatDetection: { telephone: false },
-  openGraph: { type: "website", siteName: "Bacon", title: "Bacon: wake up to the market, already read", description: "One short page every morning, with three to five ideas and what would prove each one wrong. Bacon keeps score in public." },
+  openGraph: { type: "website", siteName: "Bacon", title: "Bacon: wake up to the market, already read", description: "One short page every day, with three to five ideas and what would prove each one wrong. Bacon keeps score in public." },
 };
 
 export const viewport: Viewport = {

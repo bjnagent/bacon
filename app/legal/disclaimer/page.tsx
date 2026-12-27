@@ -23,7 +23,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          Everything Bacon shows you — briefs, ideas, analyses, lens readings, chat answers, alerts and track records — is
+          Everything Bacon shows you — briefs, ideas, analyses, chat answers, alerts and track records — is
           general information for research and education. It is not investment, financial, tax, accounting or legal
           advice, and it isn&apos;t a recommendation, offer or solicitation to buy, sell or hold any security, currency,
           commodity or other asset.
@@ -54,8 +54,8 @@ const SECTIONS: LegalSection[] = [
       <>
         <p>
           Bacon uses large language models. They can produce statements that are fluent, confident and false. We build
-          against that: real figures come from data providers rather than the model&apos;s memory, sources are shown, and any
-          figure the AI states without a source is flagged in a data check. Those safeguards reduce mistakes; they don&apos;t
+          against that: real figures come from data providers rather than the model&apos;s memory, sources are shown, and
+          in full reports any figure the AI states without a source is flagged in a data check. Those safeguards reduce mistakes; they don&apos;t
           remove them.
         </p>
         <p>

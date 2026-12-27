@@ -140,8 +140,9 @@ describe("native shell glue", () => {
 
   it("never prompts for notifications on launch", async () => {
     renderBridge();
+    // Waited for, not timed: on a busy machine the check can start later than any fixed delay.
+    await act(async () => { await vi.waitFor(() => expect(P.PushNotifications.checkPermissions).toHaveBeenCalled(), { timeout: 4000 }); });
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
-    expect(P.PushNotifications.checkPermissions).toHaveBeenCalled();
     expect(P.PushNotifications.register).not.toHaveBeenCalled();
   });
 

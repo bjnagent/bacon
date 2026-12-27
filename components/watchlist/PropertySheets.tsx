@@ -129,7 +129,11 @@ export function HoldingSheet({ h, market, onClose, onRemoved }: { h: Holding; ma
             <span className={s.fine}>An estimate from the {quarterLabel(v.asOfDate)} index, not an appraisal.</span>
           </div>
         ) : (
-          <Callout tone="warn" icon={<CircleAlert />}><strong>No estimate right now.</strong> The index for this market isn’t available, and Bacon doesn’t fill it in.</Callout>
+          <Callout tone="warn" icon={<CircleAlert />}>
+            {market?.stats
+              ? <><strong>No estimate for this one.</strong> The index for this market starts after you bought it.</>
+              : <><strong>No estimate right now.</strong> The index for this market isn’t available, and Bacon doesn’t fill it in.</>}
+          </Callout>
         )}
         <dl className={s.facts} data-short>
           <dt>Market</dt><dd>{market ? marketTitle(market.label) : h.market_key}</dd>

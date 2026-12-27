@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { getQuotes, isCryptoPair } from "./quotes";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { getQuote, getQuotes, isCryptoPair } from "./quotes";
 
 // The tier split decides whether a number is presented as live or as a delayed
 // close, so it has to be exact — an equity misrouted to the crypto path would
@@ -36,5 +36,25 @@ describe("getQuotes", () => {
   it("leaves out what names nothing, and what has no price", async () => {
     expect(await getQuotes(["CIFR / HUT"], closes)).toEqual({});
     expect(await getQuotes(["FRO"], async () => null)).toEqual({});
+  });
+});
+
+describe("a coin the exchange doesn't list", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("is remembered as such, so asking again costs nothing", async () => {
+    const f = vi.fn(async () => new Response("{}", { status: 404 }));
+    vi.stubGlobal("fetch", f);
+    expect(await getQuote("ZQXA-USD")).toBeNull();
+    const first = f.mock.calls.length;
+    expect(await getQuote("ZQXA-USD")).toBeNull();
+    expect(f).toHaveBeenCalledTimes(first);
+  });
+
+  it("isn't confused with an exchange that is down", async () => {
+    vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+    expect(await getQuote("ZQXB-USD")).toBeNull();
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ last: "11", open: "10" })));
+    expect((await getQuote("ZQXB-USD"))?.price).toBe(11);
   });
 });

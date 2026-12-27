@@ -8,16 +8,16 @@ import { recordView, TOO_FEW } from "@/components/record/recordModel";
 
 // The public record. No login, because proof behind a login isn't proof.
 //
-// Every priced call Bacon's house account has made is listed here, the ones
-// that worked and the ones that didn't, in the order they were filed, with no
-// way to reorder or filter by outcome. That is the whole point: any newsletter
+// Every call Bacon's house account has made is listed here once it is 30 days
+// old, the ones that worked and the ones that didn't, in the order they were
+// filed, with no way to reorder or filter by outcome. That is the whole point: any newsletter
 // can show you its winners. The guarantees (README, "The house record"):
 //
-//   - No outcome filter. The loader hands over every priced call and the page
-//     renders all of them; the score comes from the same list.
+//   - No outcome filter. The loader hands over every one of them and the page
+//     renders them all; the score comes from the same list.
 //   - Open calls say they're open (priced, end date not yet reached).
 //   - The S&P 500 comparison uses only calls that have one, on both sides.
-//   - Live calls never appear: nothing shows until its 30-day pricing, so the
+//   - Live calls never appear: nothing shows until it is 30 days old, so the
 //     page can't front-run members. They are counted, not listed.
 //
 // Unset HOUSE_USER_ID and the page says the record isn't live. It never falls
@@ -47,14 +47,14 @@ export async function generateMetadata(): Promise<Metadata> {
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export default async function RecordPage() {
-  const { configured, summary, calls, truncated } = await loadHouseRecord();
+  const { configured, summary, calls } = await loadHouseRecord();
   return (
     <MarketingShell current="record">
       <div className={m.container}>
-        <HouseRecordBody configured={configured} summary={summary} calls={calls} truncated={truncated} today={todayIso()} />
+        <HouseRecordBody configured={configured} summary={summary} calls={calls} today={todayIso()} />
       </div>
       <ClosingLine title="Keep a record of your own">
-        Bacon files a call for every idea in your brief and grades them exactly like this.
+        Bacon files a call for every new idea in your brief and grades it exactly like this.
       </ClosingLine>
     </MarketingShell>
   );

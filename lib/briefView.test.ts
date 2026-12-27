@@ -100,6 +100,11 @@ describe("toDailyBrief: against the briefs before it", () => {
     });
   });
 
+  it("still says so when an idea in the only brief there is has gone wrong", () => {
+    const first = { ...row("2026-12-22", [FRO, CCJ]), kill_alert: { items: [{ ticker: "CCJ", name: "Cameco", why: "The Senate dropped the bill." }] } };
+    expect(toDailyBrief(first).changes).toMatchObject({ since: null, killed: [{ symbol: "CCJ", why: "The Senate dropped the bill." }] });
+  });
+
   it("doesn't depend on row order, and ignores this brief and later ones", () => {
     const shuffled = [row("2026-12-23", [YEN]), history[3], today, history[1], history[0], history[4], history[2]];
     expect(toDailyBrief(today, shuffled)).toEqual(toDailyBrief(today, history));

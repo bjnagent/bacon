@@ -8,6 +8,7 @@
 // Outside companies it defers to lib/instruments: copper, bitcoin and dollar/yen
 // are already known there and have no listing to look up.
 
+import { FUNDS } from "./companyNames";
 import { companyList, isKnownTicker, tickerForName } from "./fundamentals";
 import { resolveInstrument } from "./instruments";
 import { swallowed } from "./log";
@@ -27,6 +28,9 @@ export async function findListing(raw: string, cls?: string | null, signal?: Abo
   if (!typed) return { listing: null, missing: true };
   const ins = resolveInstrument(typed, null, cls);
   if (ins && ins.kind !== "equity" && ins.kind !== "etf") return { listing: { symbol: bareSymbol(typed), name: ins.label }, missing: false };
+  // The big funds aren't in the register under their own names; no need to ask around.
+  const fund = FUNDS[bareSymbol(typed)];
+  if (fund) return { listing: { symbol: bareSymbol(typed), name: fund }, missing: false };
 
   try {
     const list = await companyList(signal);

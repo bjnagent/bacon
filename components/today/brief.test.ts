@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   actOn, ago, briefSymbols, countsLine, fullStop, gist, hasTicker, marketLine, standout, ideaChatContext, sinceFlag, sinceLabel, standing, triggerView,
+  writtenLabel,
 } from "./brief";
 import type { Idea, PriceSeries, TapeItem } from "@/lib/marketTypes";
 
@@ -141,5 +142,20 @@ describe("ideaChatContext", () => {
     expect(c).toMatchObject({ kind: "asset", asset: "CCJ", cls: "Equity / Stock", title: "CCJ", sub: "today's brief" });
     expect(c.notes).toContain("Thesis: T.");
     expect(c.notes).toContain("Kill: k");
+  });
+});
+
+describe("writtenLabel", () => {
+  const now = new Date("2026-12-27T08:00:00").getTime();
+  const at = (t: string) => ({ briefDate: t.slice(0, 10), generatedAt: new Date(t).toISOString() });
+  it("says nothing for a brief written today", () => {
+    expect(writtenLabel(at("2026-12-27T06:10:00"), now)).toBeNull();
+    expect(writtenLabel({ briefDate: "2026-12-27", generatedAt: null }, now)).toBeNull();
+    expect(writtenLabel(null, now)).toBeNull();
+  });
+  it("names last night, and any older day by its date", () => {
+    expect(writtenLabel(at("2026-12-26T21:02:00"), now)).toMatch(/^Written yesterday at 9:02/);
+    expect(writtenLabel({ briefDate: "2026-12-26", generatedAt: null }, now)).toBe("Written yesterday");
+    expect(writtenLabel(at("2026-12-18T21:02:00"), now)).toMatch(/^Written Friday, (December 18|18 December)/);
   });
 });

@@ -10,11 +10,11 @@
 //     of those is counted out loud and still listed. Which calls those are is
 //     lib/recordStats' decision, shared with the prompts and the public loader.
 //   - Every headline figure comes from ONE set: settled calls that said which
-//     way. The sentence, the dots, the average and the $10,000 line can't
-//     disagree, because they are the same calls.
+//     way. The average and the $10,000 line are the calls to buy among them, and
+//     calls to avoid get an average of their own: a fall there is a good result.
 //   - The S&P 500 is always measured over each call's own days.
 
-import { actionHead, expectedDirection } from "@/lib/callDirection";
+import { expectedDirection } from "@/lib/callDirection";
 import type { PublicCall } from "@/lib/houseRecord";
 import { shortName, tickerTag } from "@/lib/displayName";
 import { resolveInstrument, withoutRemarks, type ResolvedInstrument } from "@/lib/instruments";
@@ -39,7 +39,6 @@ export interface RecordPayload {
   /** Direction-graded calls needed before the memo says anything. */
   minGraded: number;
   calls: RecordCall[];
-  truncated: boolean;
 }
 
 /** A call is first priced this many days after it is filed. */
@@ -106,6 +105,16 @@ function firstMade<T extends GradableCall>(counted: T[], repeats: T[]): Map<T, s
   }));
 }
 
+/** How a group of calls moved, and the S&P 500 over the same days. `gap` is calls minus market, in percentage points. */
+export interface Average { count: number; calls: number; market: number; gap: number }
+
+function averageOf(calls: GradableCall[]): Average | null {
+  if (!calls.length) return null;
+  const mean = (f: (c: GradableCall) => number) => calls.reduce((s, c) => s + f(c), 0) / calls.length;
+  const own = mean((c) => c.actualPct!), market = mean((c) => c.benchPct!);
+  return { count: calls.length, calls: own, market, gap: own - market };
+}
+
 export interface RecordView<T extends GradableCall = GradableCall> {
   /** Every call as filed, in the order given, with its outcome. */
   all: ScoredCall<T>[];
@@ -118,12 +127,12 @@ export interface RecordView<T extends GradableCall = GradableCall> {
   soFar: { priced: number; right: number };
   /** Left out of the score, by reason. */
   leftOut: { repeats: number; unpriceable: number; undirected: number };
-  /**
-   * Settled calls with an S&P 500 comparison, and the two averages over exactly
-   * those. `gap` is calls minus market, in percentage points.
-   */
+  /** Settled calls with an S&P 500 comparison. The two averages below cover exactly these. */
   benched: T[];
-  average: { calls: number; market: number; gap: number } | null;
+  /** The calls to buy. */
+  average: Average | null;
+  /** The calls to avoid or sell. */
+  avoided: Average | null;
 }
 
 /**
@@ -149,15 +158,14 @@ export function recordView<T extends GradableCall>(calls: T[]): RecordView<T> {
   const running = of("open").filter((c) => c.hit != null);
   const why = (r: Ungraded["reason"]) => all.filter((x) => x.ungraded?.reason === r).length;
   const benched = settled.filter((c) => c.actualPct != null && c.benchPct != null);
-  const mean = (f: (c: T) => number) => benched.reduce((s, c) => s + f(c), 0) / benched.length;
-  const own = mean((c) => c.actualPct!), market = mean((c) => c.benchPct!);
+  const saying = (dir: 1 | -1) => averageOf(benched.filter((c) => expectedDirection(c.action) === dir));
   return {
     all, settled,
     right: of("right").length, wrong: of("wrong").length, open: of("open").length,
     soFar: { priced: running.length, right: running.filter((c) => c.hit).length },
     leftOut: { repeats: why("repeat"), unpriceable: why("void"), undirected: why("no-direction") },
     benched,
-    average: benched.length ? { calls: own, market, gap: own - market } : null,
+    average: saying(1), avoided: saying(-1),
   };
 }
 
@@ -289,15 +297,16 @@ export interface ValuePoint {
 const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Cumulative value of a hypothetical $10,000 in every call given, against the
+ * Cumulative value of a hypothetical $10,000 in every call to buy, against the
  * same money in the S&P 500 over the same days: one point per filing date.
+ * Nobody puts money into a name they were told to avoid, so those aren't in it.
  * Calls without that comparison (property) are left out of BOTH lines. Pass
  * `view.benched` and the gap between the last two values is exactly
  * `view.average.gap` on the money.
  */
 export function buildValueSeries(calls: PublicCall[], stake = STAKE): ValuePoint[] {
   const benched = calls
-    .filter((c) => c.actualPct != null && c.benchPct != null && !!c.calledAt)
+    .filter((c) => expectedDirection(c.action) === 1 && c.actualPct != null && c.benchPct != null && !!c.calledAt)
     .slice()
     .sort((a, b) => (a.calledAt < b.calledAt ? -1 : a.calledAt > b.calledAt ? 1 : 0));
   const out: ValuePoint[] = [];
@@ -436,7 +445,7 @@ export const pct = (n: number | null | undefined, dp = 1) =>
 
 /** First word of an action, sentence-cased: "accumulate" → "Accumulate". */
 export function actionLabel(action: string): string {
-  const head = actionHead(action);
+  const head = action.trim().split(/\s/)[0];
   return head ? head[0].toUpperCase() + head.slice(1) : "Call";
 }
 

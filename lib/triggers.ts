@@ -26,20 +26,21 @@ export interface Band { lo: number; hi: number }
 export function parseLevel(text: string | undefined | null): Band | null {
   if (!text) return null;
   const s = text.trim().replace(/^[~≈]\s*/, "");
-  // Optional currency symbol, a number, optionally a dash-separated second one.
+  // Optional currency symbol, a number, optionally a second one after a dash or "to".
   // Thousands-separated form first, so "1,240.50" is not truncated to "1". A
   // comma only counts inside a number when three digits follow it — otherwise
   // the "152," in "152, below the prior low" would be eaten as part of the
   // number and take the following word with it.
   const NUM = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
-  const m = s.match(new RegExp(String.raw`^\$?\s*(${NUM})(?:\s*[-–—]\s*\$?\s*(${NUM}))?`));
+  const m = s.match(new RegExp(String.raw`^\$?\s*(${NUM})(?:\s*(?:[-–—]|to)\s*\$?\s*(${NUM}))?`));
   if (!m) return null;
   // A price level ends the token — what follows is punctuation, a space, or
   // nothing. A letter or a percent sign after it means the number was never a
   // level: it was a MULTIPLE ("22x the FY27 path" → a stop at 22), a PERIOD
   // ("50-day moving average" → 50), or a PERCENTAGE ("12% above the range").
+  // The last two can also stand after a space: "12 months: $200", "15 %".
   const rest = s.slice(m[0].length);
-  if (/^[A-Za-z%]/.test(rest) || /^[-–—][A-Za-z]/.test(rest)) return null;
+  if (/^[A-Za-z%]/.test(rest) || /^[-–—][A-Za-z]/.test(rest) || /^\s+(?:%|per ?cent|pct\b|(?:day|week|wk|month|mo|quarter|year|yr)s?\b)/i.test(rest)) return null;
   const num = (v: string) => {
     const n = parseFloat(v.replace(/,/g, ""));
     return Number.isFinite(n) && n > 0 ? n : null;

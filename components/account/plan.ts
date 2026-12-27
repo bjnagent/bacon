@@ -84,7 +84,7 @@ export function planStatus(me: MeState, fmt: DateFmt = {}): { text: string; tone
       if (plan.cancelAtPeriodEnd) return { text: end ? `Cancelled. You keep it until ${end}.` : "Cancelled. You keep it until this period ends.", tone: "warn" };
       return { text: end ? `${billed}Renews ${end}.` : `${billed}Active.`, tone: "neutral" };
     }
-    default: return { text: "The shared morning brief, and a little of everything else each month.", tone: "neutral" };
+    default: return { text: "The shared daily brief, and a little of everything else each month.", tone: "neutral" };
   }
 }
 

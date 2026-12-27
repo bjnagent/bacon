@@ -66,7 +66,7 @@ const SECTIONS: LegalSection[] = [
         <p>
           The service relies on AI models from third parties and on data from third-party providers. AI can produce
           statements that sound right and aren&apos;t; data can be delayed, incomplete or wrong. We design against this —
-          figures should carry a source, and unsourced figures are flagged in a data check — but those safeguards reduce
+          figures should carry a source, and in full reports unsourced figures are flagged in a data check — but those safeguards reduce
           errors, they don&apos;t eliminate them.
         </p>
         <p>

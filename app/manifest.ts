@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Bacon",
     short_name: "Bacon",
-    description: "Every morning, one short page: what mattered overnight, and three to five ideas, each with what would prove it wrong. Research, not advice.",
+    description: "One short page every day, before the US market opens: what mattered, and three to five ideas, each with what would prove it wrong. Research, not advice.",
     id: "/",
     start_url: "/",
     scope: "/",
