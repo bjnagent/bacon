@@ -128,7 +128,7 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
         })}
         {native
           ? toggleRow({
-            title: "Push notifications",
+            feature: "push_alerts", title: "Push notifications",
             sub: "When your brief is ready, and when an idea breaks.",
             checked: settings.push_enabled, patch: (v) => ({ push_enabled: v }), what: "notifications",
             // Turning push ON is the moment to ask iOS — never at launch. The
@@ -147,7 +147,7 @@ export default function AlertSettings({ voicesOpen, setVoicesOpen }: {
               return false;
             },
           })
-          : APP_STORE_URL && <Row title="Push notifications" sub="Turn these on in the iPhone app." />}
+          : APP_STORE_URL && !locked("push_alerts") && <Row title="Push notifications" sub="Turn these on in the iPhone app." />}
         {locked("personal_brief")
           ? <Row title="Voices you follow" sub="People on X whose calls your brief checks." chevron trailing={lockBadge("personal_brief")} onClick={() => unlock("personal_brief")} />
           : (

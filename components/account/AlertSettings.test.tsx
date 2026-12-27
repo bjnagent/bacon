@@ -11,8 +11,9 @@ const settings = {
   timezone: null, onboarded_at: null, updated_at: null,
 };
 
-const site = vi.hoisted(() => ({ APP_STORE_URL: "", emailReady: true }));
+const site = vi.hoisted(() => ({ APP_STORE_URL: "", emailReady: true, native: false }));
 vi.mock("@/components/marketing/site", () => site);
+vi.mock("./useNative", () => ({ useIsNative: () => site.native }));
 vi.mock("@/lib/clientCache", () => ({
   cachedJson: () => Promise.resolve({ settings, emailReady: site.emailReady }),
   invalidate: vi.fn(),
@@ -44,7 +45,7 @@ const sw = (name: string) => screen.findByRole("switch", { name }) as Promise<HT
 beforeEach(() => {
   openPaywall.mockReset();
   toastError.mockReset();
-  Object.assign(site, { APP_STORE_URL: "", emailReady: true });
+  Object.assign(site, { APP_STORE_URL: "", emailReady: true, native: false });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -115,5 +116,21 @@ describe("AlertSettings", () => {
     await sw("Daily personal brief");
     expect(screen.queryByRole("switch", { name: "Push notifications" })).toBeNull();
     expect(screen.getByText(/iPhone app/)).toBeTruthy();
+  });
+
+  it("doesn’t offer push as a switch on a plan that never sends it", async () => {
+    site.APP_STORE_URL = "https://apps.apple.com/app/x";
+    vi.stubGlobal("fetch", vi.fn());
+    renderWith(["house_brief"]);
+    await screen.findByText("Daily personal brief");
+    expect(screen.queryByText("Push notifications")).toBeNull();
+    cleanup();
+    site.native = true;
+    renderWith(["house_brief"]);
+    fireEvent.click((await screen.findByText("Push notifications")).closest("button")!);
+    expect(openPaywall).toHaveBeenCalledWith(expect.objectContaining({ feature: "push_alerts", suggested: "pro" }));
+    cleanup();
+    renderWith(null);
+    expect(await sw("Push notifications")).toBeTruthy();
   });
 });
