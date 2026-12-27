@@ -60,6 +60,9 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   // Field-level edits (thesis, conviction, note, a fresh update) since the
   // shell last fetched the list. Cleared after a refetch, which then carries them.
   const [patches, setPatches] = useState<Record<string, Partial<WatchRow>>>({});
+  // Which of those are the member's own words and haven't reached the server.
+  // They stay on screen and go with the next save of that row.
+  const [unsaved, setUnsaved] = useState<Record<string, (keyof Editable)[]>>({});
   const [checking, setChecking] = useState<Record<string, boolean>>({});
   const [notesId, setNotesId] = useState<string | null>(null);
 
@@ -108,34 +111,42 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
   const firstNonce = useRef(refreshNonce);
   const { refreshWatchlist } = app;
   const { refresh: refreshPicks } = picksApi;
+  const dropSavedPatches = useEvent(() => setPatches((all) => Object.fromEntries(
+    Object.entries(unsaved).filter(([, f]) => f.length).map(([id, f]) => [id, Object.fromEntries(f.map((k) => [k, all[id]?.[k]]))]),
+  )));
   useEffect(() => {
     if (refreshNonce === firstNonce.current) return;
     void (async () => {
       await refreshWatchlist();
-      setPatches({});
+      dropSavedPatches();
     })();
     void refreshPicks();
-  }, [refreshNonce, refreshWatchlist, refreshPicks]);
+  }, [refreshNonce, refreshWatchlist, refreshPicks, dropSavedPatches]);
 
   const patchRow = useCallback((id: string, p: Partial<WatchRow>) => {
     setPatches((all) => ({ ...all, [id]: { ...all[id], ...p } }));
   }, []);
 
-  const save = useCallback(async (row: NameRow, p: Partial<Editable>, what: string) => {
-    const before: Partial<WatchRow> = {};
-    for (const k of Object.keys(p) as (keyof Editable)[]) (before as Record<string, unknown>)[k] = row[k];
-    patchRow(row.id, p);
+  // useEvent: "Try again" runs seconds later, and must send what the row says then.
+  const saveAgain = useRef<(id: string, what: string) => void>(() => {});
+  const save = useEvent(async (id: string, p: Partial<Editable>, what: string): Promise<void> => {
+    const row = rows.find((r) => r.id === id);
+    const waiting = unsaved[id] ?? [];
+    const body: Partial<Editable> = { ...Object.fromEntries(waiting.map((k) => [k, row?.[k]])), ...p };
+    const fields = Object.keys(body) as (keyof Editable)[];
+    if (!row || !fields.length) return; // unfollowed, or an earlier try took it
+    patchRow(id, p);
     try {
-      await apiFetch(`/api/watchlist/${row.id}`, { method: "PATCH", body: p });
+      await apiFetch(`/api/watchlist/${id}`, { method: "PATCH", body });
+      setUnsaved((all) => ({ ...all, [id]: (all[id] ?? []).filter((k) => !fields.includes(k)) }));
       invalidate("/api/watchlist");
       toast(what);
-      return true;
-    } catch (err) {
-      patchRow(row.id, before);
-      toast.error(err instanceof Error ? err.message : "Couldn’t save that. Try again.");
-      return false;
+    } catch {
+      setUnsaved((all) => ({ ...all, [id]: [...new Set([...(all[id] ?? []), ...fields])] }));
+      toast.error("That didn’t save. What you wrote is still here.", { label: "Try again", run: () => saveAgain.current(id, what) });
     }
-  }, [patchRow]);
+  });
+  useEffect(() => { saveAgain.current = (id, what) => void save(id, {}, what); }, [save]);
 
   // ---- checking the news: one name, or all of them -----------------------------------
   type Outcome = "ok" | "fail" | "upgrade";
@@ -319,7 +330,7 @@ export default function NamesPane({ active, addOpen, onAdd, onAddClose, onChecke
         <NotesSheet
           key={notes.id} row={notes} checking={!!checking[notes.id]}
           onClose={() => setNotesId(null)} onCheck={() => void check(notes)}
-          onSave={(p, what) => save(notes, p, what)} onOpen={() => app.openName(notes.symbol, notes.asset_class)}
+          unsaved={!!unsaved[notes.id]?.length} onSave={(p, what) => void save(notes.id, p, what)} onOpen={() => app.openName(notes.symbol, notes.asset_class)}
         />
       )}
       <AddNameSheet open={addOpen} onClose={onAddClose} />
