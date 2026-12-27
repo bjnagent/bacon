@@ -45,6 +45,11 @@
 .quiet { color: var(--text-3); font-weight: 450; }
 .skel { display: inline-block; height: 13px; vertical-align: middle; }
 
+/* Nothing read yet: no empty line for it. The name takes the height, and the menu sits under the price. */
+@media (max-width: 1079px) {
+  .row:has(> .menu):has(> .read:empty) { grid-template-areas: "tile name spark price" "tile name spark move" "tile name spark menu"; }
+  .read:empty { display: none; }
+}
 @media (max-width: 599px) { .row { column-gap: 10px; } .sym { font-size: 17.5px; } }
 @media (min-width: 600px) and (max-width: 1079px) { .row { column-gap: 22px; } }
 

@@ -60,16 +60,16 @@ describe("NamesList", () => {
   it("never guesses a stance before the first read, or promises a check that won't run", () => {
     const unread = (n: number) => Array.from({ length: n }, (_, i): NameRow => ({ ...rows[1], id: `u${i}`, symbol: `N${i}`, asset_class: "Equity / Stock" }));
     mount({ rows: unread(3) });
-    expect(screen.getAllByText("Bacon checks the news on new names tonight.")).toHaveLength(1); // not under each of them
+    expect(screen.getAllByText("Bacon will check the news on new names within a day.")).toHaveLength(1); // not under each of them
     cleanup();
     mount({ rows: unread(7) }); // more than one night covers
-    expect(screen.getByText(/new names over the next few nights/)).toBeTruthy();
+    expect(screen.getByText(/6 names a day, so new ones can take a few days/)).toBeTruthy();
     cleanup();
     mount({ rows: unread(3), tonight: false });
     expect(screen.getByText("Bacon hasn’t checked the news on these yet.")).toBeTruthy();
     cleanup();
     mount({ rows: [rows[0]] });
-    expect(screen.queryByText(/^Bacon (checks|hasn’t)/)).toBeNull();
+    expect(screen.queryByText(/^Bacon (checks|will|hasn’t)/)).toBeNull();
   });
 
   it("opens the row, and shows a check in progress", () => {

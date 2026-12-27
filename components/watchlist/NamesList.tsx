@@ -35,7 +35,8 @@ function unreadLine(rows: NameRow[], tonight: boolean): string | null {
   const waiting = rows.filter((r) => !isPending(r) && r.status !== "error" && !r.update_text && !leanWord(r.lean)).length;
   if (!waiting) return null;
   if (!tonight) return `Bacon hasn’t checked the news on ${waiting === rows.length ? "these" : "some of these"} yet.`;
-  return `Bacon checks the news on new names ${waiting > NIGHTLY_CHECKS ? "over the next few nights" : "tonight"}.`;
+  // No hour is named: the run is an evening one in Singapore and a morning one in New York.
+  return waiting > NIGHTLY_CHECKS ? `Bacon checks ${NIGHTLY_CHECKS} names a day, so new ones can take a few days.` : "Bacon will check the news on new names within a day.";
 }
 
 /**
