@@ -24,7 +24,6 @@ import { getPlanStateAdmin, resolvePlan, type PlanState } from "@/lib/entitlemen
 import { planHas, type Feature } from "@/lib/plans";
 import { isUuid } from "@/lib/billing";
 import { shortName, tickerTag } from "@/lib/displayName";
-import type { OpportunityBrief } from "@/lib/parsers";
 import { mapPool } from "@/lib/pool";
 
 export interface CronAccount {
@@ -71,8 +70,26 @@ export function isDue(lastSweepAt: string | null, cadenceMs: number, now: number
   return now - last >= cadenceMs - Math.min(CADENCE_SLACK_MS, cadenceMs / 2);
 }
 
-// Lives in lib/pool so the market routes can share it; re-exported for the crons.
-export { mapPool } from "@/lib/pool";
+// Live in lib/pool so the market routes can share them; re-exported for the crons.
+export { mapPool, within } from "@/lib/pool";
+
+/** Supabase answers with at most 1,000 rows and says nothing about the rest, so whatever grows with accounts is read in pages. */
+const PAGE = 500;
+
+/** Every account with the job's switch on. */
+export async function allSettings<T>(admin: SupabaseClient, job: "sweep" | "watch"): Promise<{ rows: T[]; error: { message: string } | null }> {
+  const rows: T[] = [];
+  for (;;) {
+    // select("*"): this has to keep working on a schema that predates columns the
+    // jobs read optionally (push_enabled).
+    const all = admin.from("settings").select("*");
+    const { data, error } = await (job === "sweep" ? all.gt("scout_interval_minutes", 0) : all.eq("watch_enabled", true))
+      .order("user_id", { ascending: true }).range(rows.length, rows.length + PAGE - 1);
+    if (error) return { rows, error };
+    rows.push(...(data ?? []) as T[]);
+    if ((data ?? []).length < PAGE) return { rows, error: null };
+  }
+}
 
 interface CronAccountRow {
   user_id: string;
@@ -110,15 +127,17 @@ export async function loadCronAccounts(
   const unique = [...new Set(ids)];
   if (!unique.length) return { accounts, via: "rpc" };
 
-  const { data, error } = await admin.rpc("cron_accounts", { p_ids: unique });
-  if (!error && Array.isArray(data)) {
+  let done = 0, problem = "";
+  for (; done < unique.length; done += PAGE) {
+    const { data, error } = await admin.rpc("cron_accounts", { p_ids: unique.slice(done, done + PAGE) });
+    if (error || !Array.isArray(data)) { problem = error?.message ?? "no data"; break; }
     for (const r of data as CronAccountRow[]) accounts.set(r.user_id, accountFromRow(r, now));
-    return { accounts, via: "rpc" };
   }
+  if (!problem) return { accounts, via: "rpc" };
 
-  console.warn(`[cron] cron_accounts unavailable (${error?.message ?? "no data"}) — resolving plans one account at a time; apply supabase/schema.sql`);
+  console.warn(`[cron] cron_accounts unavailable (${problem}) — resolving plans one account at a time; apply supabase/schema.sql`);
   const needEmail = adminEmails().length > 0;
-  await mapPool(unique, 8, async (id) => {
+  await mapPool(unique.slice(done), 8, async (id) => {
     let email: string | null | undefined;
     if (needEmail) {
       const { data: u } = await admin.auth.admin.getUserById(id).catch(() => ({ data: null }));
@@ -142,7 +161,7 @@ export async function emailFor(admin: SupabaseClient, acct: CronAccount): Promis
 }
 
 /** Push copy for a finished brief: the lead idea and how many more there are. */
-export function briefPushBody(brief: Pick<OpportunityBrief, "items">): string {
+export function briefPushBody(brief: { items: { name: string; ticker: string }[] }): string {
   const n = brief.items.length;
   const first = brief.items[0];
   if (!first) return "Today's brief is ready.";

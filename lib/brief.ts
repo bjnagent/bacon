@@ -133,7 +133,7 @@ function moversBlock(title: string, rows: Mover[]): string {
 
 function standingBlock(ideas: StandingIdea[]): string {
   return "LAST BRIEF (ideas the reader has already seen. For each, keep it only if something changed and say what, change the call and say why, or leave it out without mentioning it):\n"
-    + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, in your briefs since ${shortDate(o.firstFlagged)} (${o.run} in a row)${o.since != null && o.asOf ? `; price ${inWords(signedPct(o.since))} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}`).join("\n");
+    + ideas.map((o) => `- ${o.name}${o.ticker ? ` (${o.ticker})` : ""}: ${o.verb || "no call"}, ${o.run ? `in your briefs since ${shortDate(o.firstFlagged)} (${o.run} in a row)` : `last in your briefs on ${shortDate(o.firstFlagged)}`}${o.since != null && o.asOf ? `; price ${inWords(signedPct(o.since))} since then, to the ${shortDate(o.asOf)} close` : ""}${o.kill ? `. Kill: ${o.kill}` : ""}${o.broken ? `. THE READER WAS TOLD ON ${shortDate(o.broken.date)} THAT THIS HAPPENED, so leave the idea out, or say what happened and why it still holds: ${o.broken.why}` : ""}`).join("\n");
 }
 
 export function buildSignalBundle(b: SignalBundle): string {
@@ -226,9 +226,9 @@ export function briefToDailyRow(userId: string, brief: OpportunityBrief) {
     entry: o.entry || undefined, stop: o.stop || undefined, size: o.size || undefined,
     checks: [o.confirm && `Confirm: ${o.confirm}`, o.kill && `Kill: ${o.kill}`].filter(Boolean).join(" · "),
   }));
-  // created_at is sent because this row is upserted: without it, a brief written
-  // again in the afternoon would keep saying it was written this morning.
-  return { user_id: userId, intro: brief.intro ?? "", caveat: brief.caveat ?? "", items, created_at: new Date().toISOString() };
+  // This row is upserted, so everything said about an earlier brief of the same
+  // day is reset: when it was written, and how its ideas were doing.
+  return { user_id: userId, intro: brief.intro ?? "", caveat: brief.caveat ?? "", items, created_at: new Date().toISOString(), kill_alert: null, roi: null, reviewed_at: null };
 }
 
 // Storage mapping (zero-migration: rides the existing scout_picks table).

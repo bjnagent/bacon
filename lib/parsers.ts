@@ -261,7 +261,11 @@ export function parseTrackingUpdate(text: string): TrackingUpdate {
     const v = (parts[i + 1] || "").trim();
     if (k === "UPDATE") out.update = v;
     else if (k === "WATCH") out.watch = v;
-    else if (k === "LEAN") { const head = v.split(/[—-]/)[0]; out.lean = normStance(head); out.leanReason = v.replace(/^[^—-]*[—-]\s*/, "").trim(); }
+    else if (k === "LEAN") {
+      const label = /^\W*limited\W?data/i.exec(v)?.[0] ?? v.split(/[—–:-]/)[0];   // the one label with a hyphen of its own
+      out.lean = normStance(label);
+      out.leanReason = v.slice(label.length).replace(/^[\s*]*[—–:-]?\s*/, "").trim();
+    }
   }
   return out;
 }
