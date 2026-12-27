@@ -57,7 +57,7 @@ const ENV: Record<string, string> = {
   CRON_SECRET: "cron_secret",
 };
 const saved: Record<string, string | undefined> = {};
-const EXTRA = ["STRIPE_AUTOMATIC_TAX", "REVENUECAT_ACCEPT_SANDBOX", "ADMIN_EMAILS"];
+const EXTRA = ["STRIPE_AUTOMATIC_TAX", "REVENUECAT_SANDBOX_USERS", "ADMIN_EMAILS"];
 
 let db: FakeDb;
 let deleteUser: ReturnType<typeof vi.fn>;
@@ -186,6 +186,17 @@ describe("POST /api/billing/webhook (Stripe)", () => {
     expect(db.sub(U1)).toMatchObject({ plan: "pro", status: "active" });
   });
 
+  it("a run that dies part way leaves the event to be done again", async () => {
+    // A killed function can't undo anything, so the event must not be on record
+    // while it is still being worked on.
+    let onRecord = -1;
+    stripe.retrieveSubscription.mockImplementationOnce(async () => { onRecord = db.rows("billing_events").length; return sub(); });
+    await webhook(signed(event()));
+    expect(onRecord).toBe(0);
+    expect(db.sub(U1)).toMatchObject({ plan: "pro" });
+    expect(db.rows("billing_events")).toHaveLength(1);
+  });
+
   it("500 when the event ledger is missing (schema not applied) — never processes without it", async () => {
     db.failNext.billing_events = { code: "42P01", message: 'relation "billing_events" does not exist' };
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -245,12 +256,19 @@ describe("POST /api/billing/revenuecat", () => {
     expect(await (await post(rcEvent())).json()).toMatchObject({ duplicate: true });
   });
 
-  it("ignores other stores, and sandbox when told to", async () => {
+  it("ignores other stores", async () => {
     expect(await (await post(rcEvent({ store: "PLAY_STORE" }))).json()).toMatchObject({ ignored: "store PLAY_STORE" });
-    process.env.REVENUECAT_ACCEPT_SANDBOX = "0";
-    expect(await (await post(rcEvent({ id: "rc_2", environment: "SANDBOX" }))).json()).toMatchObject({ ignored: "sandbox" });
-    delete process.env.REVENUECAT_ACCEPT_SANDBOX;
-    expect(await (await post(rcEvent({ id: "rc_3", environment: "SANDBOX" }))).json()).toMatchObject({ applied: true });
+  });
+
+  it("a test purchase unlocks a plan only for the accounts listed for testing", async () => {
+    const sandbox = (id: string, o: Record<string, unknown> = {}) => post(rcEvent({ id, environment: "SANDBOX", ...o })).then((r) => r.json());
+    expect(await sandbox("rc_1")).toMatchObject({ ignored: "sandbox" });
+    process.env.REVENUECAT_SANDBOX_USERS = `${U2}, ${U1.toUpperCase()}`;
+    expect(await sandbox("rc_2")).toMatchObject({ applied: true });
+    // Moving a test purchase to another account needs that account to be listed.
+    process.env.REVENUECAT_SANDBOX_USERS = U1;
+    expect(await sandbox("rc_3", { type: "TRANSFER", transferred_from: [U1], transferred_to: [U2] })).toMatchObject({ ignored: "sandbox" });
+    expect(db.sub(U2)).toBeUndefined();
   });
 
   it("a lapsing App Store plan falls back to a live Stripe subscription", async () => {

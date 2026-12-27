@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  claimEvent, findLiveStripeSubscription, processRevenueCatEvent, releaseEvent, REVENUECAT_EVENTS, safeEqual, type RevenueCatEvent,
+  claimEvent, findLiveStripeSubscription, isUuid, processRevenueCatEvent, releaseEvent, REVENUECAT_EVENTS, revenueCatUserId, safeEqual,
+  type RevenueCatEvent,
 } from "@/lib/billing";
 import { stripeConfigured } from "@/lib/stripe";
 
@@ -18,12 +19,19 @@ import { stripeConfigured } from "@/lib/stripe";
 // 400 malformed; 500 processing failed (ledger row released → RevenueCat
 // retries); 503 not configured.
 //
-// Sandbox events are processed by default — App Review buys in the sandbox
-// against the production build, and a purchase that doesn't unlock anything is
-// a rejection. Set REVENUECAT_ACCEPT_SANDBOX=0 to ignore them (note this also
-// makes TestFlight purchases unlock nothing).
+// Sandbox purchases cost nothing, so they unlock a plan only for the accounts in
+// REVENUECAT_SANDBOX_USERS (user ids, comma separated): the App Review demo
+// account, and testers. App Review buys in the sandbox against the production
+// build, and a purchase that doesn't unlock anything is a rejection.
 
 export const maxDuration = 30;
+
+/** The account a test purchase would unlock is one of those listed for testing. */
+function isTester(event: RevenueCatEvent): boolean {
+  const id = event.type === "TRANSFER" ? event.transferred_to?.find(isUuid)?.toLowerCase() : revenueCatUserId(event);
+  const testers = (process.env.REVENUECAT_SANDBOX_USERS ?? "").toLowerCase().split(/[\s,]+/);
+  return !!id && testers.includes(id);
+}
 
 export async function POST(req: Request) {
   const expected = process.env.REVENUECAT_WEBHOOK_AUTH;
@@ -46,7 +54,7 @@ export async function POST(req: Request) {
   if (event.store && event.store !== "APP_STORE" && event.store !== "MAC_APP_STORE") {
     return NextResponse.json({ ok: true, ignored: `store ${event.store}` });
   }
-  if (event.environment === "SANDBOX" && process.env.REVENUECAT_ACCEPT_SANDBOX === "0") {
+  if (event.environment === "SANDBOX" && !isTester(event)) {
     return NextResponse.json({ ok: true, ignored: "sandbox" });
   }
 

@@ -217,7 +217,7 @@ npm run ios:run           # or: build + run on a chosen simulator/device from th
 
 - The first open resolves Swift packages (Capacitor 8.5.3 from GitHub, plugins from `node_modules`, RevenueCat `purchases-hybrid-common`/`purchases-ios`). If Xcode shows "Missing package product", File → Packages → Reset Package Caches.
 - Debug builds allow Safari Web Inspector (Safari → Develop → <device> → bacon-flax.vercel.app).
-- **TestFlight:** bump the build number → Product → Archive → Distribute App → App Store Connect → Upload. Internal testers get it after processing; external testers need Beta App Review. TestFlight purchases run in the sandbox at accelerated renewal (monthly ≈ 5 min); RevenueCat flags them `SANDBOX` and the webhook honours them (set `REVENUECAT_ACCEPT_SANDBOX=0` to ignore).
+- **TestFlight:** bump the build number → Product → Archive → Distribute App → App Store Connect → Upload. Internal testers get it after processing; external testers need Beta App Review. TestFlight purchases run in the sandbox at accelerated renewal (monthly ≈ 5 min); RevenueCat flags them `SANDBOX` and the webhook honours them only for the user ids in `REVENUECAT_SANDBOX_USERS`: add the App Review demo account and your testers before submitting.
 
 ---
 
