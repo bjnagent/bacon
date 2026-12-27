@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     market_data: !!process.env.MARKET_DATA_API_KEY,
     fred: !!process.env.FRED_API_KEY,
     cron_secret: true,
-    resend_email: !!process.env.RESEND_API_KEY,
+    resend_email: !!process.env.RESEND_API_KEY && !!process.env.BRIEF_EMAIL_FROM,
     house_account: !!process.env.HOUSE_USER_ID,
     stripe: stripeConfigured(),
     stripe_webhook: !!process.env.STRIPE_WEBHOOK_SECRET,

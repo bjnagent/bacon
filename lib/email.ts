@@ -1,6 +1,6 @@
 // Morning-brief email delivery (server-only), via Resend's plain HTTP API.
 // Opt-in per user (settings.brief_email_enabled) AND a plan with `email_brief`
-// — the crons check both. Silently disabled when RESEND_API_KEY is unset so the
+// — the crons check both. Silently disabled when RESEND_API_KEY or BRIEF_EMAIL_FROM is unset so the
 // sweep never fails on email.
 //
 // Every value interpolated into the HTML is model-written (names, theses, kill
@@ -13,11 +13,12 @@ import { shortName, tickerTag } from "./displayName";
 import { closeAt, formatMove, formatPrice, movePct, type DailyBrief, type Idea, type PriceSeries } from "./marketTypes";
 
 const KEY = process.env.RESEND_API_KEY;
-const FROM = process.env.BRIEF_EMAIL_FROM || "Bacon <onboarding@resend.dev>";
+const FROM = process.env.BRIEF_EMAIL_FROM;
 const SEND_TIMEOUT_MS = 10_000;
 
+/** Both are needed: without an address of our own, Resend delivers to nobody but the account's owner. */
 export function emailEnabled(): boolean {
-  return !!KEY;
+  return !!KEY && !!FROM;
 }
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -160,7 +161,7 @@ export function briefEmail(brief: DailyBrief, dateLabel: string, prices: PriceMa
 }
 
 export async function sendBriefEmail(to: string, brief: DailyBrief, dateLabel: string, prices: PriceMap = {}): Promise<boolean> {
-  if (!KEY || !to || !brief.items.length) return false;
+  if (!emailEnabled() || !to || !brief.items.length) return false;
   return send(to, briefEmail(brief, dateLabel, prices));
 }
 
@@ -187,6 +188,6 @@ export function killEmail(alerts: KillAlert[], dateLabel: string): Email {
 }
 
 export async function sendKillAlertEmail(to: string, alerts: KillAlert[], dateLabel: string): Promise<boolean> {
-  if (!KEY || !to || !alerts.length) return false;
+  if (!emailEnabled() || !to || !alerts.length) return false;
   return send(to, killEmail(alerts, dateLabel));
 }
